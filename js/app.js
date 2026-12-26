@@ -25,11 +25,12 @@
   let project, savedState, active, clipboard = null, preview = null, auditionVelocity = 110;
   let selection = new Set(), past = [], future = [], taps = [], painting = null;
   // The mixer opens in the space below the timeline; the grid already shows the selected row's channel.
-  const mixerOpen = { beat: false, song: !matchMedia('(max-width: 760px)').matches };
-  let tab = 'beat', scope = 'pattern', songView, mixerView;
+  const mixerOpen = { beat: false, melody: false, song: !matchMedia('(max-width: 760px)').matches };
+  let tab = 'beat', scope = 'pattern', songView, loopView, mixerView;
+  const SCOPES = { beat: 'pattern', melody: 'jam', song: 'song' };
 
   const pattern = () => project.patterns.find((p) => p.id === project.current);
-  const nameOf = (row) => (P.isSample(row) ? row.name : t(row.name));
+  const nameOf = (row) => (P.isSample(row) || row.chords ? row.name : t(row.name));
   const activeRow = () => project.rows.find((r) => r.id === active);
   const notesOf = (id) => (pattern().notes[id] ??= {});
 
@@ -50,8 +51,9 @@
 
   const sounds = createSounds();
   const samples = self.createDrumSamples(sounds);
+  const loops = self.createLoops({ getProject: () => project, onReady: () => player.refreshLoops(), onError: (error) => fail(error) });
   const player = self.createDrumPlayer({
-    sounds, samples, getProject: () => project, getPattern: pattern,
+    sounds, samples, loops, getProject: () => project, getPattern: pattern,
     hasAudio: (row) => !P.isSample(row) || samples.has(row.sample),
     onError: (error) => { showPlaying(); fail(error); },
     onMissing: (row) => report(!row ? t('An audio file on the timeline is missing')
@@ -71,7 +73,9 @@
   function prepare() {
     player.sync();
     player.warm('pattern').catch(fail);
+    if (project.loops.length) player.warm('jam').catch(fail);
     if (project.song.clips.length) player.warm('song').catch(fail);
+    loops.tidy();
   }
 
   function commit() {
@@ -120,17 +124,21 @@
   function renderAll() { showSettings(); renderSounds(); showHistory(); renderTab(); }
 
   function renderTab() {
-    if (tab === 'song') songView.render(); else { renderPatterns(); renderRows(); showActive(); }
+    if (tab === 'song') songView.render();
+    else if (tab === 'melody') loopView.render();
+    else { renderPatterns(); renderRows(); showActive(); }
     $('mixer-view').hidden = !mixerOpen[tab];
     document.body.classList.toggle('mixing', mixerOpen[tab]);
     $('mixer-toggle').setAttribute('aria-pressed', mixerOpen[tab]);
     mixerView.render();
+    // The open mixer takes room from the notes.
+    if (tab === 'melody') loopView.renderRoll();
     showPlaying();
   }
 
   function openTab(next) {
     tab = next;
-    scope = tab === 'song' ? 'song' : 'pattern';
+    scope = SCOPES[tab];
     document.body.dataset.tab = tab;
     // One sound list for both workspaces, because the sound applies to the whole project.
     (tab === 'song' ? document.querySelector('.song .toolbar') : $('sound-anchor')).append($('sound-field'));
@@ -145,13 +153,15 @@
     else if (tab === 'beat') drawWave();
   }
 
+  const meterOf = (where) => (where === 'song' ? project.song : where === 'melody' ? loopView.current() ?? pattern() : pattern()).meter;
+
   function showSettings() {
     const p = pattern();
     $('bpm').value = project.bpm;
     $('swing').value = project.swing;
     $('humanize').value = project.humanize;
     $('metronome').setAttribute('aria-pressed', project.metronome);
-    $('meter').value = scope === 'song' ? project.song.meter : p.meter;
+    $('meter').value = meterOf(tab);
     $('bars').value = p.bars;
     $('steps').value = p.steps;
     $('steps').querySelector('[value=triplet]').disabled = !P.allowsTriplets(p.meter);
@@ -677,7 +687,8 @@
   // ---- Transport ----
 
   function showPlaying() {
-    $('play-label').textContent = player.playing ? t(player.mode === 'song' ? 'Stop song' : 'Stop beat') : scope === 'song' ? t('Play song') : t('Play beat');
+    const labels = { pattern: [t('Play beat'), t('Stop beat')], jam: [t('Play all'), t('Stop all')], song: [t('Play song'), t('Stop song')] };
+    $('play-label').textContent = player.playing ? labels[player.mode][1] : labels[scope][0];
     $('play').setAttribute('aria-pressed', player.playing);
   }
 
@@ -687,8 +698,9 @@
     if (player.playing) player.stop();
     else {
       if (scope === 'song' && !project.song.clips.length) { report(t('The song is empty. Place a pattern on a track first')); return; }
+      if (scope === 'jam' && !P.jamOf(project).ticks) { report(t('Nothing is switched on. Click a light in the list first')); return; }
       starting = true;
-      report(t('Preparing the drums'));
+      report(t('Preparing the sound'));
       try { await player.play(scope, scope === 'song' && songView.cursor < P.songTicks(project) ? songView.cursor : 0); } finally { starting = false; }
       report('');
     }
@@ -707,9 +719,11 @@
         head.style.transform = `translateX(${lane.offsetLeft + here * width}px)`;
       }
     } else if (tab === 'song') songView.showPlayhead(at?.mode === 'song' ? at.tick : null);
+    else loopView.showPlayhead(at?.mode === 'jam' ? at.tick : null);
     mixerView.animate();
-    const inSong = at ? at.mode === 'song' : scope === 'song';
-    const { bar, beat, step } = inSong ? P.songPosition(project, at?.tick ?? songView.cursor) : positions(grid)[here ?? 0], text = `${bar}.${beat}.${step}`;
+    const what = at?.mode ?? scope;
+    const { bar, beat, step } = what === 'song' ? P.songPosition(project, at?.tick ?? songView.cursor)
+      : what === 'jam' ? P.positionIn(meterOf('melody'), (at?.tick ?? 0) % (loopView.current() ? P.loopTicks(loopView.current()) : P.patternTicks(pattern()))) : positions(grid)[here ?? 0], text = `${bar}.${beat}.${step}`;
     if ($('position').textContent !== text) $('position').textContent = text;
     requestAnimationFrame(drawPlayhead);
   }
@@ -733,6 +747,7 @@
   }
 
   function changeGrid(field, value) {
+    if (field === 'meter' && scope === 'jam' && loopView.current()) return loopView.changeMeter(value);
     if (field === 'meter' && scope === 'song') { project.song.meter = value; commit(); renderTab(); return; }
     const p = pattern();
     p[field] = value;
@@ -754,14 +769,21 @@
   const safe = (name) => name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'Drum';
   const soundName = () => STYLES[project.sound]?.name ?? project.kits.find((k) => k.id === project.sound).name;
   const wavOf = (buffer) => self.encodeWav24({ left: buffer.getChannelData(0), right: buffer.getChannelData(1), sampleRate: SR });
+  const EXPORT_SCOPES = {
+    pattern: { name: () => `Pattern-${safe(pattern().name)}`, ticks: () => P.patternTicks(pattern()), meter: () => pattern().meter, events: () => P.events(project, pattern()), passes: () => [] },
+    loop: { name: () => safe(loopView.current().name), ticks: () => P.loopTicks(loopView.current()), meter: () => meterOf('melody'), events: () => [], passes: () => P.loopPasses(project) },
+    jam: { name: () => 'Beat+Loops', ticks: () => P.jamOf(project).ticks, meter: () => P.jamOf(project).loops[0]?.meter ?? pattern().meter, events: () => P.jamEvents(project), passes: () => P.jamPasses(project) },
+    song: { name: () => 'Song', ticks: () => P.songTicks(project), meter: () => project.song.meter, events: () => P.songEvents(project), passes: () => P.songLoops(project) },
+  };
+  const exported = () => EXPORT_SCOPES[$('export-scope').value];
   const exportsSong = () => $('export-scope').value === 'song';
-  const exportName = () => `${exportsSong() ? 'Song' : `Pattern-${safe(pattern().name)}`}_${project.bpm}bpm`;
+  const exportName = () => `${exported().name()}_${project.bpm}bpm`;
   const hitName = (row, clip) => (row ? nameOf(row) : project.song.audio.find((a) => a.id === clip.audio)?.name ?? 'Audio');
 
   async function mixdown(options = {}) {
-    const what = exportsSong() ? 'song' : 'pattern', ticks = exportsSong() ? P.songTicks(project) : P.patternTicks(pattern());
-    report(t('Preparing the drums'));
-    const hits = await player.hits(what, hitName);
+    const ticks = exported().ticks();
+    report(t('Preparing the sound'));
+    const hits = await player.hits($('export-scope').value, hitName);
     if (!hits.length) throw new Error(t('there is nothing audible to export'));
     return X.mixdown({
       hits, seconds: ticks * P.secondsPerTick(project), loop: !exportsSong() && $('loop').checked, mixer: project.mixer,
@@ -786,10 +808,9 @@
       saveFile(X.zip(files), `${exportName()}_tracks.zip`, 'application/zip');
     },
     async midi() {
-      const song = exportsSong(), events = song ? P.songEvents(project) : P.events(project, pattern());
-      if (!events.length) throw new Error(t('there are no drum notes to export'));
-      const ticks = song ? P.songTicks(project) : P.patternTicks(pattern());
-      saveFile([X.midi(project, { events, ticks, meter: song ? project.song.meter : pattern().meter })], `${exportName()}.mid`, 'audio/midi');
+      const { events, passes, ticks, meter } = exported(), hits = events(), melodies = P.loopNotes(project, passes());
+      if (!hits.length && !melodies.length) throw new Error(t('there are no notes to export'));
+      saveFile([X.midi(project, { events: hits, melodies, ticks: ticks(), meter: meter() })], `${exportName()}.mid`, 'audio/midi');
     },
     async kit() {
       const layers = Number($('kit-layers').value), variations = Number($('kit-variations').value);
@@ -912,7 +933,7 @@
     e.target.value = '';
     const added = P.addStarter(project, starter);
     // The tempo belongs to the whole project, so an arranged song keeps its own.
-    const retime = starter.bpm && !project.song.clips.length;
+    const retime = starter.bpm && !project.song.clips.length && !project.loops.length;
     if (retime) project.bpm = starter.bpm;
     commit(); renderAll();
     const facts = { beat: starter.artist ? t('Like {artist}: {track}', starter) : t(starter.name), name: added.name, bpm: starter.bpm };
@@ -964,7 +985,10 @@
   $('file').onchange = openFile;
   $('export').onclick = () => {
     $('export-scope').options[0].textContent = t('Pattern {name}', { name: pattern().name });
-    $('export-scope').value = scope;
+    const [, alone, together] = $('export-scope').options, loop = loopView.current();
+    alone.textContent = loop ? t('Loop {name}', { name: loop.name }) : '';
+    alone.hidden = alone.disabled = together.hidden = together.disabled = !loop;
+    $('export-scope').value = scope === 'jam' && !loop ? 'pattern' : scope;
     showExportScope(); report(''); $('export-dialog').showModal();
   };
   const showExportScope = () => { $('loop').closest('label').hidden = exportsSong(); };
@@ -987,8 +1011,12 @@
   const mod = /Mac|iP/.test(navigator.platform) ? '⌘' : t('Ctrl');
   const SHORTCUTS = [
     [t('Everywhere'), [
-      [t('Start or stop'), t('Space')], [t('Beat or Song'), '1', '2'], [t('Show or hide the mixer'), 'M'],
+      [t('Start or stop'), t('Space')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
       [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('This list'), '?'],
+    ]],
+    [t('Melody'), [
+      [t('Play notes'), 'A – L', 'W E', 'T Y U'], [t('Add a note'), t('Click')], [t('Move a note'), t('Drag')], [t('Change its length'), t('Drag its right edge')], [t('Delete notes'), t('Right-click')],
+      [t('Move the selected note'), '←', '→', '↑', '↓'], [t('Select another note'), '⌥ ←', '⌥ →'], [t('Loop options'), t('Right-click the name')],
     ]],
     [t('Beat'), [
       [t('Play one of the first nine drums'), 'A – L'], [t('Set steps'), t('Click or drag')], [t('Clear steps'), t('Right-click')],
@@ -1009,7 +1037,7 @@
   function showHint(target) {
     const el = target?.closest?.('[title], [data-hint]');
     $('hint').textContent = el ? el.dataset.hint || el.title
-      : tab === 'song' ? t('Song: arrange your patterns and audio. Point at anything to see what it does') : t('Beat: build a pattern step by step. Point at anything to see what it does');
+      : tab === 'melody' ? t('Melody: make loops for piano, guitar and bass. The lights choose what plays along') : tab === 'song' ? t('Song: arrange your patterns and audio. Point at anything to see what it does') : t('Beat: build a pattern step by step. Point at anything to see what it does');
   }
   document.addEventListener('pointerover', (e) => showHint(e.target));
   document.addEventListener('focusin', (e) => showHint(e.target));
@@ -1020,6 +1048,7 @@
     if (typing(e.target) || document.querySelector('dialog[open]')) return;
     const key = e.key.toLowerCase();
     if (tab === 'song' && songView.keydown(e)) return;
+    if (tab === 'melody' && loopView.keydown(e)) return;
     if (e.metaKey || e.ctrlKey) {
       const action = { z: e.shiftKey ? redo : undo, y: redo, ...(tab === 'beat' && { c: TOOLS.copy, v: TOOLS.paste }) }[key];
       if (action) { e.preventDefault(); action(); }
@@ -1028,22 +1057,26 @@
     if (e.altKey || e.repeat) return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { if (tab === 'beat') TOOLS.clear(); return; }
-    const command = { 1: () => openTab('beat'), 2: () => openTab('song'), m: toggleMixer, '?': showHelp }[key];
+    const command = { 1: () => openTab('beat'), 2: () => openTab('melody'), 3: () => openTab('song'), m: toggleMixer, '?': showHelp }[key];
     if (command) { command(); return; }
     const row = AUDITION_KEYS.includes(key) && project.rows[AUDITION_KEYS.indexOf(key)];
     if (row && tab === 'beat') hit(row);
   });
   // Browsers press the focused button when Space is released; here Space only starts and stops.
   window.addEventListener('keyup', (e) => { if (e.key === ' ' && !typing(e.target) && !document.querySelector('dialog[open]')) e.preventDefault(); });
-  window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); });
+  window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); else if (tab === 'melody') loopView.renderRoll(); });
 
   const openLibrary = self.createLibrary({ element, guarded });
   const app = {
-    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, activeRow: () => (tab === 'beat' ? activeRow() : null), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, titleOf, reportImport, renderAll, player, samples,
+    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
+    activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, titleOf, reportImport, renderAll, player, samples,
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
+    editLoop(id) { project.loop = id; commit(); openTab('melody'); },
+    get songView() { return songView; },
     revert() { adopt(JSON.parse(savedState), { remember: false }); },
   };
   songView = self.createSongView(app);
+  loopView = self.createLoopView(app);
   mixerView = self.createMixerView(app);
   document.querySelectorAll('[data-tab-button]').forEach((b) => { b.onclick = () => openTab(b.dataset.tabButton); });
 

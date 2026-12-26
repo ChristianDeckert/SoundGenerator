@@ -1,0 +1,448 @@
+(function (root) {
+  'use strict';
+
+  const P = root.DrumProject, M = root.DrumMelody;
+  const { t } = root.DrumText;
+  const $ = (id) => document.getElementById(id);
+  const STEP = P.PPQ / 4, EDGE = 7;
+  const TYPED = 'awsedftgyhujkolp';
+  const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
+  const noteName = (p) => `${M.KEYS[p % 12]}${Math.floor(p / 12) - 1}`;
+
+  // The Melody workspace: loops for piano, guitar and bass, with a generator and a piano roll.
+  function createLoopView(app) {
+    const { element, report, commit, player } = app;
+    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null;
+
+    const project = () => app.project();
+    const loop = () => project().loops.find((l) => l.id === project().loop) ?? null;
+    const family = (l) => M.INSTRUMENTS[l.instrument].family;
+    const hear = (note) => player.auditionNote(loop(), note).catch(app.fail);
+    const option = (value, textContent) => element('option', { value, textContent });
+    const group = (label, options) => { const g = element('optgroup', { label }); g.append(...options); return g; };
+    const majorMinor = (mode) => t(mode === 'minor' ? 'Minor' : 'Major');
+
+    // ---- Drawing ----
+
+    function render() {
+      const l = loop();
+      if (selected && !l?.notes.includes(selected)) selected = null;
+      renderList();
+      $('loop-empty').hidden = Boolean(l);
+      for (const id of ['loop-tools', 'roll-scroller', 'loop-editor', 'jam-to-song']) $(id).hidden = !l;
+      if (!l) return;
+      renderTools(l);
+      renderRoll();
+      renderSound(l);
+    }
+
+    function led(on, label, toggle) {
+      const b = element('button', { className: 'led', title: t('Plays along: on or off') });
+      b.setAttribute('aria-label', t('{name} on', { name: label }));
+      b.setAttribute('aria-pressed', on);
+      b.onclick = () => { toggle(); commit(); renderList(); };
+      return b;
+    }
+
+    function renderList() {
+      const pattern = project().patterns.find((p) => p.id === project().current), beat = t('Beat {name}', { name: pattern.name });
+      const toBeat = element('button', { className: 'source', textContent: beat, title: t('The current drum pattern plays along. Click to edit it') });
+      toBeat.onclick = () => app.openTab('beat');
+      $('loop-list').replaceChildren(element('div', { className: 'loop-item' }, led(project().withBeat, beat, () => { project().withBeat = !project().withBeat; }), toBeat),
+        ...project().loops.map((l) => {
+          const b = element('button', { className: 'source', textContent: l.name, title: t('{name}. Double-click to rename, right-click for options', { name: l.name }) });
+          b.setAttribute('aria-pressed', l.id === project().loop);
+          // The first click redraws the list, so a dblclick event would never reach this button.
+          b.onclick = (e) => { if (e.detail === 2) rename(l); else open(l); };
+          b.oncontextmenu = (e) => { e.preventDefault(); open(l); openOptions(e.clientX, e.clientY); };
+          return element('div', { className: 'loop-item' }, led(!l.muted, l.name, () => { l.muted = !l.muted; }), b);
+        }));
+    }
+
+    function renderTools(l) {
+      $('loop-instrument').value = l.instrument;
+      $('loop-style').replaceChildren(...Object.entries(M.STYLES).filter(([, s]) => s.family === family(l)).map(([id, s]) => option(id, t(s.name))));
+      $('loop-style').value = l.style;
+      $('loop-key').value = l.key;
+      $('loop-progression').querySelector('[value=""]').hidden = l.progression !== null;
+      $('loop-progression').value = l.progression ?? '';
+      $('loop-bars').value = l.bars;
+      $('loop-octave').value = l.octave;
+      $('loop-energy').value = l.energy;
+    }
+
+    function layout(l) {
+      const box = $('roll-scroller').getBoundingClientRect(), steps = P.loopTicks(l) / STEP, keys = $('roll-keys').offsetWidth;
+      const pitches = visible(l).map((n) => n.p), middle = pitches.length ? 0 : { keys: 60, guitar: 55, bass: 36 }[family(l)];
+      let low = pitches.length ? Math.min(...pitches) - 5 : middle - 12, high = pitches.length ? Math.max(...pitches) + 5 : middle + 12;
+      while (high - low < 24) { low--; high++; }
+      low = Math.max(12, low); high = Math.min(120, high);
+      const rows = high - low + 1, room = box.height - $('roll-chords').offsetHeight - $('roll-velocity').offsetHeight - 14;
+      return { low, high, rows, row: Math.max(8, Math.floor(room / rows)), step: Math.max(9, (box.width - keys - 14) / steps), steps };
+    }
+    const visible = (l) => l.notes.filter((n) => n.t < P.loopTicks(l));
+
+    function canvas(el, width, height) {
+      const scale = Math.min(devicePixelRatio || 1, 2), g = el.getContext('2d');
+      el.width = Math.round(width * scale); el.height = Math.round(height * scale);
+      el.style.width = `${width}px`; el.style.height = `${height}px`;
+      g.scale(scale, scale);
+      return g;
+    }
+
+    function renderRoll() {
+      const l = loop();
+      if (!l || !$('roll-scroller').offsetWidth) return;
+      view = layout(l);
+      const bar = (P.loopTicks(l) / l.bars / STEP) * view.step;
+      $('roll-chords').replaceChildren(...l.chords.map((chord, i) => {
+        const s = element('select', { title: t('Chord in bar {n}', { n: i + 1 }) }), list = M.CHOICES[l.mode];
+        s.setAttribute('aria-label', t('Chord in bar {n}', { n: i + 1 }));
+        s.append(...(list.includes(chord) ? list : [chord, ...list]).map((c) => option(c, M.chordName(c, l.key))));
+        s.value = chord;
+        s.style.width = `${bar - 4}px`;
+        s.onchange = () => changeChord(i, s.value);
+        return s;
+      }));
+      drawKeys(l);
+      draw();
+    }
+
+    function drawKeys(l) {
+      const g = canvas($('roll-keys'), $('roll-keys').offsetWidth, view.rows * view.row), w = $('roll-keys').offsetWidth;
+      for (let p = view.low; p <= view.high; p++) {
+        const y = (view.high - p) * view.row;
+        g.fillStyle = isBlack(p) ? '#23282b' : '#d9dee0';
+        g.fillRect(0, y, w, view.row - 1);
+        if (p % 12 === l.key || p % 12 === 0) {
+          g.fillStyle = isBlack(p) ? '#fff' : '#23282b';
+          g.font = `600 ${Math.min(11, view.row)}px system-ui`;
+          g.textBaseline = 'middle';
+          g.fillText(noteName(p), 6, y + view.row / 2);
+        }
+      }
+    }
+
+    function draw() {
+      const l = loop(), { step, row, rows, high, low, steps } = view, width = steps * step, g = canvas($('roll'), width, rows * row);
+      const accent = getComputedStyle(document.body).getPropertyValue('--accent'), barSteps = steps / l.bars, beats = P.beatsIn(l.meter, 0, P.loopTicks(l));
+      g.fillStyle = '#1f2427'; g.fillRect(0, 0, width, rows * row);
+      l.chords.forEach((name, bar) => {
+        const { offset, tones } = M.parse(name), inside = tones.map((x) => (l.key + offset + x) % 12);
+        for (let p = low; p <= high; p++) {
+          g.fillStyle = inside.includes(p % 12) ? '#33403c' : isBlack(p) ? '#1b1f22' : '#24292c';
+          g.fillRect(bar * barSteps * step, (high - p) * row, barSteps * step, row - 1);
+        }
+      });
+      for (let i = 0; i <= steps; i++) { g.fillStyle = '#ffffff0a'; g.fillRect(i * step, 0, 1, rows * row); }
+      for (const b of beats) { g.fillStyle = b.bar ? '#0b0d0e' : '#ffffff1c'; g.fillRect((b.tick / STEP) * step - (b.bar ? 1 : 0), 0, b.bar ? 2 : 1, rows * row); }
+      for (const n of visible(l)) {
+        const x = (n.t / STEP) * step, y = (high - n.p) * row, w = Math.max(4, (n.l / STEP) * step - 1);
+        g.globalAlpha = (n.m ? 0.35 : 0.55) + (0.45 * n.v) / 127;
+        g.fillStyle = n === selected ? '#fff' : accent;
+        g.beginPath(); g.roundRect(x + 1, y + 1, w, row - 2, Math.min(3, row / 3)); g.fill();
+      }
+      g.globalAlpha = 1;
+      const v = canvas($('roll-velocity'), width, 56);
+      v.fillStyle = '#14171a'; v.fillRect(0, 0, width, 56);
+      for (const n of visible(l)) { v.fillStyle = n === selected ? '#fff' : accent; const h = (n.v / 127) * 52; v.globalAlpha = 0.75; v.fillRect((n.t / STEP) * step + 1, 56 - h, Math.max(3, step * 0.6), h); }
+    }
+
+    const TONE = [['brightness', 'Brightness'], ['ring', 'Sustain'], ['drive', 'Drive'], ['chorus', 'Chorus'], ['space', 'Room']];
+    function renderSound(l) {
+      $('loop-name').textContent = l.name;
+      $('loop-info').textContent = `${t(M.INSTRUMENTS[l.instrument].name)}, ${M.KEYS[l.key]} ${majorMinor(l.mode)}`;
+      for (const [id] of TONE) { $(`tone-${id}`).value = l.tone[id]; $(`tone-${id}-value`).textContent = app.percent(l.tone[id]); }
+      const labelled = (label, control) => element('span', {}, control, element('span', { textContent: label }));
+      $('loop-controls').replaceChildren(
+        labelled(t('Pan'), app.panKnob(l)), labelled(t('Volume'), app.volumeKnob(l)), labelled(t('Mixer'), app.mixerBox(l, l.name)));
+    }
+
+    // ---- Changing loops ----
+
+    const changed = (note = '') => { commit(); render(); app.showSettings(); if (note) report(note); };
+    const open = (l) => { project().loop = l.id; selected = null; changed(); };
+
+    async function rename(l) {
+      const name = await app.askName(t('Rename loop'), l.name);
+      if (name) { l.name = name; changed(); }
+    }
+
+    function add(starter) {
+      const { loops, song, patterns } = project(), like = loop(), retime = !loops.length && !song.clips.length && patterns.length === 1;
+      const made = P.newLoop(project(), starter, like), same = loops.filter((l) => !l.muted && family(l) === family(made));
+      // Two pianos at once rarely help, so the new loop takes the place of its own kind.
+      for (const l of same) l.muted = true;
+      if (retime) project().bpm = starter.bpm;
+      loops.push(made);
+      project().loop = made.id;
+      changed(like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
+        : retime ? t('{name} added, tempo set to {bpm} BPM', { name: made.name, bpm: starter.bpm }) : t('{name} added', { name: made.name }));
+    }
+
+    function rewrite(note = '') {
+      const lost = loop().edited;
+      P.writeLoop(loop());
+      changed(lost ? t('Your own notes were replaced. Undo brings them back') : note);
+    }
+
+    // Loops with different chords sound wrong together, and nothing else on the screen would say why.
+    function clash() {
+      const l = loop(), chords = (x) => x.chords.map((c) => M.chordName(c, x.key)).join();
+      return project().loops.some((o) => o !== l && !o.muted && chords(o) !== chords(l)) ? t('Other loops still play different chords. Choose Options, Use these chords in all loops') : '';
+    }
+
+    function changeInstrument(id) {
+      const l = loop(), before = family(l), starters = M.STARTERS.map((s) => t(s.name));
+      l.instrument = id;
+      l.tone = M.toneOf(id);
+      if (starters.includes(l.name) || Object.values(M.INSTRUMENTS).some((i) => t(i.name) === l.name)) l.name = t(M.INSTRUMENTS[id].name);
+      if (family(l) === before) return changed();
+      l.style = M.FIRST_STYLE[family(l)][1];
+      rewrite();
+    }
+
+    function shift(l, by) {
+      l.notes = l.notes.map((n) => ({ ...n, p: n.p + by })).filter((n) => n.p >= 12 && n.p <= 120);
+    }
+
+    function changeKey(key) {
+      const l = loop(), by = ((key - l.key + 17) % 12) - 5;
+      l.key = key;
+      if (!l.edited) return rewrite(clash());
+      shift(l, by);
+      changed(clash());
+    }
+
+    function changeOctave(octave) {
+      const l = loop(), by = octave - l.octave;
+      l.octave = octave;
+      if (!l.edited) return rewrite();
+      shift(l, by * 12);
+      changed();
+    }
+
+    function changeBars(bars) {
+      const l = loop(), before = P.loopTicks(l);
+      l.chords = M.fitChords(l.progression ? M.PROGRESSIONS[l.progression].chords : l.chords, bars);
+      l.bars = bars;
+      if (!l.edited) return rewrite();
+      const after = P.loopTicks(l), notes = l.notes.filter((n) => n.t < before);
+      l.notes = [];
+      for (let at = 0; at < after; at += before) l.notes.push(...notes.map((n) => ({ ...n, t: n.t + at })).filter((n) => n.t < after));
+      changed();
+    }
+
+    function changeProgression(id) {
+      const l = loop(), { mode, chords } = M.PROGRESSIONS[id];
+      Object.assign(l, { progression: id, mode, chords: M.fitChords(chords, l.bars) });
+      rewrite(clash());
+    }
+
+    function changeChord(bar, chord) {
+      const l = loop();
+      l.chords[bar] = chord;
+      l.progression = null;
+      if (!l.edited) return rewrite(clash());
+      const own = l.notes, size = P.loopTicks(l) / l.bars, inBar = (n) => n.t >= bar * size && n.t < (bar + 1) * size;
+      P.writeLoop(l);
+      l.notes = [...own.filter((n) => !inBar(n)), ...l.notes.filter(inBar)];
+      l.edited = true;
+      changed(t('New notes in bar {n}. The other bars keep yours', { n: bar + 1 }));
+    }
+
+    function newIdea() {
+      const l = loop(), lost = l.edited, before = JSON.stringify(l.notes);
+      for (let tries = 0; tries < 20; tries++) {
+        l.seed++;
+        P.writeLoop(l);
+        if (JSON.stringify(l.notes) !== before) return changed(lost ? t('Your own notes were replaced. Undo brings them back') : t('Here is another version'));
+      }
+      changed(t('This style has only one version. Try another style or move Fullness'));
+    }
+
+    function shareChords() {
+      const l = loop(), others = project().loops.filter((o) => o !== l), lost = others.some((o) => o.edited);
+      if (!others.length) return report(t('There are no other loops yet'));
+      for (const o of others) {
+        Object.assign(o, { key: l.key, mode: l.mode, progression: l.progression, chords: [...l.chords], bars: l.bars, meter: l.meter });
+        P.writeLoop(o);
+      }
+      changed(lost ? t('All loops use these chords now. Your own notes in them were replaced. Undo brings them back') : t('All loops use these chords now'));
+    }
+
+    function duplicate() {
+      const l = loop(), copy = { ...structuredClone(l), id: P.newId('l'), name: t('{name} copy', { name: l.name }).slice(0, 40) };
+      l.muted = true;
+      project().loops.splice(project().loops.indexOf(l) + 1, 0, copy);
+      project().loop = copy.id;
+      changed();
+    }
+
+    function remove() {
+      const l = loop(), { loops, song } = project(), at = loops.indexOf(l), blocks = song.clips.length;
+      loops.splice(at, 1);
+      project().loop = (loops[at] ?? loops[at - 1])?.id ?? null;
+      song.clips = song.clips.filter((c) => c.loop !== l.id);
+      const gone = blocks - song.clips.length;
+      changed(gone ? t('Deleted {name} and its {n} blocks in the song. Undo brings them back', { name: l.name, n: gone }) : t('Deleted {name}. Undo brings it back', { name: l.name }));
+    }
+
+    function openOptions(x, y) {
+      app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], null,
+        [t('Use these chords in all loops'), shareChords], [t('Reset sound'), () => { loop().tone = M.toneOf(loop().instrument); changed(); }], null, [t('Delete'), remove]], x, y);
+    }
+
+    // ---- Piano roll ----
+
+    const roll = $('roll');
+    const at = (e) => { const b = roll.getBoundingClientRect(); return { x: e.clientX - b.left, tick: ((e.clientX - b.left) / view.step) * STEP, pitch: view.high - Math.floor((e.clientY - b.top) / view.row) }; };
+    const noteAt = ({ tick, pitch }) => visible(loop()).findLast((n) => n.p === pitch && tick >= n.t && tick < n.t + Math.max(n.l, STEP / 2));
+    const snap = (tick) => Math.floor(tick / STEP) * STEP;
+    function erase(note) { const l = loop(); l.notes.splice(l.notes.indexOf(note), 1); l.edited = true; if (selected === note) selected = null; }
+
+    roll.addEventListener('contextmenu', (e) => e.preventDefault());
+    roll.addEventListener('pointerdown', (e) => {
+      const l = loop(), point = at(e), note = noteAt(point);
+      if (e.pointerType === 'touch') return;
+      roll.setPointerCapture(e.pointerId);
+      if (e.button === 2) { drag = { mode: 'erase' }; if (note) { erase(note); draw(); } return; }
+      if (e.button !== 0) return;
+      if (note) {
+        selected = note;
+        const right = ((note.t + note.l) / STEP) * view.step - point.x;
+        drag = { mode: right < Math.min(EDGE, ((note.l / STEP) * view.step) / 2) ? 'resize' : 'move', note, from: point, before: { ...note } };
+      } else {
+        selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: 96 };
+        l.notes.push(selected);
+        l.edited = true;
+        drag = { mode: 'move', note: selected, from: point, before: { ...selected } };
+      }
+      hear(selected);
+      draw();
+    });
+    roll.addEventListener('pointermove', (e) => {
+      if (!view || !loop()) return;
+      const point = at(e);
+      if (!drag) {
+        const note = e.pointerType !== 'touch' && noteAt(point);
+        roll.style.cursor = !note ? 'copy' : ((note.t + note.l) / STEP) * view.step - point.x < EDGE ? 'ew-resize' : 'grab';
+        return;
+      }
+      if (drag.mode === 'erase') { const note = noteAt(point); if (note) { erase(note); draw(); } return; }
+      const { note, before, from } = drag, by = Math.round((point.tick - from.tick) / STEP) * STEP, end = P.loopTicks(loop());
+      const next = drag.mode === 'resize' ? { l: Math.min(end - note.t, Math.max(STEP, before.l + by)) }
+        : { t: Math.min(end - STEP, Math.max(0, before.t + by)), p: Math.min(view.high, Math.max(view.low, before.p + point.pitch - from.pitch)) };
+      if (Object.entries(next).every(([k, v]) => note[k] === v)) return;
+      const heard = next.p !== undefined && next.p !== note.p;
+      Object.assign(note, next);
+      if (drag.mode === 'resize') lastLength = note.l;
+      loop().edited = true;
+      if (heard) hear(note);
+      draw();
+    });
+    roll.addEventListener('pointerup', (e) => {
+      if (drag) { drag = null; commit(); renderRoll(); }
+      else if (e.pointerType === 'touch') {
+        // A finger scrolls the roll, so a tap both sets and clears notes.
+        const point = at(e), note = noteAt(point);
+        if (note) erase(note);
+        else { selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: 96 }; loop().notes.push(selected); loop().edited = true; hear(selected); }
+        commit(); renderRoll();
+      }
+    });
+    roll.addEventListener('pointercancel', () => { if (drag) { drag = null; app.revert(); } });
+
+    function setVelocity(e) {
+      const b = $('roll-velocity').getBoundingClientRect(), tick = ((e.clientX - b.left) / view.step) * STEP, notes = visible(loop());
+      if (!notes.length) return;
+      const near = notes.reduce((a, n) => (Math.abs(n.t - tick) < Math.abs(a.t - tick) ? n : a)).t;
+      if (Math.abs(near - tick) > STEP * 1.5) return;
+      const v = Math.round(Math.min(1, Math.max(0.01, (b.bottom - e.clientY) / 52)) * 127);
+      for (const n of notes) if (n.t === near) n.v = v;
+      loop().edited = true;
+      report(`${t('Velocity')}: ${v}`);
+      draw();
+    }
+    $('roll-velocity').onpointerdown = (e) => { if (e.button !== 0) return; $('roll-velocity').setPointerCapture(e.pointerId); $('roll-velocity').onpointermove = setVelocity; setVelocity(e); };
+    $('roll-velocity').onpointerup = () => { $('roll-velocity').onpointermove = null; commit(); };
+    $('roll-velocity').onpointercancel = () => { $('roll-velocity').onpointermove = null; app.revert(); };
+    $('roll-keys').onpointerdown = (e) => hear({ p: view.high - Math.floor((e.clientY - $('roll-keys').getBoundingClientRect().top) / view.row) });
+
+    // ---- Keyboard ----
+
+    function keydown(e) {
+      const l = loop(), key = e.key.toLowerCase();
+      if (!l) return false;
+      if (e.metaKey || e.ctrlKey) return false;
+      const move = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[key];
+      if (e.target === roll && move) {
+        e.preventDefault();
+        const notes = visible(l).sort((a, b) => a.t - b.t || a.p - b.p);
+        if (!selected || e.altKey) selected = notes[Math.min(notes.length - 1, Math.max(0, notes.indexOf(selected) + (move[0] || move[1])))] ?? null;
+        else {
+          selected.t = Math.min(P.loopTicks(l) - STEP, Math.max(0, selected.t + move[0] * STEP));
+          selected.p = Math.min(108, Math.max(21, selected.p + move[1]));
+          l.edited = true;
+          commit(); renderRoll();
+        }
+        if (selected) { hear(selected); draw(); }
+        return true;
+      }
+      if ((key === 'delete' || key === 'backspace') && selected) { erase(selected); commit(); renderRoll(); return true; }
+      if (e.altKey || !TYPED.includes(key) || key.length !== 1) return false;
+      if (!e.repeat) hear({ p: { keys: 60, guitar: 48, bass: 36 }[family(l)] + l.octave * 12 + TYPED.indexOf(key) });
+      return true;
+    }
+
+    // ---- Wiring ----
+
+    const byFamily = (make) => Object.entries(M.FAMILIES).map(([id, name]) => make(id, t(name)));
+    const starters = (after) => byFamily((id, name) => element('section', {}, element('h3', { textContent: name }),
+      ...M.STARTERS.filter((s) => M.INSTRUMENTS[s.instrument].family === id).map((s) => {
+        const b = element('button', { textContent: t(s.name), title: t('{instrument}, {style}', { instrument: t(M.INSTRUMENTS[s.instrument].name), style: t(M.STYLES[s.style].name) }) });
+        b.onclick = () => { after(); add(s); };
+        return b;
+      })));
+    $('loop-starters').replaceChildren(...starters(() => {}));
+    $('loop-choices').replaceChildren(...starters(() => $('loop-dialog').close()));
+    $('loop-add').onclick = () => $('loop-dialog').showModal();
+    $('loop-dialog-close').onclick = () => $('loop-dialog').close();
+
+    $('loop-instrument').append(...byFamily((id, name) => group(name, Object.entries(M.INSTRUMENTS).filter(([, i]) => i.family === id).map(([k, i]) => option(k, t(i.name))))));
+    $('loop-key').append(...M.KEYS.map((name, i) => option(i, name)));
+    $('loop-progression').append(option('', t('Own chords')), ...['major', 'minor'].map((mode) => group(majorMinor(mode), Object.entries(M.PROGRESSIONS).filter(([, p]) => p.mode === mode).map(([id, p]) => option(id, t(p.name))))));
+    $('loop-bars').append(...[1, 2, 4, 8, 12].map((n) => option(n, n)));
+    $('loop-octave').append(...[2, 1, 0, -1, -2].map((n) => option(n, n > 0 ? `+${n}` : n)));
+    $('loop-instrument').onchange = (e) => changeInstrument(e.target.value);
+    $('loop-style').onchange = (e) => { loop().style = e.target.value; rewrite(); };
+    $('loop-key').onchange = (e) => changeKey(Number(e.target.value));
+    $('loop-progression').onchange = (e) => changeProgression(e.target.value);
+    $('loop-bars').onchange = (e) => changeBars(Number(e.target.value));
+    $('loop-octave').onchange = (e) => changeOctave(Number(e.target.value));
+    $('loop-energy').onchange = (e) => { loop().energy = Number(e.target.value); rewrite(); };
+    $('loop-idea').onclick = newIdea;
+    $('loop-to-song').onclick = () => app.songView.appendLoop(loop());
+    $('jam-to-song').onclick = () => app.songView.appendJam();
+    $('loop-options').onclick = (e) => app.openBelow(e.currentTarget, openOptions);
+    for (const [id, label] of TONE) {
+      const slider = element('input', { type: 'range', id: `tone-${id}`, min: 0, max: 1, step: 0.05 });
+      slider.oninput = () => { loop().tone[id] = Number(slider.value); $(`tone-${id}-value`).textContent = app.percent(loop().tone[id]); };
+      slider.onchange = commit;
+      $('loop-tone').append(element('label', {}, element('span', {}, t(label), element('output', { id: `tone-${id}-value` })), slider));
+    }
+
+    return {
+      render, renderRoll, keydown, add,
+      current: loop,
+      changeMeter(meter) { const l = loop(); if (l) { l.meter = meter; rewrite(); } },
+      showPlayhead(tick) {
+        const head = $('roll-playhead'), l = loop();
+        head.hidden = tick === null || !l || !view || l.muted;
+        if (!head.hidden) head.style.transform = `translateX(${((tick % P.loopTicks(l)) / STEP) * view.step}px)`;
+      },
+    };
+  }
+
+  root.createLoopView = createLoopView;
+})(self);

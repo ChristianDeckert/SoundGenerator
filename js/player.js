@@ -28,9 +28,9 @@
       }
     });`;
 
-  function createPlayer({ sounds, samples, getProject, getPattern, hasAudio, onError, onMissing, onEnd }) {
+  function createPlayer({ sounds, samples, loops, getProject, getPattern, hasAudio, onError, onMissing, onEnd }) {
     let audio = null, starting = null, master = null, input = null, timer = null, mode = null, tick = 0, nextTime = 0;
-    let steps = [], revision = 0, song = null, resync = false;
+    let steps = [], revision = 0, plan = null, resync = false;
     const channels = new Map(), strips = new Map(), trackGains = new Map(), levels = new Map();
     const ringing = new Set(), clipVoices = new Set(), takes = new Map(), lastHeard = new Map();
 
@@ -101,12 +101,17 @@
     function sync() {
       revision++;
       if (!audio) return;
-      const project = getProject(), ids = new Set(project.rows.map((r) => r.id)), now = audio.currentTime;
+      const project = getProject(), ids = new Set([...project.rows, ...project.loops].map((r) => r.id)), now = audio.currentTime;
       for (const [id, c] of channels) if (!ids.has(id)) { c.out.disconnect(); channels.delete(id); lastHeard.delete(id); }
       for (const row of project.rows) {
         const c = channel(row);
         c.gain.gain.setTargetAtTime(P.audible(project, row) ? row.volume : 0, now, 0.01);
         c.out.pan.setTargetAtTime(row.pan, now, 0.01);
+      }
+      for (const loop of project.loops) {
+        const c = channel(loop);
+        c.gain.gain.setTargetAtTime(loop.volume, now, 0.01);
+        c.out.pan.setTargetAtTime(loop.pan, now, 0.01);
       }
       for (const track of project.song.tracks) if (trackGains.has(track.id)) trackChannel(track).gain.gain.setTargetAtTime(track.volume, now, 0.01);
       update(master, project.mixer.master);
@@ -118,7 +123,9 @@
       variation: P.isSample(row) ? 0 : variation,
     });
 
-    const eventsOf = (scope) => (scope === 'song' ? P.songEvents(getProject()) : P.events(getProject(), getPattern()));
+    // What a scope contains: 'pattern', 'loop' (the current loop alone), 'jam' (loops and beat together) or 'song'.
+    const eventsOf = (scope) => ({ pattern: () => P.events(getProject(), getPattern()), loop: () => [], jam: () => P.jamEvents(getProject()), song: () => P.songEvents(getProject()) })[scope]();
+    const passesOf = (scope) => ({ pattern: () => [], loop: () => P.loopPasses(getProject()), jam: () => P.jamPasses(getProject()), song: () => P.songLoops(getProject()) })[scope]();
 
     // First takes of everything come before second takes, so playback can start early.
     function warm(scope = 'pattern') {
@@ -130,7 +137,8 @@
       }
       const jobs = Array.from({ length: VARIATIONS }, (_, v) => [...needed.values()].map(([row, layer]) => sounds.get(spec(row, layer, v))));
       Promise.all(jobs.flat()).catch(onError);
-      return Promise.all(jobs[0]);
+      const melodic = Promise.all([...new Set(passesOf(scope).map((x) => x.loop))].map((l) => loops.get(l)));
+      return Promise.all([...jobs[0], melodic]);
     }
 
     function nextTake(row) {
@@ -206,56 +214,100 @@
       clipVoices.clear();
     }
 
-    function startClip({ clip, track }, late, when) {
-      const buffer = samples.buffer(clip.audio);
-      if (!buffer) return onMissing(null, clip);
-      const seconds = Math.min(clip.seconds, buffer.duration - clip.from) - late;
+    // Starts an audio clip or one pass of a loop. `late` is how many seconds of it are already over.
+    function startItem(item, late, when) {
+      const { loop, clip, track } = item, buffer = loop ? loops.ready(loop) : samples.buffer(clip.audio);
+      if (!buffer) return loop ? undefined : onMissing(null, clip);
+      const offset = item.from + late, whole = buffer.duration - offset, seconds = Math.min(whole, (item.length ?? Infinity) - late);
       if (seconds <= EDGE * 2) return;
-      const at = Math.max(when, audio.currentTime), source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio, { gain: 0 });
-      gain.gain.setValueAtTime(0, at);
-      gain.gain.linearRampToValueAtTime(1, at + EDGE);
-      gain.gain.setValueAtTime(1, at + seconds - EDGE);
-      gain.gain.linearRampToValueAtTime(0, at + seconds);
-      source.connect(gain).connect(trackChannel(track).gain);
-      source.start(at, clip.from + late, seconds);
+      const at = Math.max(when, audio.currentTime), source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio, { gain: item.level });
+      // A loop played from its first note keeps its full attack, and one played to its end rings out.
+      if (clip || offset > 0) {
+        gain.gain.setValueAtTime(0, at);
+        gain.gain.linearRampToValueAtTime(item.level, at + EDGE);
+      }
+      if (clip || seconds < whole) {
+        gain.gain.setValueAtTime(item.level, at + seconds - EDGE);
+        gain.gain.linearRampToValueAtTime(0, at + seconds);
+      }
+      source.connect(gain).connect((loop ? channel(loop) : trackChannel(track)).gain);
+      source.start(at, offset, seconds);
       const voice = { source, gain };
       clipVoices.add(voice);
       source.onended = () => clipVoices.delete(voice);
     }
 
-    function refreshSong(project) {
-      if (song?.revision === revision) return;
-      const clips = P.songAudio(project), signature = JSON.stringify([project.bpm, clips.map(({ clip, track }) => [clip, track.id])]);
-      if (song && song.signature !== signature) resync = true;
-      song = { revision, signature, clips, events: P.songEvents(project), end: P.songTicks(project) };
+    function itemsOf(project) {
+      const spt = P.secondsPerTick(project);
+      return [
+        ...P.songAudio(project).map(({ clip, track }) => ({ clip, track, start: clip.start, from: clip.from, length: clip.seconds, level: 1 })),
+        ...P.songLoops(project).map((x) => ({ ...x, from: x.from * spt, length: x.length === null ? null : x.length * spt })),
+      ];
     }
 
-    function scheduleSong() {
-      const project = getProject(), spt = P.secondsPerTick(project), loop = project.song.loop.on ? project.song.loop : null;
-      refreshSong(project);
+    const within = (list, from, to) => list.filter((x) => x.tick >= from && x.tick < to);
+
+    function songPlan(project) {
+      const items = itemsOf(project), events = P.songEvents(project), { loop, meter } = project.song;
+      return {
+        signature: items.map((x) => [x.clip, x.track?.id, x.loop?.id, x.start, x.from, x.length, x.level]), meter,
+        range: loop.on ? loop : null, end: P.songTicks(project),
+        events: (from, to) => within(events, from, to),
+        starts: (from, to) => items.filter((x) => x.start >= from && x.start < to),
+        running: (tick) => items.filter((x) => x.start < tick),
+      };
+    }
+
+    // The loops and the current pattern together, each repeating at its own length.
+    function jamPlan(project) {
+      const { loops: playing, pattern } = P.jamOf(project), size = pattern && P.patternTicks(pattern), events = pattern ? P.events(project, pattern) : [];
+      const pass = (loop, start) => ({ loop, start, from: 0, length: null, level: 1 });
+      return {
+        signature: playing.map((l) => [l.id, P.loopTicks(l)]), meter: playing[0]?.meter ?? pattern?.meter, range: null, end: Infinity,
+        events: (from, to) => events.flatMap((e) => {
+          const out = [];
+          for (let shift = Math.ceil((from - e.tick) / size) * size; e.tick + shift < to; shift += size) out.push({ ...e, tick: e.tick + shift, at: e.at + shift });
+          return out;
+        }),
+        starts: (from, to) => playing.flatMap((l) => {
+          const length = P.loopTicks(l), out = [];
+          for (let at = Math.ceil(from / length) * length; at < to; at += length) out.push(pass(l, at));
+          return out;
+        }),
+        running: (tick) => playing.filter((l) => tick % P.loopTicks(l)).map((l) => pass(l, tick - (tick % P.loopTicks(l)))),
+      };
+    }
+
+    function refreshPlan(project) {
+      if (plan?.revision === revision) return;
+      const next = (mode === 'song' ? songPlan : jamPlan)(project);
+      next.revision = revision;
+      next.signature = JSON.stringify([project.bpm, next.signature]);
+      if (plan && plan.signature !== next.signature) resync = true;
+      plan = next;
+    }
+
+    function schedulePlan() {
+      const project = getProject(), spt = P.secondsPerTick(project);
+      refreshPlan(project);
+      const { range } = plan;
       if (nextTime < audio.currentTime - 0.1) { nextTime = audio.currentTime + 0.05; resync = true; }
       while (nextTime < audio.currentTime + LOOKAHEAD) {
-        if (loop && tick >= loop.end) { tick = loop.start; resync = true; }
-        if (!loop && tick >= song.end) {
+        if (range && tick >= range.end) { tick = range.start; resync = true; }
+        if (!range && tick >= plan.end) {
           if (audio.currentTime >= nextTime - 0.02) { stop(); onEnd(); }
           return;
         }
-        const next = loop ? Math.min(tick + SONG_SLICE, loop.end) : tick + SONG_SLICE;
+        const next = range ? Math.min(tick + SONG_SLICE, range.end) : tick + SONG_SLICE;
         const timeOf = (t) => nextTime + (t - tick) * spt;
         if (resync) {
           stopClips(nextTime);
-          for (const c of song.clips) {
-            const late = (tick - c.clip.start) * spt;
-            if (late > 0 && late < c.clip.seconds) startClip(c, late, nextTime);
-          }
+          for (const item of plan.running(tick)) startItem(item, (tick - item.start) * spt, nextTime);
           resync = false;
         }
-        for (const e of song.events) {
-          if (e.tick >= next) break;
-          if (e.tick >= tick) playNote(e, timeOf(e.tick), spt);
-        }
-        for (const c of song.clips) if (c.clip.start >= tick && c.clip.start < next) startClip(c, 0, timeOf(c.clip.start));
-        if (project.metronome) for (const beat of P.songBeats(project, tick, next)) click(timeOf(beat.tick), beat.bar);
+        for (const e of plan.events(tick, next)) playNote(e, timeOf(e.tick), spt);
+        for (const item of plan.starts(tick, next)) startItem(item, 0, timeOf(item.start));
+        if (project.metronome && plan.meter) for (const beat of P.beatsIn(plan.meter, tick, next)) click(timeOf(beat.tick), beat.bar);
         steps.push({ time: nextTime, tick });
         nextTime = timeOf(next);
         tick = next;
@@ -267,9 +319,9 @@
       sync();
       await warm(scope);
       stop();
-      mode = scope; tick = from; song = null; resync = true; nextTime = audio.currentTime + 0.08;
+      mode = scope; tick = from; plan = null; resync = true; nextTime = audio.currentTime + 0.08;
       timer = setInterval(() => {
-        try { if (mode === 'song') scheduleSong(); else schedulePattern(); } catch (error) { stop(); onError(error); }
+        try { if (mode === 'pattern') schedulePattern(); else schedulePlan(); } catch (error) { stop(); onError(error); }
       }, 25);
     }
 
@@ -278,6 +330,8 @@
       timer = null; steps = []; mode = null;
       if (audio) stopClips(audio.currentTime);
     }
+
+    function refreshLoops() { if (timer && mode !== 'pattern') resync = true; }
 
     function seek(to) {
       if (mode !== 'song') return;
@@ -315,15 +369,29 @@
         const buffer = await sounds.get(spec(row, layer, n % VARIATIONS));
         return { mixer: row.mixer, name: nameOf(row), seconds: e.tick * spt + late, gain: level * row.volume, pan: row.pan, left: buffer.getChannelData(0), right: buffer.getChannelData(1), chokes, chokeable };
       }));
-      if (scope !== 'song') return drums;
-      return drums.concat(P.songAudio(project).map(({ clip, track }) => {
+      if (scope === 'pattern') return drums;
+      const melodic = async (loop, { start, from, length, level }) => {
+        const buffer = await loops.get(loop);
+        return { mixer: loop.mixer, name: nameOf(loop), seconds: start * spt, gain: loop.volume * level, pan: loop.pan, left: buffer.getChannelData(0), right: buffer.getChannelData(1), from: Math.round(from * spt * SR), count: length === null ? undefined : Math.round(length * spt * SR), fadeIn: from > 0, fadeOut: length !== null };
+      };
+      const passes = await Promise.all(passesOf(scope).map((x) => melodic(x.loop, x)));
+      if (scope !== 'song') return [...drums, ...passes];
+      return [...drums, ...passes, ...P.songAudio(project).map(({ clip, track }) => {
         const buffer = samples.buffer(clip.audio);
         if (!buffer) throw new Error('an imported audio file is missing. Replace or delete it first');
-        return { mixer: track.mixer, name: nameOf(null, clip), seconds: clip.start * spt, gain: track.volume, left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0), from: Math.round(clip.from * SR), count: Math.round(clip.seconds * SR), faded: true };
-      }));
+        return { mixer: track.mixer, name: nameOf(null, clip), seconds: clip.start * spt, gain: track.volume, left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0), from: Math.round(clip.from * SR), count: Math.round(clip.seconds * SR), fadeIn: true, fadeOut: true };
+      })];
     }
 
-    return { play, stop, seek, warm, sync, audition, position, hits, spec, level: (key) => (timer || audio?.state === 'running' ? levels.get(key) ?? 0 : 0), get playing() { return timer !== null; }, get mode() { return mode; } };
+    async function auditionNote(loop, note) {
+      await start();
+      sync();
+      const buffer = await loops.note(loop, note), source = new AudioBufferSourceNode(audio, { buffer });
+      source.connect(channel(loop).gain);
+      source.start();
+    }
+
+    return { play, stop, seek, warm, sync, audition, auditionNote, refreshLoops, position, hits, spec, level: (key) => (timer || audio?.state === 'running' ? levels.get(key) ?? 0 : 0), get playing() { return timer !== null; }, get mode() { return mode; } };
   }
 
   root.createDrumPlayer = createPlayer;

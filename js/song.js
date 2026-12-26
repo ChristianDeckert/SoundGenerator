@@ -22,7 +22,9 @@
     const trackName = (track) => track.name || t('Track {n}', { n: song().tracks.indexOf(track) + 1 });
     const patternName = (p) => t('Pattern {name}', { name: p.name });
     const audioName = (id) => library().find((a) => a.id === id)?.name ?? t('Missing audio');
-    const clipName = (clip) => (clip.pattern ? patternName(P.patternOf(app.project(), clip)) : audioName(clip.audio));
+    const clipName = (clip) => (clip.pattern ? patternName(P.patternOf(app.project(), clip)) : clip.loop ? P.loopOf(app.project(), clip).name : audioName(clip.audio));
+    const sourcesOf = (kind) => ({ pattern: () => app.project().patterns, loop: () => app.project().loops, audio: library })[kind]();
+    const edit = (clip) => (clip.pattern ? app.editPattern(clip.pattern) : app.editLoop(clip.loop));
     const isBrush = (kind, id) => brush?.kind === kind && brush.id === id;
 
     // Audio on drum rows can be placed on the timeline too.
@@ -36,7 +38,7 @@
 
     function render() {
       selected = new Set([...selected].filter(clipOf));
-      if (brush && !(brush.kind === 'pattern' ? app.project().patterns : library()).some((x) => x.id === brush.id)) brush = null;
+      if (brush && !sourcesOf(brush.kind).some((x) => x.id === brush.id)) brush = null;
       brush ??= { kind: 'pattern', id: app.project().current };
       renderPalette();
       renderTimeline();
@@ -57,6 +59,8 @@
           [t('Edit pattern'), () => app.editPattern(p.id)],
           [t('Rename'), () => app.renamePattern(p)],
         ])),
+        ...(app.project().loops.length ? [element('h3', { textContent: t('Melody') })] : []),
+        ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)]])),
         element('h3', { textContent: t('Audio') }),
         ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a drum row'), () => {}]] : [
           [t('Rename'), async () => { const name = await app.askName(t('Rename audio'), a.name); if (name) { a.name = name; commit(); render(); } }],
@@ -121,7 +125,7 @@
     }
 
     function clipElement(clip) {
-      const el = element('button', { className: `clip ${clip.pattern ? 'pattern' : 'audio'}` }, element('span', { textContent: clipName(clip) }), element('canvas'), element('i', { className: 'edge left' }), element('i', { className: 'edge right' }));
+      const el = element('button', { className: `clip ${clip.pattern ? 'pattern' : clip.loop ? 'loop' : 'audio'}` }, element('span', { textContent: clipName(clip) }), element('canvas'), element('i', { className: 'edge left' }), element('i', { className: 'edge right' }));
       el.dataset.clip = clip.id;
       placeClip(el, clip);
       return el;
@@ -153,6 +157,18 @@
         for (let at = size - clip.offset; at < clip.length; at += size) g.fillRect(at * scale, 0, 2, h);
         return;
       }
+      if (clip.loop) {
+        const l = P.loopOf(app.project(), clip), size = P.loopTicks(l), notes = l.notes.filter((n) => n.t < size), scale = w / clip.length;
+        const low = Math.min(...notes.map((n) => n.p)) - 1, high = Math.max(...notes.map((n) => n.p)) + 1, row = h / (high - low + 1);
+        for (let at = -clip.offset; at < clip.length; at += size) {
+          for (const n of notes) {
+            const x = Math.max(0, at + n.t), end = Math.min(clip.length, at + n.t + n.l);
+            if (at + n.t >= 0 && end > x) g.fillRect(x * scale, (high - n.p) * row, Math.max(2, (end - x) * scale - 1), Math.max(2, row - 1));
+          }
+          if (at > 0) { g.globalAlpha = 0.5; g.fillRect(at * scale, 0, 2, h); g.globalAlpha = 1; }
+        }
+        return;
+      }
       const peaks = samples.peaks(clip.audio);
       if (!peaks) return;
       const perPixel = (clip.seconds * root.DrumEngine.SR) / samples.PEAK_SIZE / w, first = (clip.from * root.DrumEngine.SR) / samples.PEAK_SIZE;
@@ -179,6 +195,7 @@
         const pattern = app.project().patterns.find((p) => p.id === source.id);
         return { ...base, pattern: pattern.id, length: P.patternTicks(pattern), offset: 0 };
       }
+      if (source.kind === 'loop') return { ...base, loop: source.id, length: P.loopTicks(app.project().loops.find((l) => l.id === source.id)), offset: 0 };
       const buffer = samples.buffer(source.id);
       if (!buffer) throw new Error(t('an imported audio file is missing. Replace or delete it first'));
       return { ...base, audio: source.id, from: 0, seconds: buffer.duration };
@@ -189,6 +206,31 @@
       song().clips.push(make({ kind: 'pattern', id: pattern.id }, song().tracks[0].id, start));
       commit();
       report(t('Pattern {name} added to the song at bar {bar}', { name: pattern.name, bar: start / bar + 1 }));
+    }
+
+    // A track that already holds this source, or an empty one, so parts that play together do not hide each other.
+    function trackFor(kind, id, start) {
+      const clips = (k) => song().clips.filter((c) => c.track === k.id), free = (k) => clips(k).every((c) => c.start + length(c) <= start);
+      let track = song().tracks.find((k) => clips(k).some((c) => c[kind] === id) && free(k)) ?? song().tracks.find((k) => !clips(k).length);
+      if (!track) song().tracks.push((track = P.newTrack(song())));
+      return track.id;
+    }
+
+    function appendLoop(l) {
+      const project = app.project(), bar = P.songBarTicks(project);
+      const start = song().clips.filter((c) => c.loop === l.id).reduce((end, c) => Math.max(end, Math.ceil((c.start + c.length) / bar) * bar), 0);
+      song().clips.push(make({ kind: 'loop', id: l.id }, trackFor('loop', l.id, start), start));
+      commit();
+      report(t('{name} added to the song at bar {bar}', { name: l.name, bar: start / bar + 1 }));
+    }
+
+    function appendJam() {
+      const project = app.project(), bar = P.songBarTicks(project), start = Math.ceil(P.songTicks(project) / bar) * bar, { loops, pattern, ticks } = P.jamOf(project);
+      if (!ticks) return report(t('Nothing is switched on. Click a light in the list first'));
+      const parts = [...(pattern ? [{ kind: 'pattern', id: pattern.id }] : []), ...loops.map((l) => ({ kind: 'loop', id: l.id }))];
+      for (const part of parts) song().clips.push({ ...make(part, trackFor(part.kind, part.id, start), start), length: ticks });
+      commit();
+      report(t('Everything that plays was added to the song at bar {bar}', { bar: start / bar + 1 }));
     }
 
     const place = app.guarded(async (source, track, tick) => {
@@ -241,7 +283,7 @@
     const TOOLS = {
       copy() { clipboard = chosen().map((c) => ({ ...c })); showSelection(); report(t('Copied {n} blocks', { n: clipboard.length })); },
       paste() {
-        const project = app.project(), usable = clipboard.filter((c) => song().tracks.some((k) => k.id === c.track) && (c.pattern ? P.patternOf(project, c) : library().some((a) => a.id === c.audio)));
+        const project = app.project(), usable = clipboard.filter((c) => song().tracks.some((k) => k.id === c.track) && (c.pattern ? P.patternOf(project, c) : c.loop ? P.loopOf(project, c) : library().some((a) => a.id === c.audio)));
         if (!usable.length) return report(t('Copy a block first'));
         usable.forEach((c) => { if (c.audio) keepAudio({ kind: 'audio', id: c.audio }); });
         addCopies(usable, cursor - Math.min(...usable.map((c) => c.start)));
@@ -263,9 +305,9 @@
 
     function split(clip, tick) {
       const done = tick - clip.start, rest = { ...clip, id: P.newId('c'), start: tick };
-      if (clip.pattern) {
+      if (!clip.audio) {
         rest.length = clip.length - done;
-        rest.offset = (clip.offset + done) % P.patternTicks(P.patternOf(app.project(), clip));
+        rest.offset = (clip.offset + done) % P.sourceTicks(app.project(), clip);
         clip.length = done;
       } else {
         const seconds = done * P.secondsPerTick(app.project());
@@ -361,11 +403,11 @@
           let d = Math.min(size - least, Math.max(by, -o.start));
           if (o.audio) d = Math.max(d, -o.from / spt);
           c.start = o.start + d;
-          if (o.pattern) {
-            const whole = P.patternTicks(P.patternOf(app.project(), o));
+          if (!o.audio) {
+            const whole = P.sourceTicks(app.project(), o);
             Object.assign(c, { length: size - d, offset: (((o.offset + d) % whole) + whole) % whole });
           } else Object.assign(c, { from: Math.max(0, o.from + d * spt), seconds: o.seconds - d * spt });
-        } else if (o.pattern) c.length = Math.max(least, size + by);
+        } else if (!o.audio) c.length = Math.max(least, size + by);
         else c.seconds = Math.min((samples.buffer(o.audio)?.duration ?? o.from + o.seconds) - o.from, Math.max(least, size + by) * spt);
       }
     }
@@ -393,7 +435,7 @@
 
     function openClipMenu(clip, x, y, tick) {
       app.openMenu([
-        ...(clip.pattern ? [[t('Edit pattern'), () => app.editPattern(clip.pattern)]] : []),
+        ...(clip.audio ? [] : [[clip.pattern ? t('Edit pattern') : t('Edit loop'), () => edit(clip)]]),
         [t('Repeat'), TOOLS.repeat],
         ...(tick > clip.start && tick < clip.start + length(clip) ? [[t('Split here'), () => { split(clip, tick); changed(); }]] : []),
         [t('Copy'), TOOLS.copy],
@@ -403,7 +445,7 @@
 
     $('tracks').addEventListener('dblclick', (e) => {
       const el = e.target.closest('.clip'), clip = el && clipOf(el.dataset.clip);
-      if (clip?.pattern) app.editPattern(clip.pattern);
+      if (clip && !clip.audio) edit(clip);
     });
 
     $('song-ruler').addEventListener('pointerdown', (e) => {
@@ -498,7 +540,7 @@
     });
 
     return {
-      render, keydown, append,
+      render, keydown, append, appendLoop, appendJam,
       get cursor() { return cursor; },
       showPlayhead(tick) {
         const head = $('song-playhead');

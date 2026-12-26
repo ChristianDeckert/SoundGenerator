@@ -52,7 +52,7 @@
     function channels() {
       const project = app.project(), names = new Map();
       const add = (number, name) => names.set(number, [...(names.get(number) ?? []), name]);
-      for (const row of project.rows) add(row.mixer, app.nameOf(row));
+      for (const row of [...project.rows, ...project.loops]) add(row.mixer, app.nameOf(row));
       project.song.tracks.forEach((track, i) => {
         if (project.song.clips.some((c) => c.audio && c.track === track.id)) add(track.mixer, track.name || t('Track {n}', { n: i + 1 }));
       });
@@ -79,13 +79,13 @@
     }
 
     function renderRow() {
-      const row = app.activeRow();
+      const row = app.activeRow(), place = app.stripPlace();
       meters.row = [];
-      $('row-strip').replaceChildren();
+      place.replaceChildren();
       if (!row) return;
       const names = t('Mixer {n}: {names}', { n: row.mixer, names: channels().get(row.mixer).join(', ') });
       const { box, meter } = strip(row.mixer, t('Effects'), names, targetOf(row.mixer), renderRow);
-      $('row-strip').append(box);
+      place.append(box);
       meters.row = [meter];
     }
 
@@ -94,7 +94,7 @@
     // Redraws what changed elsewhere, but not the part in use: that would drop the keyboard focus.
     function sync() {
       if (!$('strips').contains(document.activeElement)) renderPanel();
-      if (!$('row-strip').contains(document.activeElement)) renderRow();
+      if (!app.stripPlace().contains(document.activeElement)) renderRow();
     }
 
     function animate() {

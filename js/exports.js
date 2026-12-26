@@ -4,6 +4,7 @@
   const node = typeof module !== 'undefined' && module.exports;
   const { SR } = node ? require('./engine.js') : root.DrumEngine;
   const P = node ? require('./project.js') : root.DrumProject;
+  const { INSTRUMENTS } = node ? require('./melody.js') : root.DrumMelody;
 
   const GM = { kick: 36, snare: 38, rimshot: 40, sideStick: 37, stickClick: 31, tomHigh: 50, tomMid: 47, tomFloor: 43, hatClosed: 42, hatHalf: 26, hatOpen: 46, hatPedal: 44, crash: 49, ride: 51, rideBell: 53, china: 52, shaker: 82, handOpen: 63, handSlap: 62 };
   const FX = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
@@ -55,7 +56,8 @@
     return [...parts, ...directory, new Uint8Array(end.buffer)];
   }
 
-  function midi(project, { events, meter, ticks }) {
+  // melodies: notes of loops from P.loopNotes. Each loop gets its own track, so other programs can tell them apart.
+  function midi(project, { events, meter, ticks, melodies = [] }) {
     const bytes = [];
     const variable = (n) => {
       const out = [n & 127];
@@ -73,16 +75,30 @@
       const at = Math.round(e.at), note = noteOf(e.row), key = `${at}/${note}`;
       notes.set(key, { at, note, velocity: Math.max(e.velocity, notes.get(key)?.velocity ?? 0) });
     }
-    const messages = [...notes.values()].flatMap(({ at, note, velocity }) => [
+    const write = (out, messages) => {
+      let last = 0;
+      for (const m of messages.sort((a, b) => a.at - b.at || a.order - b.order)) { out.push(...variable(m.at - last), ...m.data); last = m.at; }
+      out.push(...variable(Math.max(0, Math.round(ticks) - last)), 0xff, 0x2f, 0);
+      const size = out.length;
+      return [0x4d, 0x54, 0x72, 0x6b, size >>> 24, (size >> 16) & 255, (size >> 8) & 255, size & 255, ...out];
+    };
+    const tracks = [write(bytes, [...notes.values()].flatMap(({ at, note, velocity }) => [
       { at, order: 1, data: [0x99, note, velocity] },
       { at: at + 12, order: 0, data: [0x89, note, 0] },
-    ]).sort((a, b) => a.at - b.at || a.order - b.order);
-    let last = 0;
-    for (const m of messages) { bytes.push(...variable(m.at - last), ...m.data); last = m.at; }
-    bytes.push(...variable(Math.max(0, Math.round(ticks) - last)), 0xff, 0x2f, 0);
-    const size = bytes.length;
-    return Uint8Array.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0, P.PPQ,
-      0x4d, 0x54, 0x72, 0x6b, size >>> 24, (size >> 16) & 255, (size >> 8) & 255, size & 255, ...bytes]);
+    ]))];
+    [...new Set(melodies.map((n) => n.loop))].forEach((loop, i) => {
+      // Channel 10 belongs to the drums. With more than 15 loops, channels are shared.
+      const channel = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15][i % 15], name = [...new TextEncoder().encode(loop.name)].slice(0, 120);
+      const starts = new Map();
+      for (const n of melodies) if (n.loop === loop) starts.set(`${Math.round(n.at)}/${n.pitch}`, n);
+      const list = [...starts.values()].sort((a, b) => a.at - b.at);
+      tracks.push(write([0, 0xff, 3, name.length, ...name, 0, 0xc0 | channel, INSTRUMENTS[loop.instrument].gm], list.flatMap((n) => {
+        const at = Math.round(n.at), again = list.find((o) => o.pitch === n.pitch && Math.round(o.at) > at);
+        const end = Math.min(at + Math.max(1, Math.round(n.length)), again ? Math.round(again.at) : Infinity);
+        return [{ at, order: 1, data: [0x90 | channel, n.pitch, Math.round(n.velocity)] }, { at: end, order: 0, data: [0x80 | channel, n.pitch, 0] }];
+      })));
+    });
+    return Uint8Array.from([0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, tracks.length > 1 ? 1 : 0, 0, tracks.length, 0, P.PPQ, ...tracks.flat()]);
   }
 
   // Matches the browser's StereoPannerNode for stereo input, so exports sound like playback.
@@ -103,7 +119,7 @@
     };
   }
 
-  // hits: [{ mixer, name, seconds, gain, pan, left, right, from?, count?, chokes?, chokeable? }]
+  // hits: [{ mixer, name, seconds, gain, pan, left, right, from?, count?, fadeIn?, fadeOut?, chokes?, chokeable? }]
   // One mixer number is rendered at a time, because a whole song of separate tracks would not fit in memory.
   async function mixdown({ hits, seconds, loop, mixer, scale = 1, onTrack = null, onProgress = null }) {
     const length = Math.round(seconds * SR);
@@ -128,11 +144,12 @@
         if (h.mixer !== number) continue;
         names.add(h.name);
         const cut = cutOf(h), gain = h.gain * FX.HEADROOM, [ll, lr, rl, rr] = h.pan === undefined ? [1, 0, 0, 1] : panGains(h.pan);
-        const fade = h.faded ? Math.min(FADE, h.count / 2) : 0;
+        const fade = Math.min(FADE, h.count / 2);
         for (let i = 0; i < h.count; i++) {
           let g = i > cut ? gain * Math.exp(-(i - cut) / SR / CHOKE_SECONDS) : gain;
           if (i > cut && g < 1e-6) break;
-          if (fade) g *= Math.min(1, i / fade, (h.count - i) / fade);
+          if (h.fadeIn && i < fade) g *= i / fade;
+          if (h.fadeOut && h.count - i < fade) g *= (h.count - i) / fade;
           const l = h.left[h.from + i] * g, r = h.right[h.from + i] * g;
           const at = loop ? (h.at + i) % length : h.at + i;
           left[at] += l * ll + r * lr; right[at] += l * rl + r * rr;

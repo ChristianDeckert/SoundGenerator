@@ -5,6 +5,7 @@ const path = require('node:path');
 const { DE } = require('../js/i18n.js');
 const P = require('../js/project.js');
 const { INSTRUMENTS } = require('../js/engine.js');
+const M = require('../js/melody.js');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const missing = (texts) => [...new Set(texts)].filter((x) => !Object.hasOwn(DE, x));
@@ -17,6 +18,11 @@ test('every text used by the code has a German version', () => {
   assert.ok(texts.length > 100);
   assert.deepEqual(missing(texts), []);
   assert.deepEqual(missing([...Object.values(INSTRUMENTS), ...Object.values(P.STEPS), ...P.STARTERS].map((x) => x.name)), []);
+});
+
+test('every melodic instrument, style, progression and loop has a German name', () => {
+  const named = [M.INSTRUMENTS, M.STYLES, M.PROGRESSIONS, M.STARTERS].flatMap((x) => Object.values(x)).map((x) => x.name);
+  assert.deepEqual(missing([...named, ...Object.values(M.FAMILIES), 'Major', 'Minor']), []);
 });
 
 test('every text on the page has a German version', () => {

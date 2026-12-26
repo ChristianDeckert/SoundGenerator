@@ -17,7 +17,7 @@ const project = () => {
 test('version 1 projects are upgraded', () => {
   const old = P.newProject();
   old.version = 1; delete old.song; delete old.mixer;
-  assert.equal(P.validate(old).version, 2);
+  assert.equal(P.validate(old).version, 3);
   assert.equal(old.song.tracks.length, 8);
 });
 
@@ -40,7 +40,7 @@ test('song position follows the time signature', () => {
   const { p } = project();
   p.song.meter = '7/8';
   assert.deepEqual(P.songPosition(p, 336 + 96 + 24), { bar: 2, beat: 2, step: 2 });
-  assert.equal(P.songBeats(p, 0, 672).filter((b) => b.bar).length, 2);
+  assert.equal(P.beatsIn(p.song.meter, 0, 672).filter((b) => b.bar).length, 2);
 });
 
 test('a neutral strip changes nothing and the limiter never exceeds its ceiling', () => {

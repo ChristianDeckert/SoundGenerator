@@ -1,8 +1,8 @@
 # BroccoLoops 🥦
 
-**Eat your beats.** A rock drum generator for your browser.
+**Eat your beats.** A beat and loop generator for your browser.
 
-Create rock drum sounds and beats in your browser, then export them as WAV or MIDI for FL Studio and other music software. The drums are synthesized on your computer, and a library of drum machine samples is included: no account, no uploads.
+Create drum beats and piano, guitar and bass loops in your browser, then export them as WAV or MIDI for FL Studio and other music software. All instruments are synthesized on your computer, and a library of drum machine samples is included: no account, no uploads.
 
 ## Getting started
 
@@ -26,7 +26,8 @@ So far it has been tested in Chrome only.
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as drum rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists
-- **Song timeline:** arrange patterns and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, and loop a section
+- **Melody loops:** 35 ready-made loops for keys, guitar (rock, bachata, acoustic and more) and bass, with 14 instruments and 35 playing styles. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. New loops take over the key and chords of the open one, so they fit together
+- **Song timeline:** arrange patterns, loops and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, and loop a section
 - **Mixer:** the selected drum's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
 - **Saving:** your work is kept in the browser, and **Project**, **Save project** writes it to a file, including imported audio
@@ -38,7 +39,7 @@ So far it has been tested in Chrome only.
 | --- | --- |
 | Show all shortcuts | ? |
 | Start or stop | Space |
-| Switch between Beat and Song | 1, 2 |
+| Switch between Beat, Melody and Song | 1, 2, 3 |
 | Show or hide the mixer | M |
 | Play one of the first nine rows | A S D F G H J K L |
 | Set steps | Click or drag |
@@ -49,7 +50,10 @@ So far it has been tested in Chrome only.
 | Reorder rows | Drag the name, or Alt + Up/Down |
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
-| Place a pattern or audio in the song | Pick it on the left, then click a track, or drag it there |
+| Choose which loops play along | Click the light next to their name (Melody) |
+| Play the open loop's instrument | A to L, with W E T Y U O P as black keys (Melody) |
+| Add, move, lengthen or delete a note | Click, drag, drag its right edge, right-click |
+| Place a pattern, loop or audio in the song | Pick it on the left, then click a track, or drag it there |
 | Move or copy a block | Drag it, or Alt-drag for a copy |
 | Shorten or repeat a block | Drag its left or right edge |
 | Repeat or select all blocks | Cmd/Ctrl + D, Cmd/Ctrl + A |
@@ -59,7 +63,7 @@ So far it has been tested in Chrome only.
 ## Using it with FL Studio
 
 - **Sounds:** choose **Export**, then **Export kit**, and unpack the ZIP. Drag WAVs into the Channel Rack, or load the velocity layers into FPC (`_v1` is the softest).
-- **Beats:** export MIDI to keep editing the notes, or one WAV per mixer number for finished audio. Imported sounds use MIDI notes from 84 upward.
+- **Beats and loops:** export MIDI to keep editing the notes (each loop gets its own track), or one WAV per mixer number for finished audio. Imported sounds use MIDI notes from 84 upward.
 
 ## Development
 
@@ -87,6 +91,9 @@ node tools/build-library.js
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |
 | `js/app.js` | Interface and the Beat workspace |
 | `js/beats.js` | Starter beats from three decades |
+| `js/melody.js` | Chords, playing styles and ready-made loops |
+| `js/instruments.js`, `js/loops.js` | Synthesizes piano, guitar and bass, in a background worker |
+| `js/loopview.js` | Melody workspace with piano roll |
 | `js/song.js`, `js/mixer.js` | Song timeline and mixer |
 | `js/i18n.js` | German translation |
 
@@ -95,5 +102,5 @@ node tools/build-library.js
 Copyright © 2026 Christian Deckert
 
 - **The tool** is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use needs permission from the author.
-- **The recordings in `samples/` and `library/`** come from a third party (folder name: DR660) and are not covered by this project's licenses. Check their terms before you use them in a release.
+- **The recordings in `samples/` and `library/`** are royalty-free recordings from a third party (folder name: DR660). They are not covered by this project's licenses.
 - **Sounds, loops and MIDI files made with it** are also free for noncommercial use. Commercial use requires a separate license, whose terms are still to be defined: see [License for generated sounds](SOUNDS-LICENSE.md).
