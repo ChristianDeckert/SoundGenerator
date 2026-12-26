@@ -20,7 +20,7 @@ test('chords are named and built from the key', () => {
 });
 
 test('every style writes playable notes in every time signature, at every fullness', () => {
-  for (const [style, { family }] of Object.entries(M.STYLES)) for (const meter of Object.keys(P.METERS)) for (const energy of [0, 0.3, 0.5, 0.8, 1]) {
+  for (const [style, { family }] of Object.entries(M.STYLES).filter(([id]) => id !== 'own')) for (const meter of Object.keys(P.METERS)) for (const energy of [0, 0.3, 0.5, 0.8, 1]) {
     const p = project(), [instrument] = M.FIRST_STYLE[family], loop = { ...P.newLoop(p, { ...M.STARTERS[0], instrument, style, bars: 4 }), meter, energy };
     P.writeLoop(loop);
     const size = P.loopTicks(loop) / 4;
@@ -45,6 +45,18 @@ test('the same settings give the same notes, another idea gives others', () => {
   assert.equal(JSON.stringify(loop.notes), first);
   for (loop.seed = 1; loop.seed < 12; loop.seed++) { P.writeLoop(loop); seen.add(JSON.stringify(loop.notes)); }
   assert.ok(seen.size > 3);
+});
+
+test('an empty loop stays as written', () => {
+  for (const starter of M.EMPTY) {
+    const p = project(), loop = P.newLoop(p, starter);
+    p.loops.push(loop); p.loop = loop.id;
+    assert.deepEqual(loop.notes, []);
+    loop.notes.push({ t: 0, l: 48, p: 60, v: 96 });
+    P.writeLoop(loop);
+    assert.equal(loop.notes.length, 1);
+    assert.ok(P.validate(JSON.parse(JSON.stringify(p))));
+  }
 });
 
 test('a second loop takes over key and chords and gets its own mixer number', () => {

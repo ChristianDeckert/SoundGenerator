@@ -98,6 +98,9 @@
   const choose = (c, ...list) => list[Math.floor(c.idea * list.length) % list.length];
 
   const STYLES = {
+    // Nothing is generated, so the notes always stay as the user wrote them. Fits every instrument.
+    own: { family: null, name: 'Own notes', write() {} },
+
     // Keys
     pads: { family: 'keys', name: 'Long chords', write(c) { c.chord(0, 16, 74); c.low(0, 16, 78); if (c.energy > 0.6) c.add(8, 8, c.keys.at(-1) + 12, 60); } },
     ballad: { family: 'keys', name: 'Pop ballad', write(c) {
@@ -281,6 +284,8 @@
     ['Rock bass', 'pick', 'eighths', 'classicRock', 4, 4, 120], ['Pocket bass', 'finger', 'pocket', 'pop', 0, 4, 100], ['Bachata bass', 'finger', 'bachataBass', 'bachataRomantic', 9, 4, 126], ['Walking bass', 'finger', 'walking', 'jazz', 5, 4, 120], ['Disco bass', 'finger', 'disco', 'minorPop', 9, 4, 118],
     ['Slap funk bass', 'slap', 'funkBass', 'groove', 4, 4, 104], ['Reggae bass', 'finger', 'reggaeBass', 'three', 7, 4, 76], ['Synth bass', 'synth', 'pulse', 'minorPop', 9, 4, 118], ['Blues bass', 'finger', 'bluesBass', 'blues', 9, 12, 112],
   ].map(([name, instrument, style, progression, key, bars, bpm]) => ({ name, instrument, style, progression, key, bars, bpm }));
+  const EMPTY = ['piano', 'steel', 'finger'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
+  const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family].includes(STYLES[style].family);
   const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], bass: ['finger', 'pocket'] };
 
   const BASE_TONE = { brightness: 0.5, ring: 0.5, drive: 0, chorus: 0, space: 0.2 };
@@ -345,7 +350,7 @@
   const fitChords = (chords, bars) => Array.from({ length: bars }, (_, i) => chords[i % chords.length]);
 
   function validLoop(l, within) {
-    return typeof l.name === 'string' && Object.hasOwn(INSTRUMENTS, l.instrument) && Object.hasOwn(STYLES, l.style) && STYLES[l.style].family === INSTRUMENTS[l.instrument].family
+    return typeof l.name === 'string' && Object.hasOwn(INSTRUMENTS, l.instrument) && Object.hasOwn(STYLES, l.style) && styleFits(l.style, l.instrument)
       && Number.isInteger(l.key) && within(l.key, 0, 11) && Object.hasOwn(CHOICES, l.mode) && (l.progression === null || Object.hasOwn(PROGRESSIONS, l.progression))
       && [1, 2, 4, 8, 12].includes(l.bars) && Array.isArray(l.chords) && l.chords.length === l.bars && l.chords.every((x) => [...CHOICES.major, ...CHOICES.minor].includes(x) || Object.values(PROGRESSIONS).some((p) => p.chords.includes(x)))
       && within(l.energy, 0, 1) && Number.isInteger(l.octave) && within(l.octave, -2, 2) && Number.isInteger(l.seed) && typeof l.edited === 'boolean'
@@ -354,7 +359,7 @@
       && Array.isArray(l.notes) && l.notes.length <= 5000 && l.notes.every((n) => within(n.t, 0, 1e5) && within(n.l, 1, 1e5) && Number.isInteger(n.p) && within(n.p, 12, 120) && within(n.v, 1, 127) && (n.d === undefined || within(n.d, 0, 200)));
   }
 
-  const api = { KEYS, INSTRUMENTS, FAMILIES, PROGRESSIONS, CHOICES, STYLES, STARTERS, FIRST_STYLE, toneOf, parse, chordName, generate, fitChords, validLoop, random };
+  const api = { KEYS, INSTRUMENTS, FAMILIES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, parse, chordName, generate, fitChords, validLoop, random };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumMelody = api;
 })(typeof self !== 'undefined' ? self : globalThis);

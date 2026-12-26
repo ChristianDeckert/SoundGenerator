@@ -61,7 +61,7 @@
 
     function renderTools(l) {
       $('loop-instrument').value = l.instrument;
-      $('loop-style').replaceChildren(...Object.entries(M.STYLES).filter(([, s]) => s.family === family(l)).map(([id, s]) => option(id, t(s.name))));
+      $('loop-style').replaceChildren(...Object.entries(M.STYLES).filter(([id]) => M.styleFits(id, l.instrument)).map(([id, s]) => option(id, t(s.name))));
       $('loop-style').value = l.style;
       $('loop-key').value = l.key;
       $('loop-progression').querySelector('[value=""]').hidden = l.progression !== null;
@@ -69,6 +69,7 @@
       $('loop-bars').value = l.bars;
       $('loop-octave').value = l.octave;
       $('loop-energy').value = l.energy;
+      $('loop-idea').disabled = $('loop-energy').disabled = l.style === 'own';
     }
 
     function layout(l) {
@@ -76,9 +77,14 @@
       const pitches = visible(l).map((n) => n.p), middle = pitches.length ? 0 : { keys: 60, guitar: 55, bass: 36 }[family(l)];
       let low = pitches.length ? Math.min(...pitches) - 5 : middle - 12, high = pitches.length ? Math.max(...pitches) + 5 : middle + 12;
       while (high - low < 24) { low--; high++; }
+      // The rows stay where they are while notes are drawn, and only grow when a note comes close to the edge.
+      if (view?.loop === l.id && pitches.every((p) => p >= view.low && p <= view.high)) {
+        low = pitches.some((p) => p <= view.low + 1) ? Math.min(low, view.low) : view.low;
+        high = pitches.some((p) => p >= view.high - 1) ? Math.max(high, view.high) : view.high;
+      }
       low = Math.max(12, low); high = Math.min(120, high);
       const rows = high - low + 1, room = box.height - $('roll-chords').offsetHeight - $('roll-velocity').offsetHeight - 14;
-      return { low, high, rows, row: Math.max(8, Math.floor(room / rows)), step: Math.max(9, (box.width - keys - 14) / steps), steps };
+      return { loop: l.id, low, high, rows, row: Math.max(8, Math.floor(room / rows)), step: Math.max(9, (box.width - keys - 14) / steps), steps };
     }
     const visible = (l) => l.notes.filter((n) => n.t < P.loopTicks(l));
 
@@ -169,19 +175,21 @@
     }
 
     function add(starter) {
-      const { loops, song, patterns } = project(), like = loop(), retime = !loops.length && !song.clips.length && patterns.length === 1;
-      const made = P.newLoop(project(), starter, like), same = loops.filter((l) => !l.muted && family(l) === family(made));
-      // Two pianos at once rarely help, so the new loop takes the place of its own kind.
+      const { loops, song, patterns } = project(), like = loop(), empty = starter.style === 'own', retime = !empty && !loops.length && !song.clips.length && patterns.length === 1;
+      const made = P.newLoop(project(), starter, like), same = empty ? [] : loops.filter((l) => !l.muted && l.style !== 'own' && family(l) === family(made));
+      // Two generated pianos at once rarely help, so the new loop takes the place of its own kind. A melody written by hand plays on top.
       for (const l of same) l.muted = true;
       if (retime) project().bpm = starter.bpm;
       loops.push(made);
       project().loop = made.id;
-      changed(like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
+      changed(empty ? t('Empty loop added. Click in the grid to add notes') : like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
         : retime ? t('{name} added, tempo set to {bpm} BPM', { name: made.name, bpm: starter.bpm }) : t('{name} added', { name: made.name }));
     }
 
-    function rewrite(note = '') {
-      const lost = loop().edited;
+    // Whether generating new notes would replace some that were edited by hand.
+    const atRisk = (l) => l.edited && l.style !== 'own' && l.notes.length > 0;
+
+    function rewrite(note = '', lost = atRisk(loop())) {
       P.writeLoop(loop());
       changed(lost ? t('Your own notes were replaced. Undo brings them back') : note);
     }
@@ -197,7 +205,7 @@
       l.instrument = id;
       l.tone = M.toneOf(id);
       if (starters.includes(l.name) || Object.values(M.INSTRUMENTS).some((i) => t(i.name) === l.name)) l.name = t(M.INSTRUMENTS[id].name);
-      if (family(l) === before) return changed();
+      if (family(l) === before || l.style === 'own') return changed();
       l.style = M.FIRST_STYLE[family(l)][1];
       rewrite();
     }
@@ -243,7 +251,7 @@
       const l = loop();
       l.chords[bar] = chord;
       l.progression = null;
-      if (!l.edited) return rewrite(clash());
+      if (!l.edited || l.style === 'own') return rewrite(clash());
       const own = l.notes, size = P.loopTicks(l) / l.bars, inBar = (n) => n.t >= bar * size && n.t < (bar + 1) * size;
       P.writeLoop(l);
       l.notes = [...own.filter((n) => !inBar(n)), ...l.notes.filter(inBar)];
@@ -262,7 +270,7 @@
     }
 
     function shareChords() {
-      const l = loop(), others = project().loops.filter((o) => o !== l), lost = others.some((o) => o.edited);
+      const l = loop(), others = project().loops.filter((o) => o !== l), lost = others.some(atRisk);
       if (!others.length) return report(t('There are no other loops yet'));
       for (const o of others) {
         Object.assign(o, { key: l.key, mode: l.mode, progression: l.progression, chords: [...l.chords], bars: l.bars, meter: l.meter });
@@ -399,8 +407,8 @@
 
     const byFamily = (make) => Object.entries(M.FAMILIES).map(([id, name]) => make(id, t(name)));
     const starters = (after) => byFamily((id, name) => element('section', {}, element('h3', { textContent: name }),
-      ...M.STARTERS.filter((s) => M.INSTRUMENTS[s.instrument].family === id).map((s) => {
-        const b = element('button', { textContent: t(s.name), title: t('{instrument}, {style}', { instrument: t(M.INSTRUMENTS[s.instrument].name), style: t(M.STYLES[s.style].name) }) });
+      ...[...M.EMPTY, ...M.STARTERS].filter((s) => M.INSTRUMENTS[s.instrument].family === id).map((s) => {
+        const b = element('button', { textContent: s.style === 'own' ? t('Empty loop') : t(s.name), className: s.style === 'own' ? 'empty' : '', title: t('{instrument}, {style}', { instrument: t(M.INSTRUMENTS[s.instrument].name), style: t(M.STYLES[s.style].name) }) });
         b.onclick = () => { after(); add(s); };
         return b;
       })));
@@ -415,7 +423,11 @@
     $('loop-bars').append(...[1, 2, 4, 8, 12].map((n) => option(n, n)));
     $('loop-octave').append(...[2, 1, 0, -1, -2].map((n) => option(n, n > 0 ? `+${n}` : n)));
     $('loop-instrument').onchange = (e) => changeInstrument(e.target.value);
-    $('loop-style').onchange = (e) => { loop().style = e.target.value; rewrite(); };
+    $('loop-style').onchange = (e) => {
+      const l = loop(), lost = l.edited && l.notes.length > 0 && e.target.value !== 'own';
+      l.style = e.target.value;
+      rewrite('', lost);
+    };
     $('loop-key').onchange = (e) => changeKey(Number(e.target.value));
     $('loop-progression').onchange = (e) => changeProgression(e.target.value);
     $('loop-bars').onchange = (e) => changeBars(Number(e.target.value));

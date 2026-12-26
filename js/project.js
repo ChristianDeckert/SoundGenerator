@@ -119,6 +119,7 @@
   }
 
   function writeLoop(loop) {
+    if (loop.style === 'own') { loop.edited = true; return; }
     loop.notes = M.generate(loop, meterTicks(loop.meter));
     loop.edited = false;
   }

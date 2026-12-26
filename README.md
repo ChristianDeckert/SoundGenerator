@@ -26,7 +26,7 @@ So far it has been tested in Chrome only.
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as drum rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists
-- **Melody loops:** 35 ready-made loops for keys, guitar (rock, bachata, acoustic and more) and bass, with 14 instruments and 35 playing styles. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. New loops take over the key and chords of the open one, so they fit together
+- **Melody loops:** 35 ready-made loops for keys, guitar (rock, bachata, acoustic and more) and bass, with 14 instruments and 35 playing styles. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
 - **Song timeline:** arrange patterns, loops and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, and loop a section
 - **Mixer:** the selected drum's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
