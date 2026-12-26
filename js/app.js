@@ -3,16 +3,19 @@
 
   const { STYLES, INSTRUMENTS, NEUTRAL, SR } = self.DrumEngine;
   const P = self.DrumProject, X = self.DrumExport;
+  const { t, locale } = self.DrumText;
+  const { BEATS } = self.DrumBeats;
   const { createSounds, layerOf, VARIATIONS } = self.DrumSounds;
   const $ = (id) => document.getElementById(id);
   const STORAGE = 'rock-drum-project';
   const phone = matchMedia('(max-width: 760px)');
   const AUDITION_KEYS = 'asdfghjkl';
   const percent = (v) => `${Math.round(v * 100)}%`;
-  const signed = (v) => `${v > 0 ? '+' : ''}${v}`;
+  const signed = (v) => `${v > 0 ? '+' : ''}${v.toLocaleString(locale)}`;
+  const seconds = (v) => `${v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`;
   const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
   const CONTROLS = [
-    { id: 'tune', label: 'Tuning', min: -7, max: 7, step: 0.5, show: (v) => `${signed(v)} semitones` },
+    { id: 'tune', label: 'Tuning', min: -7, max: 7, step: 0.5, show: (v) => t('{n} semitones', { n: signed(v) }) },
     { id: 'decay', label: 'Decay', min: 0.4, max: 2.5, step: 0.05, show: percent },
     { id: 'attack', label: 'Attack', min: 0, max: 2, step: 0.05, show: percent },
     { id: 'brightness', label: 'Brightness', min: -1.5, max: 1, step: 0.1, show: signed },
@@ -21,8 +24,10 @@
 
   let project, savedState, active, clipboard = null, preview = null, auditionVelocity = 110;
   let selection = new Set(), past = [], future = [], taps = [], painting = null;
+  let tab = 'beat', scope = 'pattern', songView, mixerView;
 
   const pattern = () => project.patterns.find((p) => p.id === project.current);
+  const nameOf = (row) => (P.isSample(row) ? row.name : t(row.name));
   const activeRow = () => project.rows.find((r) => r.id === active);
   const notesOf = (id) => (pattern().notes[id] ??= {});
 
@@ -32,24 +37,33 @@
       $(id).classList.toggle('error', isError);
     }
   }
-  function fail(error) { console.error(error); report(`That didn't work: ${error.message}`, true); }
+  function fail(error) { console.error(error); report(t("That didn't work: {problem}", { problem: t(error.message) }), true); }
   const guarded = (action) => async (...args) => { try { return await action(...args); } catch (error) { fail(error); } };
 
   const sounds = createSounds();
   const samples = self.createDrumSamples(sounds);
   const player = self.createDrumPlayer({
-    sounds, getProject: () => project, getPattern: pattern,
+    sounds, samples, getProject: () => project, getPattern: pattern,
     hasAudio: (row) => !P.isSample(row) || samples.has(row.sample),
     onError: (error) => { showPlaying(); fail(error); },
-    onMissing: (row) => report(P.isSample(row) && !samples.has(row.sample) ? `The audio file of ${row.name} is missing. Use Row options, Replace sound` : `Still preparing ${row.name}; it joins in a moment`),
+    onMissing: (row) => report(!row ? t('An audio file on the timeline is missing')
+      : P.isSample(row) && !samples.has(row.sample) ? t('The audio file of {name} is missing. Use Row options, Replace sound', { name: row.name })
+        : t('Still preparing {name}; it joins in a moment', { name: nameOf(row) })),
+    onEnd: () => showPlaying(),
   });
 
   // ---- Project state ----
 
   function store() {
     try { localStorage.setItem(STORAGE, savedState); } catch (error) {
-      fail(new Error(`the browser could not keep your changes (${error.message}). Use Save project`));
+      fail(new Error(t('the browser could not keep your changes ({problem}). Use Save project', { problem: error.message })));
     }
+  }
+
+  function prepare() {
+    player.sync();
+    player.warm('pattern').catch(fail);
+    if (project.song.clips.length) player.warm('song').catch(fail);
   }
 
   function commit() {
@@ -62,8 +76,7 @@
     savedState = state;
     store();
     showHistory();
-    player.sync();
-    player.warm().catch(fail);
+    prepare();
   }
 
   function adopt(next, { remember = true } = {}) {
@@ -75,8 +88,7 @@
     selection = new Set([...selection].filter((id) => project.rows.some((r) => r.id === id)));
     if (!selection.size && active) selection.add(active);
     renderAll();
-    player.sync();
-    player.warm().catch(fail);
+    prepare();
   }
 
   function travel(from, to) {
@@ -96,7 +108,21 @@
     return el;
   }
 
-  function renderAll() { showSettings(); renderSounds(); renderPatterns(); renderRows(); showActive(); showHistory(); }
+  function renderAll() { showSettings(); renderSounds(); showHistory(); renderTab(); }
+
+  function renderTab() {
+    if (tab === 'song') songView.render();
+    else if (tab === 'mixer') mixerView.render();
+    else { renderPatterns(); renderRows(); showActive(); }
+  }
+
+  function openTab(next) {
+    tab = next;
+    if (tab !== 'mixer') scope = tab === 'song' ? 'song' : 'pattern';
+    document.body.dataset.tab = tab;
+    document.querySelectorAll('[data-tab-button]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tabButton === tab));
+    showSettings(); renderTab();
+  }
 
   function showSettings() {
     const p = pattern();
@@ -104,7 +130,7 @@
     $('swing').value = project.swing;
     $('humanize').value = project.humanize;
     $('metronome').setAttribute('aria-pressed', project.metronome);
-    $('meter').value = p.meter;
+    $('meter').value = scope === 'song' ? project.song.meter : p.meter;
     $('bars').value = p.bars;
     $('steps').value = p.steps;
     $('steps').querySelector('[value=triplet]').disabled = !P.allowsTriplets(p.meter);
@@ -114,7 +140,7 @@
   function renderSounds() {
     const all = [...Object.entries(STYLES).map(([id, s]) => ({ id, name: s.name })), ...project.kits];
     $('sound').replaceChildren(...all.map(({ id, name }) => {
-      const b = element('button', { textContent: name, onclick: guarded(async () => { project.sound = id; commit(); renderSounds(); showActive(); }) });
+      const b = element('button', { textContent: name, onclick: guarded(async () => { project.sound = id; commit(); renderSounds(); if (tab === 'beat') showActive(); }) });
       b.setAttribute('aria-pressed', project.sound === id);
       return b;
     }));
@@ -130,47 +156,50 @@
     $('pattern-delete').disabled = project.patterns.length < 2;
   }
 
-  function knob(row, field, label, min, max, neutral, show) {
+  function knob(target, field, label, { min, max, neutral, show, owner, log = false }) {
     const el = element('div', { className: 'knob', tabIndex: 0 });
     el.setAttribute('role', 'slider');
-    const set = (value) => { row[field] = Math.round(clamp(value, min, max) * 100) / 100; draw(); player.sync(); };
+    const toTurn = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
+    const fromTurn = (x) => (log ? min * (max / min) ** x : min + x * (max - min));
+    const set = (value) => { target[field] = Math.round(clamp(value, min, max) * 100) / 100; draw(); player.sync(); };
     const draw = () => {
-      const v = row[field], text = `${label}: ${show(v)}`;
-      el.style.setProperty('--turn', `${((v - min) / (max - min)) * 270 - 135}deg`);
+      const v = target[field], text = `${label}: ${show(v)}`;
+      el.style.setProperty('--turn', `${toTurn(v) * 270 - 135}deg`);
       el.title = text;
-      for (const [k, x] of Object.entries({ label: `${row.name} ${label}`, valuemin: min, valuemax: max, valuenow: v, valuetext: show(v) })) el.setAttribute(`aria-${k}`, x);
+      for (const [k, x] of Object.entries({ label: `${owner}, ${label}`, valuemin: min, valuemax: max, valuenow: v, valuetext: show(v) })) el.setAttribute(`aria-${k}`, x);
       return text;
     };
     draw();
     el.onpointerdown = (e) => {
       if (e.button !== 0) return;
-      const y = e.clientY, from = row[field];
+      const y = e.clientY, from = toTurn(target[field]);
       el.setPointerCapture(e.pointerId);
-      el.onpointermove = (m) => { set(from + ((y - m.clientY) / 150) * (max - min)); report(`${row.name}, ${draw()}`); };
+      el.onpointermove = (m) => { set(fromTurn(clamp(from + (y - m.clientY) / 150, 0, 1))); report(`${owner}, ${draw()}`); };
     };
     el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; commit(); };
     el.ondblclick = () => { set(neutral); commit(); };
     el.onkeydown = (e) => {
       const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-      if (by) { e.preventDefault(); set(row[field] + by * 0.05); commit(); }
+      if (by) { e.preventDefault(); set(fromTurn(clamp(toTurn(target[field]) + by / 30, 0, 1))); commit(); }
     };
     return el;
   }
 
-  const panKnob = (row) => knob(row, 'pan', 'Pan', -1, 1, 0, (v) => (v ? `${Math.round(Math.abs(v) * 100)}% ${v < 0 ? 'left' : 'right'}` : 'center'));
-  const volumeKnob = (row) => knob(row, 'volume', 'Volume', 0, 1.5, 1, percent);
+  const showPan = (v) => (v ? t(v < 0 ? '{n}% left' : '{n}% right', { n: Math.round(Math.abs(v) * 100) }) : t('center'));
+  const panKnob = (row) => knob(row, 'pan', t('Pan'), { min: -1, max: 1, neutral: 0, show: showPan, owner: nameOf(row) });
+  const volumeKnob = (row) => knob(row, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: percent, owner: nameOf(row) });
 
-  function mixerBox(row) {
-    const input = element('input', { type: 'number', className: 'mixer-number', min: 1, max: 99, value: row.mixer, title: 'Mixer number: rows sharing a number export together' });
-    input.setAttribute('aria-label', `${row.name} mixer number`);
-    const set = (v) => { row.mixer = clamp(Math.round(Number(v)) || row.mixer, 1, 99); input.value = row.mixer; commit(); };
+  function mixerBox(target, owner, title = t('Mixer number: rows sharing a number are mixed and exported together')) {
+    const input = element('input', { type: 'number', className: 'mixer-number', min: 1, max: 99, value: target.mixer, title });
+    input.setAttribute('aria-label', t('{name} mixer number', { name: owner }));
+    const set = (v) => { target.mixer = clamp(Math.round(Number(v)) || target.mixer, 1, 99); input.value = target.mixer; commit(); };
     input.onchange = () => set(input.value);
     const arrow = (text, by, label) => {
-      const b = element('button', { textContent: text, tabIndex: -1, onclick: () => set(row.mixer + by) });
+      const b = element('button', { textContent: text, tabIndex: -1, onclick: () => set(target.mixer + by) });
       b.setAttribute('aria-label', label);
       return b;
     };
-    return element('div', { className: 'mixer' }, input, element('div', {}, arrow('▴', 1, 'Next mixer number'), arrow('▾', -1, 'Previous mixer number')));
+    return element('div', { className: 'mixer' }, input, element('div', {}, arrow('▴', 1, t('Next mixer number')), arrow('▾', -1, t('Previous mixer number'))));
   }
 
   function renderRows() {
@@ -178,8 +207,8 @@
     $('sheet').style.setProperty('--steps', grid.length);
     renderRuler(grid);
     $('rows').replaceChildren(...project.rows.map((row, index) => {
-      const led = element('button', { className: 'led', title: 'Click: mute. Right-click: solo' });
-      led.setAttribute('aria-label', `${row.name} on`);
+      const led = element('button', { className: 'led', title: t('Click: mute. Right-click: solo') });
+      led.setAttribute('aria-label', t('{name} on', { name: nameOf(row) }));
       led.setAttribute('aria-pressed', P.audible(project, row));
       led.onclick = () => {
         if (project.solo) { project.solo = null; row.muted = false; } else row.muted = !row.muted;
@@ -188,7 +217,7 @@
       led.oncontextmenu = (e) => { e.preventDefault(); project.solo = project.solo === row.id ? null : row.id; commit(); renderRows(); };
 
       const key = AUDITION_KEYS[index];
-      const name = element('button', { className: 'name', textContent: row.name, title: `${row.name}${key ? ` (key ${key.toUpperCase()})` : ''}. Right-click for options, drag to reorder` });
+      const name = element('button', { className: 'name', textContent: nameOf(row), title: `${nameOf(row)}${key ? ` (${t('key {key}', { key: key.toUpperCase() })})` : ''}. ${t('Right-click for options, drag to reorder')}` });
       name.oncontextmenu = (e) => { e.preventDefault(); openRowMenu(row, e.clientX, e.clientY); };
       name.onpointerdown = (e) => startRowDrag(e, row, name);
       name.onclick = (e) => { if (e.detail === 0) hit(row); };
@@ -196,8 +225,8 @@
         if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveRow(row, index + (e.key === 'ArrowUp' ? -1 : 1)); }
       };
 
-      const pick = element('button', { className: 'pick', title: 'Select row. Shift-click to select several' });
-      pick.setAttribute('aria-label', `Select ${row.name}`);
+      const pick = element('button', { className: 'pick', title: t('Select row. Shift-click to select several') });
+      pick.setAttribute('aria-label', t('Select {name}', { name: nameOf(row) }));
       pick.onclick = (e) => {
         if (e.shiftKey || e.metaKey || e.ctrlKey) { if (!selection.delete(row.id)) selection.add(row.id); } else selection = new Set([row.id]);
         if (selection.has(row.id)) active = row.id;
@@ -211,7 +240,7 @@
         paintStep(b, row);
         steps.append(b);
       });
-      const el = element('div', { className: 'row' }, element('div', { className: 'head' }, led, panKnob(row), volumeKnob(row), mixerBox(row), name, pick), steps);
+      const el = element('div', { className: 'row' }, element('div', { className: 'head' }, led, panKnob(row), volumeKnob(row), mixerBox(row, nameOf(row)), name, pick), steps);
       el.dataset.row = row.id;
       return el;
     }));
@@ -245,7 +274,7 @@
     b.classList.toggle('on', Boolean(velocity));
     b.style.setProperty('--v', velocity ? velocity / 127 : 0);
     b.setAttribute('aria-pressed', Boolean(velocity));
-    b.setAttribute('aria-label', `${row.name}, step ${b.dataset.tick / P.stepTicks(pattern()) + 1}${velocity ? `, velocity ${velocity}` : ''}`);
+    b.setAttribute('aria-label', t(velocity ? '{name}, step {n}: velocity {v}' : '{name}, step {n}', { name: nameOf(row), n: b.dataset.tick / P.stepTicks(pattern()) + 1, v: velocity }));
   }
 
   function showSelection() {
@@ -257,7 +286,7 @@
 
   function renderGraph() {
     const row = activeRow();
-    $('graph-name').textContent = row ? `Velocity: ${row.name}` : 'Velocity';
+    $('graph-name').textContent = row ? t('Velocity: {name}', { name: nameOf(row) }) : t('Velocity');
     $('graph').replaceChildren(...P.gridOf(pattern()).map((cell) => {
       const bar = element('i'), v = row && pattern().notes[row.id]?.[cell.tick];
       bar.style.setProperty('--v', v ? v / 127 : 0);
@@ -321,7 +350,7 @@
     pattern().notes[row.id][cell.tick] = v;
     $('graph').children[index].firstChild.style.setProperty('--v', v / 127);
     paintStep($('rows').querySelector(`[data-row="${row.id}"] [data-tick="${cell.tick}"]`), row);
-    report(`${row.name}, step ${index + 1}: velocity ${v}`);
+    report(t('{name}, step {n}: velocity {v}', { name: nameOf(row), n: index + 1, v }));
   }
   $('graph').onpointerdown = (e) => { $('graph').setPointerCapture(e.pointerId); $('graph').onpointermove = dragLevel; dragLevel(e); };
   $('graph').onpointerup = $('graph').onpointercancel = () => { $('graph').onpointermove = null; commit(); };
@@ -377,19 +406,31 @@
     $('audio-file').click();
   }
 
+  const titleOf = (file) => file.name.replace(/\.[^.]+$/, '').slice(0, 40) || t('Imported sound');
+
+  // Adds the reason to `problems` and returns false when the file cannot be used.
+  async function importFile(id, file, whole, problems) {
+    try { await samples.add(id, file.name, await file.arrayBuffer(), whole); } catch (error) { console.error(error); problems.push(error.message); return false; }
+    try { await samples.keep(id); } catch (error) {
+      console.error(error);
+      problems.push(t('{name} works until you close this page, because the browser could not store it. Use Save project to keep it', { name: file.name }));
+    }
+    return true;
+  }
+
+  function reportImport(added, problems) {
+    const done = added.length ? t('Imported {names}', { names: added.join(', ') }) : '';
+    if (done || problems.length) report([done, ...problems].filter(Boolean).join('. '), problems.length > 0);
+  }
+
   const importAudio = guarded(async (e) => {
     const chosen = [...e.target.files], target = importInto;
     e.target.value = '';
     const added = [], problems = [];
     for (const file of chosen) {
-      report(`Importing ${file.name}`);
-      const id = P.newId('s');
-      try { await samples.add(id, file.name, await file.arrayBuffer()); } catch (error) { console.error(error); problems.push(error.message); continue; }
-      try { await samples.keep(id); } catch (error) {
-        console.error(error);
-        problems.push(`${file.name} works until you close this page, because the browser could not store it. Use Save project to keep it`);
-      }
-      const name = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Imported sound';
+      report(t('Importing {name}', { name: file.name }));
+      const id = P.newId('s'), name = titleOf(file);
+      if (!(await importFile(id, file, false, problems))) continue;
       const row = project.rows.find((r) => r.id === target);
       if (row) replaceRow(row, 'sample', id, name);
       else {
@@ -399,12 +440,11 @@
       }
       added.push(name);
     }
-    if (problems.length) report([added.length ? `Imported ${added.join(', ')}` : '', ...problems].filter(Boolean).join('. '), true);
-    else if (added.length) report(`Imported ${added.join(', ')}`);
+    reportImport(added, problems);
   });
 
   function duplicateRow(row) {
-    const copy = { ...structuredClone(row), id: P.newId('r'), name: `${row.name} 2` };
+    const copy = { ...structuredClone(row), id: P.newId('r'), name: `${nameOf(row)} 2` };
     project.rows.splice(project.rows.indexOf(row) + 1, 0, copy);
     for (const p of project.patterns) if (p.notes[row.id]) p.notes[copy.id] = { ...p.notes[row.id] };
     activate(copy.id); commit(); renderRows(); showActive();
@@ -417,7 +457,7 @@
     if (project.solo === row.id) project.solo = null;
     activate((project.rows[index] ?? project.rows[index - 1])?.id ?? null);
     commit(); renderRows(); showActive();
-    report(`Deleted ${row.name} from every pattern. Undo brings it back`);
+    report(t('Deleted {name} from every pattern. Undo brings it back', { name: nameOf(row) }));
   }
 
   function replaceRow(row, instrument, sample, name = INSTRUMENTS[instrument]?.name) {
@@ -444,10 +484,10 @@
 
   function openRowMenu(row, x, y) {
     openMenu([
-      ['Rename', async () => { const name = await askName('Rename row', row.name); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
-      ['Replace sound', () => openMenu([['Import audio file (WAV, MP3)', () => chooseAudio(row)], ...Object.entries(INSTRUMENTS).map(([id, i]) => [i.name, () => replaceRow(row, id)])], x, y)],
-      ['Duplicate', () => duplicateRow(row)],
-      ['Delete', () => deleteRow(row)],
+      [t('Rename'), async () => { const name = await askName(t('Rename row'), nameOf(row)); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
+      [t('Replace sound'), () => openMenu([[t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])], x, y)],
+      [t('Duplicate'), () => duplicateRow(row)],
+      [t('Delete'), () => deleteRow(row)],
     ], x, y);
   }
   window.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) closeMenu(); });
@@ -467,10 +507,10 @@
   const TOOLS = {
     copy() {
       clipboard = project.rows.filter((r) => selection.has(r.id)).map((r) => ({ ...pattern().notes[r.id] }));
-      report(clipboard.length ? `Copied ${clipboard.length} row${clipboard.length > 1 ? 's' : ''}` : 'Select a row first');
+      report(clipboard.length ? t('Copied {n} rows', { n: clipboard.length }) : t('Select a row first'));
     },
     paste() {
-      if (!clipboard?.length) return report('Copy a row first');
+      if (!clipboard?.length) return report(t('Copy a row first'));
       let moved = 0;
       project.rows.filter((r) => selection.has(r.id)).forEach((r, i) => {
         const result = P.snap(clipboard[i % clipboard.length], P.stepTicks(pattern()));
@@ -478,7 +518,7 @@
         moved += result.moved;
       });
       commit(); renderRows();
-      report(moved ? `Pasted; ${moved} steps moved to fit this grid` : 'Pasted');
+      report(moved ? t('Pasted; {n} steps moved to fit this grid', { n: moved }) : t('Pasted'));
     },
     clear() { for (const id of selection) pattern().notes[id] = {}; commit(); renderRows(); },
   };
@@ -497,9 +537,9 @@
     const row = activeRow();
     showSelection();
     renderGraph();
-    $('selected').textContent = row?.name ?? 'No drum selected';
+    $('selected').textContent = row ? nameOf(row) : t('No drum selected');
     for (const id of ['reset', 'download', 'row-options', ...CONTROLS.map((c) => c.id)]) $(id).disabled = !row;
-    $('row-controls').replaceChildren(...(row && phone.matches ? [['Pan', panKnob(row)], ['Volume', volumeKnob(row)], ['Mixer', mixerBox(row)]] : [])
+    $('row-controls').replaceChildren(...(row && phone.matches ? [[t('Pan'), panKnob(row)], [t('Volume'), volumeKnob(row)], [t('Mixer'), mixerBox(row, nameOf(row))]] : [])
       .map(([label, control]) => element('span', {}, control, label)));
     if (!row) return;
     const { tweak } = P.soundOf(project, row);
@@ -519,7 +559,7 @@
         again = false;
         const row = activeRow();
         if (!row) return;
-        if (P.isSample(row) && !samples.has(row.sample)) { clearPreview('Audio file missing'); return; }
+        if (P.isSample(row) && !samples.has(row.sample)) { clearPreview(t('Audio file missing')); return; }
         const variation = preview?.row === row.id ? preview.variation : 0;
         const buffer = await sounds.render({ ...player.spec(row, layerOf(auditionVelocity).layer, variation), velocity: auditionVelocity / 127 }, true);
         showPreview(row, buffer, variation);
@@ -536,7 +576,7 @@
   function showPreview(row, buffer, variation) {
     if (row.id !== active) return;
     preview = { row: row.id, buffer, variation, velocity: auditionVelocity };
-    $('info').textContent = `${P.isSample(row) ? 'Imported audio' : `Variation ${variation + 1} of ${VARIATIONS}`}, ${buffer.duration.toFixed(2)} s`;
+    $('info').textContent = `${P.isSample(row) ? t('Imported audio') : t('Variation {n} of {all}', { n: variation + 1, all: VARIATIONS })}, ${seconds(buffer.duration)}`;
     drawWave();
   }
 
@@ -565,7 +605,7 @@
   });
 
   function addSlider(c, onInput, onChange) {
-    $('controls').append(element('label', {}, element('span', {}, c.label, element('output', { id: `${c.id}-value` })),
+    $('controls').append(element('label', {}, element('span', {}, t(c.label), element('output', { id: `${c.id}-value` })),
       element('input', { type: 'range', id: c.id, min: c.min, max: c.max, step: c.step })));
     $(c.id).oninput = (e) => onInput(Number(e.target.value));
     $(c.id).onchange = onChange;
@@ -574,7 +614,7 @@
   // ---- Transport ----
 
   function showPlaying() {
-    $('play-label').textContent = player.playing ? 'Stop' : 'Play';
+    $('play-label').textContent = player.playing ? t('Stop') : t('Play');
     $('play').setAttribute('aria-pressed', player.playing);
   }
 
@@ -583,35 +623,42 @@
     if (starting) return;
     if (player.playing) player.stop();
     else {
+      if (scope === 'song' && !project.song.clips.length) { report(t('The song is empty. Place a pattern on a track first')); return; }
       starting = true;
-      report('Preparing the drums');
-      try { await player.play(); } finally { starting = false; }
+      report(t('Preparing the drums'));
+      try { await player.play(scope, scope === 'song' && songView.cursor < P.songTicks(project) ? songView.cursor : 0); } finally { starting = false; }
       report('');
     }
     showPlaying();
   });
 
   function drawPlayhead() {
-    const at = player.position(), head = $('playhead'), grid = P.gridOf(pattern()), lane = $('graph');
-    const here = at?.pattern === project.current && at.index < grid.length ? at.index : null;
-    head.hidden = here === null;
-    if (here !== null) {
-      const width = lane.offsetWidth / grid.length;
-      head.style.width = `${width}px`;
-      head.style.transform = `translateX(${lane.offsetLeft + here * width}px)`;
-    }
-    const { bar, beat, step } = positions(grid)[here ?? 0], text = `${bar}.${beat}.${step}`;
+    const at = player.position(), grid = P.gridOf(pattern());
+    const here = at?.mode === 'pattern' && at.pattern === project.current && at.index < grid.length ? at.index : null;
+    if (tab === 'beat') {
+      const head = $('playhead'), lane = $('graph');
+      head.hidden = here === null;
+      if (here !== null) {
+        const width = lane.offsetWidth / grid.length;
+        head.style.width = `${width}px`;
+        head.style.transform = `translateX(${lane.offsetLeft + here * width}px)`;
+      }
+    } else if (tab === 'song') songView.showPlayhead(at?.mode === 'song' ? at.tick : null);
+    else mixerView.animate();
+    const inSong = at ? at.mode === 'song' : scope === 'song';
+    const { bar, beat, step } = inSong ? P.songPosition(project, at?.tick ?? songView.cursor) : positions(grid)[here ?? 0], text = `${bar}.${beat}.${step}`;
     if ($('position').textContent !== text) $('position').textContent = text;
     requestAnimationFrame(drawPlayhead);
   }
 
   function setBpm(value) {
     const bpm = Math.round(Number(value));
-    if (!Number.isFinite(bpm) || !value) { $('bpm').value = project.bpm; return report('Enter a tempo from 40 to 240 BPM', true); }
+    if (!Number.isFinite(bpm) || !value) { $('bpm').value = project.bpm; return report(t('Enter a tempo from 40 to 240 BPM'), true); }
     project.bpm = clamp(bpm, 40, 240);
     $('bpm').value = project.bpm;
     commit();
-    if (project.bpm !== bpm) report('Tempo is limited to 40 to 240 BPM');
+    if (tab === 'song') songView.render();
+    if (project.bpm !== bpm) report(t('Tempo is limited to 40 to 240 BPM'));
   }
 
   function tap() {
@@ -619,17 +666,18 @@
     if (taps.length && now - taps.at(-1) > 2000) taps = [];
     taps = [...taps, now].slice(-6);
     if (taps.length > 2) setBpm(60000 / ((now - taps[0]) / (taps.length - 1)));
-    else report('Keep tapping in time');
+    else report(t('Keep tapping in time'));
   }
 
   function changeGrid(field, value) {
+    if (field === 'meter' && scope === 'song') { project.song.meter = value; commit(); renderTab(); return; }
     const p = pattern();
     p[field] = value;
     let note = '';
-    if (p.steps === 'triplet' && !P.allowsTriplets(p.meter)) { p.steps = '16'; note = 'Triplets are not available in this time signature, so steps are now 16th notes. '; }
+    if (p.steps === 'triplet' && !P.allowsTriplets(p.meter)) { p.steps = '16'; note = `${t('Triplets are not available in this time signature, so steps are now 16th notes.')} `; }
     const moved = P.snapPattern(p);
-    if (moved) note += `${moved} steps moved to fit the new grid. Undo restores them`;
-    commit(); showSettings(); renderRows(); report(note);
+    if (moved) note += t('{n} steps moved to fit the new grid. Undo restores them', { n: moved });
+    commit(); showSettings(); renderTab(); report(note);
   }
 
   // ---- Files ----
@@ -638,36 +686,57 @@
     const url = URL.createObjectURL(new Blob(parts, { type }));
     element('a', { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-    report(`Saved ${name}`);
+    report(t('Saved {name}', { name }));
   }
   const safe = (name) => name.replace(/[^\p{L}\p{N}_-]+/gu, '-').replace(/^-+|-+$/g, '') || 'Drum';
   const soundName = () => STYLES[project.sound]?.name ?? project.kits.find((k) => k.id === project.sound).name;
   const wavOf = (buffer) => self.encodeWav24({ left: buffer.getChannelData(0), right: buffer.getChannelData(1), sampleRate: SR });
-  const patternName = () => `Pattern-${pattern().name}_${project.bpm}bpm`;
+  const exportsSong = () => $('export-scope').value === 'song';
+  const exportName = () => `${exportsSong() ? 'Song' : `Pattern-${safe(pattern().name)}`}_${project.bpm}bpm`;
+  const hitName = (row, clip) => (row ? nameOf(row) : project.song.audio.find((a) => a.id === clip.audio)?.name ?? 'Audio');
+
+  async function mixdown(options = {}) {
+    const what = exportsSong() ? 'song' : 'pattern', ticks = exportsSong() ? P.songTicks(project) : P.patternTicks(pattern());
+    report(t('Preparing the drums'));
+    const hits = await player.hits(what, hitName);
+    if (!hits.length) throw new Error(t('there is nothing audible to export'));
+    return X.mixdown({
+      hits, seconds: ticks * P.secondsPerTick(project), loop: !exportsSong() && $('loop').checked, mixer: project.mixer,
+      onProgress: (n, all) => report(t('Mixed {n} of {all} tracks', { n, all })), ...options,
+    });
+  }
 
   const EXPORTS = {
     async mix() {
-      const { mix } = await mixPattern();
-      saveFile([self.encodeWav24(mix)], `${patternName()}.wav`, 'audio/wav');
+      const { mix } = await mixdown();
+      saveFile([self.encodeWav24(mix)], `${exportName()}.wav`, 'audio/wav');
     },
     async stems() {
-      const { tracks } = await mixPattern();
-      const files = tracks.map((t) => ({ name: `${patternName()}/${String(t.mixer).padStart(2, '0')}_${[...new Set([...t.rows].map((r) => safe(r.name)))].join('+').slice(0, 80)}.wav`, data: self.encodeWav24(t) }));
-      saveFile(X.zip(files), `${patternName()}_tracks.zip`, 'application/zip');
+      let files = [];
+      const onTrack = (k) => {
+        const loud = Math.max(k.left.reduce((m, y) => Math.max(m, Math.abs(y)), 0), k.right.reduce((m, y) => Math.max(m, Math.abs(y)), 0));
+        if (loud <= 1) files.push({ name: `${exportName()}/${String(k.mixer).padStart(2, '0')}_${k.names.map(safe).join('+').slice(0, 80)}.wav`, data: self.encodeWav24(k) });
+      };
+      const { peak } = await mixdown({ onTrack });
+      // All tracks are turned down together, so their balance stays the same.
+      if (peak > 0.97) { files = []; await mixdown({ onTrack, scale: 0.97 / (peak * 1.1) }); }
+      saveFile(X.zip(files), `${exportName()}_tracks.zip`, 'application/zip');
     },
     async midi() {
-      if (!P.events(project, pattern()).length) throw new Error('this pattern has no audible steps');
-      saveFile([X.midi(project, pattern())], `${patternName()}.mid`, 'audio/midi');
+      const song = exportsSong(), events = song ? P.songEvents(project) : P.events(project, pattern());
+      if (!events.length) throw new Error(t('there are no drum notes to export'));
+      const ticks = song ? P.songTicks(project) : P.patternTicks(pattern());
+      saveFile([X.midi(project, { events, ticks, meter: song ? project.song.meter : pattern().meter })], `${exportName()}.mid`, 'audio/midi');
     },
     async kit() {
       const layers = Number($('kit-layers').value), variations = Number($('kit-variations').value);
       const rows = $('kit-which').value === 'rack' ? project.rows
         : Object.keys(INSTRUMENTS).map((id) => ({ instrument: id, name: INSTRUMENTS[id].name, tweaks: {} }));
-      if (!rows.length) throw new Error('there are no rows to export');
+      if (!rows.length) throw new Error(t('there are no rows to export'));
       const folder = `${safe(soundName())}-kit`, used = new Set(), jobs = [];
       for (const row of rows) {
-        let name = safe(row.name), n = 2;
-        while (used.has(name.toLowerCase())) name = `${safe(row.name)}-${n++}`;
+        let name = safe(nameOf(row)), n = 2;
+        while (used.has(name.toLowerCase())) name = `${safe(nameOf(row))}-${n++}`;
         used.add(name.toLowerCase());
         const takes = P.isSample(row) ? 1 : variations;
         for (let l = 1; l <= layers; l++) for (let v = 0; v < takes; v++) {
@@ -677,37 +746,30 @@
       let done = 0;
       const files = await Promise.all(jobs.map(async ({ name, spec }) => {
         const data = wavOf(await sounds.render(spec));
-        report(`Rendered ${++done} of ${jobs.length} sounds`);
+        report(t('Rendered {n} of {all} sounds', { n: ++done, all: jobs.length }));
         return { name, data };
       }));
       saveFile(X.zip(files), `${folder}.zip`, 'application/zip');
     },
   };
 
-  async function mixPattern() {
-    report('Rendering the pattern');
-    const hits = await player.patternHits();
-    if (!hits.length) throw new Error('this pattern has no audible steps');
-    return X.mixdown(hits, P.patternTicks(pattern()) * P.secondsPerTick(project), $('loop').checked);
-  }
-
   const openFile = guarded(async (e) => {
     const file = e.target.files[0];
     e.target.value = '';
     if (!file) return;
     let data;
-    try { data = JSON.parse(await file.text()); } catch { throw new Error(`${file.name} is not a drum project file`); }
+    try { data = JSON.parse(await file.text()); } catch { throw new Error(t('{name} is not a drum project file', { name: file.name })); }
     const { audio = {}, ...next } = P.validate(data);
     const ids = P.samplesIn(next);
     await samples.unpack(audio);
-    if ([...ids].some((id) => !samples.has(id))) throw new Error(`${file.name} does not contain all of its imported audio`);
-    let unsaved = '';
+    if ([...ids].some((id) => !samples.has(id))) throw new Error(t('{name} does not contain all of its imported audio', { name: file.name }));
+    let unsaved = false;
     try { for (const id of ids) await samples.keep(id); } catch (error) {
       console.error(error);
-      unsaved = '. The browser could not store its imported audio, so keep the project file';
+      unsaved = true;
     }
     adopt(next);
-    report(`Opened ${file.name}. Undo returns to your previous project${unsaved}`, Boolean(unsaved));
+    report([t('Opened {name}. Undo returns to your previous project', { name: file.name }), ...(unsaved ? [t('The browser could not store its imported audio, so keep the project file')] : [])].join('. '), unsaved);
   });
 
   function restore() {
@@ -718,7 +780,7 @@
     } catch (error) {
       console.error(error);
       if (text) localStorage.setItem(`${STORAGE}-unreadable`, text);
-      return { next: P.newProject(), problem: `Your last project could not be loaded, so this is a new one: ${error.message}` };
+      return { next: P.newProject(), problem: t('Your last project could not be loaded, so this is a new one: {problem}', { problem: error.message }) };
     }
     return { next: P.newProject() };
   }
@@ -727,9 +789,16 @@
 
   const options = (select, entries) => select.append(...entries.map(([value, textContent]) => element('option', { value, textContent })));
   options($('meter'), Object.keys(P.METERS).map((m) => [m, m]));
-  options($('steps'), Object.entries(P.STEPS).map(([id, s]) => [id, s.name]));
-  options($('starter'), [['', 'Add starter beat'], ...P.STARTERS.map((s, i) => [i, s.name])]);
-  options($('add'), [['', 'Add instrument'], ['import', 'Import audio file (WAV, MP3)'], ...Object.entries(INSTRUMENTS).map(([id, i]) => [id, i.name])]);
+  options($('steps'), Object.entries(P.STEPS).map(([id, s]) => [id, t(s.name)]));
+  const STARTERS = [...P.STARTERS, ...BEATS];
+  options($('starter'), [['', t('Add starter beat')]]);
+  const eras = new Map([[t('Basics'), P.STARTERS], ...[1970, 1980, 1990].map((y) => [t("{n}s", { n: y }), BEATS.filter((b) => Math.floor(b.year / 10) * 10 === y)])]);
+  for (const [label, beats] of eras) {
+    const group = element('optgroup', { label });
+    options(group, beats.map((b) => [STARTERS.indexOf(b), b.artist ? `${t('Like {artist}: {track}', b)}, ${b.bpm} BPM` : t(b.name)]));
+    $('starter').append(group);
+  }
+  options($('add'), [['', t('Add instrument')], ['import', t('Import audio file (WAV, MP3)')], ...Object.entries(INSTRUMENTS).map(([id, i]) => [id, t(i.name)])]);
 
   addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1 }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null);
   $('velocity').value = $('velocity-value').textContent = auditionVelocity;
@@ -747,7 +816,7 @@
   $('bars').onchange = (e) => changeGrid('bars', Number(e.target.value));
   $('steps').onchange = (e) => changeGrid('steps', e.target.value);
   for (const id of ['swing', 'humanize']) {
-    $(id).oninput = (e) => { project[id] = Number(e.target.value); report(`${id === 'swing' ? 'Swing' : 'Humanize'}: ${e.target.value}%`); };
+    $(id).oninput = (e) => { project[id] = Number(e.target.value); report(`${id === 'swing' ? t('Swing') : t('Humanize')}: ${e.target.value}%`); };
     $(id).onchange = commit;
   }
   $('metronome').onclick = () => { project.metronome = !project.metronome; commit(); showSettings(); };
@@ -766,15 +835,22 @@
     const gone = pattern(), index = project.patterns.indexOf(gone);
     project.patterns.splice(index, 1);
     project.current = (project.patterns[index] ?? project.patterns[index - 1]).id;
+    const blocks = project.song.clips.length;
+    project.song.clips = project.song.clips.filter((c) => c.pattern !== gone.id);
+    const removed = blocks - project.song.clips.length;
     commit(); renderAll();
-    report(`Deleted pattern ${gone.name}. Undo brings it back`);
+    report(removed ? t('Deleted pattern {name} and its {n} blocks in the song. Undo brings them back', { name: gone.name, n: removed }) : t('Deleted pattern {name}. Undo brings it back', { name: gone.name }));
   };
   $('starter').onchange = (e) => {
-    const starter = P.STARTERS[e.target.value];
+    const starter = STARTERS[e.target.value];
     e.target.value = '';
     const added = P.addStarter(project, starter);
+    // The tempo belongs to the whole project, so an arranged song keeps its own.
+    const retime = starter.bpm && !project.song.clips.length;
+    if (retime) project.bpm = starter.bpm;
     commit(); renderAll();
-    report(`${starter.name} added as pattern ${added.name}`);
+    const facts = { beat: starter.artist ? t('Like {artist}: {track}', starter) : t(starter.name), name: added.name, bpm: starter.bpm };
+    report(retime ? t('{beat} added as pattern {name}, tempo set to {bpm} BPM', facts) : starter.bpm ? t('{beat} added as pattern {name}. It was made for {bpm} BPM', facts) : t('{beat} added as pattern {name}', facts));
   };
   $('add').onchange = (e) => { const id = e.target.value; e.target.value = ''; if (id === 'import') chooseAudio(); else addRow(id); };
   $('audio-file').onchange = importAudio;
@@ -782,7 +858,7 @@
   document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = TOOLS[b.dataset.tool]; });
 
   $('save-sound').onclick = guarded(async () => {
-    const name = await askName('Name your version of this sound', `My ${soundName()}`);
+    const name = await askName(t('Name your version of this sound'), t('My {name}', { name: soundName() }));
     if (!name) return;
     const tweaks = {}, base = project.kits.find((k) => k.id === project.sound);
     Object.assign(tweaks, structuredClone(base?.tweaks ?? {}));
@@ -793,7 +869,7 @@
     project.kits.push({ id, name, base: base?.base ?? project.sound, tweaks });
     project.sound = id;
     commit(); renderSounds(); showActive();
-    report(`Saved ${name} with this project`);
+    report(t('Saved {name} with this project', { name }));
   });
   $('delete-sound').onclick = () => {
     const kit = project.kits.find((k) => k.id === project.sound);
@@ -801,20 +877,26 @@
     for (const row of project.rows) delete row.tweaks[kit.id];
     project.sound = kit.base;
     commit(); renderSounds(); showActive();
-    report(`Deleted ${kit.name}. Undo brings it back`);
+    report(t('Deleted {name}. Undo brings it back', { name: kit.name }));
   };
   $('reset').onclick = () => { const row = activeRow(); delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); };
   $('download').onclick = guarded(async () => {
     const row = activeRow(), variation = preview?.row === row.id ? preview.variation : 0;
     const buffer = await sounds.render({ ...player.spec(row, 1, variation), velocity: auditionVelocity / 127 }, true);
-    saveFile([wavOf(buffer)], P.isSample(row) ? `${safe(row.name)}_v${auditionVelocity}.wav` : `${safe(row.name)}_${safe(soundName())}_v${auditionVelocity}_rr${variation + 1}.wav`, 'audio/wav');
+    saveFile([wavOf(buffer)], P.isSample(row) ? `${safe(nameOf(row))}_v${auditionVelocity}.wav` : `${safe(nameOf(row))}_${safe(soundName())}_v${auditionVelocity}_rr${variation + 1}.wav`, 'audio/wav');
   });
 
-  $('new').onclick = () => { adopt(P.newProject(project.kits)); report('Started a new project. Undo returns to the previous one'); };
+  $('new').onclick = () => { adopt(P.newProject(project.kits)); report(t('Started a new project. Undo returns to the previous one')); };
   $('save').onclick = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], 'drum-project.json', 'application/json'));
   $('open').onclick = () => $('file').click();
   $('file').onchange = openFile;
-  $('export').onclick = () => { $('export-pattern').textContent = pattern().name; report(''); $('export-dialog').showModal(); };
+  $('export').onclick = () => {
+    $('export-scope').options[0].textContent = t('Pattern {name}', { name: pattern().name });
+    $('export-scope').value = scope;
+    showExportScope(); report(''); $('export-dialog').showModal();
+  };
+  const showExportScope = () => { $('loop').closest('label').hidden = exportsSong(); };
+  $('export-scope').onchange = showExportScope;
   $('export-close').onclick = () => $('export-dialog').close();
   document.querySelectorAll('[data-export]').forEach((b) => {
     b.onclick = guarded(async () => {
@@ -827,7 +909,7 @@
   $('row-options').onclick = (e) => { const b = e.currentTarget.getBoundingClientRect(); openRowMenu(activeRow(), b.left, b.bottom + 4); };
 
   function fitFolds() { document.querySelectorAll('.fold').forEach((f) => { f.open = !phone.matches; }); }
-  phone.addEventListener('change', () => { fitFolds(); renderRows(); showActive(); });
+  phone.addEventListener('change', () => { fitFolds(); renderTab(); });
   fitFolds();
 
   const typing = (el) => el.matches('input:not([type=range]):not([type=checkbox]), select, textarea');
@@ -835,32 +917,42 @@
     if (e.key === 'Escape') closeMenu();
     if (typing(e.target) || document.querySelector('dialog[open]')) return;
     const key = e.key.toLowerCase();
+    if (tab === 'song' && songView.keydown(e)) return;
     if (e.metaKey || e.ctrlKey) {
-      const action = { z: e.shiftKey ? redo : undo, y: redo, c: TOOLS.copy, v: TOOLS.paste }[key];
+      const action = { z: e.shiftKey ? redo : undo, y: redo, ...(tab === 'beat' && { c: TOOLS.copy, v: TOOLS.paste }) }[key];
       if (action) { e.preventDefault(); action(); }
       return;
     }
     if (e.altKey || e.repeat) return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); return; }
-    if (e.key === 'Delete' || e.key === 'Backspace') { TOOLS.clear(); return; }
+    if (e.key === 'Delete' || e.key === 'Backspace') { if (tab === 'beat') TOOLS.clear(); return; }
     const row = AUDITION_KEYS.includes(key) && project.rows[AUDITION_KEYS.indexOf(key)];
-    if (row) hit(row);
+    if (row && tab === 'beat') hit(row);
   });
   // Browsers press the focused button when Space is released; here Space only starts and stops.
   window.addEventListener('keyup', (e) => { if (e.key === ' ' && !typing(e.target) && !document.querySelector('dialog[open]')) e.preventDefault(); });
-  window.addEventListener('resize', drawWave);
+  window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); });
+
+  const app = {
+    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, percent, openMenu, askName, importFile, titleOf, reportImport, renderAll, player, samples,
+    editPattern(id) { project.current = id; commit(); openTab('beat'); },
+    revert() { adopt(JSON.parse(savedState), { remember: false }); },
+  };
+  songView = self.createSongView(app);
+  mixerView = self.createMixerView(app);
+  document.querySelectorAll('[data-tab-button]').forEach((b) => { b.onclick = () => openTab(b.dataset.tabButton); });
 
   guarded(async () => {
     const { next, problem } = restore();
     let trouble = problem;
     try {
       const missing = await samples.load(P.samplesIn(next));
-      const names = next.rows.filter((r) => missing.includes(r.sample)).map((r) => r.name);
-      if (names.length) trouble = `The browser no longer has the audio of ${names.join(', ')}. Use Row options, Replace sound, or open a saved project`;
+      const names = [...new Set([...next.rows.filter((r) => missing.includes(r.sample)), ...next.song.audio.filter((a) => missing.includes(a.id))].map((x) => x.name))];
+      if (names.length) trouble = t('The browser no longer has the audio of {names}. Import it again or open a saved project', { names: names.join(', ') });
       if (!problem) await samples.tidy(P.samplesIn(next));
     } catch (error) {
       console.error(error);
-      if (P.samplesIn(next).size) trouble = `Your imported audio could not be loaded: ${error.message}`;
+      if (P.samplesIn(next).size) trouble = t('Your imported audio could not be loaded: {problem}', { problem: error.message });
     }
     adopt(next, { remember: false });
     if (trouble) report(trouble, true);

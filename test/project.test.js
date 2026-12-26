@@ -30,7 +30,7 @@ test('imported rows are valid, keep settings across reference sounds and export 
   assert.equal(P.soundOf(project, row).tweak.tune, 3);
   project.patterns[0].notes[row.id] = { 0: 100 };
   P.validate(JSON.parse(JSON.stringify(project)));
-  assert.ok([...X.midi(project, project.patterns[0])].join().includes('153,84,100'));
+  assert.ok([...X.midi(project, { events: P.events(project, project.patterns[0]), meter: "4/4", ticks: 768 })].join().includes('153,84,100'));
   delete row.sample;
   assert.throws(() => P.validate(project), /instrument rows/);
 });

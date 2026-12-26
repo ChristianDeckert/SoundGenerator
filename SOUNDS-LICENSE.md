@@ -2,7 +2,7 @@
 
 Copyright © 2026 Christian Deckert
 
-This covers what you make with the Rock Drum Generator: single sounds, kits, loops, separate tracks and MIDI files.
+This covers what you make with BroccoLoops: single sounds, kits, loops, separate tracks and MIDI files.
 
 - **Noncommercial use** is free, under the same conditions as the tool itself ([PolyForm Noncommercial License 1.0.0](LICENSE.md)).
 - **Commercial use** requires a separate license from Christian Deckert. This includes music, videos, games or sample packs that are sold or otherwise earn money.

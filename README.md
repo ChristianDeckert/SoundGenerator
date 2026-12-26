@@ -1,4 +1,6 @@
-# Rock Drum Generator
+# BroccoLoops 🥦
+
+**Eat your beats.** A rock drum generator for your browser.
 
 Create rock drum sounds and beats in your browser, then export them as WAV or MIDI for FL Studio and other music software. The drums are synthesized on your computer: no sample packs, no account, no uploads.
 
@@ -16,10 +18,14 @@ So far it has been tested in Chrome only.
 
 - **19 instruments:** kick, snare, rimshot, side stick, stick click, three toms, four hi-hats, crash, ride, ride bell, china, shaker and two hand drums
 - **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per drum and savable as your own
-- **Your own audio:** import WAV or MP3 files, up to 30 seconds and 20 MB each
-- **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns and starter beats
-- **Export:** single sounds, kits with velocity layers and variations, loops, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
+- **Your own audio:** import WAV or MP3 files of up to 30 seconds as drum rows
+- **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
+- **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists
+- **Song timeline:** arrange patterns and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, and loop a section
+- **Mixer:** three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
+- **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
 - **Saving:** your work is kept in the browser, and **Save project** writes it to a file, including imported audio
+- **English and German:** follows your browser's language; add `?lang=de` or `?lang=en` to the address to choose
 
 ## Controls
 
@@ -34,6 +40,11 @@ So far it has been tested in Chrome only.
 | Reorder rows | Drag the name, or Alt + Up/Down |
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
+| Place a pattern or audio in the song | Pick it on the left, then click a track, or drag it there |
+| Move or copy a block | Drag it, or Alt-drag for a copy |
+| Shorten or repeat a block | Drag its left or right edge |
+| Repeat or select all blocks | Cmd/Ctrl + D, Cmd/Ctrl + A |
+| Set the song start or loop a section | Click or drag in the ruler |
 | Undo or redo | Cmd/Ctrl + Z, Shift + Cmd/Ctrl + Z |
 
 ## Using it with FL Studio
@@ -55,9 +66,13 @@ node --test
 | `js/sounds.js` | Renders sounds in background workers |
 | `js/samples.js` | Reads and stores imported audio |
 | `js/project.js` | Rows, patterns, timing and project files |
+| `js/effects.js` | EQ, drive, compressor and limiter |
 | `js/player.js` | Playback |
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |
-| `js/app.js` | Interface |
+| `js/app.js` | Interface and the Beat tab |
+| `js/beats.js` | Starter beats from three decades |
+| `js/song.js`, `js/mixer.js` | Song and Mixer tabs |
+| `js/i18n.js` | German translation |
 
 ## License
 
