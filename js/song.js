@@ -474,21 +474,27 @@
       scroller.scrollLeft *= ratio;
     };
     $('zoom').value = zoom;
-    $('import-song').onclick = () => $('song-file').click();
-    $('song-file').onchange = app.guarded(async (e) => {
-      const files = [...e.target.files], added = [], problems = [];
-      e.target.value = '';
+    async function addAudio(files) {
+      const added = [], problems = [];
       for (const file of files) {
-        const id = P.newId('s');
-        report(t('Importing {name}', { name: file.name }));
+        const id = P.newId('s'), name = app.titleOf(file);
+        report(t('Importing {name}', { name }));
         if (!(await app.importFile(id, file, true, problems))) continue;
-        const name = app.titleOf(file);
         song().audio.push({ id, name });
         brush = { kind: 'audio', id };
         added.push(name);
       }
       if (added.length) { commit(); render(); }
       app.reportImport(added, problems);
+    }
+    $('import-song').onclick = (e) => app.openBelow(e.currentTarget, (x, y) => app.openMenu([
+      [t('Sample library'), () => app.openLibrary((file) => addAudio([file]))],
+      [t('Import audio file (WAV, MP3)'), () => $('song-file').click()],
+    ], x, y));
+    $('song-file').onchange = app.guarded(async (e) => {
+      const files = [...e.target.files];
+      e.target.value = '';
+      await addAudio(files);
     });
 
     return {

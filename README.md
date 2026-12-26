@@ -2,7 +2,7 @@
 
 **Eat your beats.** A rock drum generator for your browser.
 
-Create rock drum sounds and beats in your browser, then export them as WAV or MIDI for FL Studio and other music software. The drums are synthesized on your computer: no sample packs, no account, no uploads.
+Create rock drum sounds and beats in your browser, then export them as WAV or MIDI for FL Studio and other music software. The drums are synthesized on your computer, and a library of drum machine samples is included: no account, no uploads.
 
 ## Getting started
 
@@ -22,6 +22,7 @@ So far it has been tested in Chrome only.
 
 - **19 instruments:** kick, snare, rimshot, side stick, stick click, three toms, four hi-hats, crash, ride, ride bell, china, shaker and two hand drums
 - **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per drum and savable as your own
+- **Sample library:** 255 drum machine sounds with preview and search, for drum rows and the song
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as drum rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists
@@ -68,8 +69,15 @@ Plain HTML, CSS and JavaScript without dependencies. Run the tests with Node.js:
 node --test
 ```
 
+After adding or removing WAVs in `samples/<kit>/<category>/`, rebuild the library (needs macOS):
+
+```sh
+node tools/build-library.js
+```
+
 | File | Purpose |
 | --- | --- |
+| `js/library.js`, `library/` | Sample picker and its generated sound files |
 | `js/engine.js` | Synthesizes the drums and processes imported audio |
 | `js/sounds.js` | Renders sounds in background workers |
 | `js/samples.js` | Reads and stores imported audio |
@@ -87,4 +95,5 @@ node --test
 Copyright © 2026 Christian Deckert
 
 - **The tool** is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use needs permission from the author.
+- **The recordings in `samples/` and `library/`** come from a third party (folder name: DR660) and are not covered by this project's licenses. Check their terms before you use them in a release.
 - **Sounds, loops and MIDI files made with it** are also free for noncommercial use. Commercial use requires a separate license, whose terms are still to be defined: see [License for generated sounds](SOUNDS-LICENSE.md).

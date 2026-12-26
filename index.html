@@ -63,7 +63,7 @@
       <div class="sheet" id="sheet">
         <div class="ruler"><div class="head labels" aria-hidden="true"><span>On</span><span>Pan</span><span>Vol</span><span>Mix</span><span>Drum</span></div><div class="lane" id="ruler" aria-hidden="true"></div></div>
         <div id="rows" data-hint="Click or drag to set steps. Right-click or right-drag to clear them. Set how hard each step hits in the bars below"></div>
-        <div class="velocity"><div class="head"><button id="add" class="quiet add" aria-haspopup="menu" title="Add an instrument or your own WAV or MP3 file">+ Add drum</button><span id="graph-name"></span></div><div class="lane" id="graph" data-hint="Drag up or down to set how hard each step hits"></div></div>
+        <div class="velocity"><div class="head"><button id="add" class="quiet add" aria-haspopup="menu" title="Add an instrument, a library sound or your own WAV or MP3 file">+ Add drum</button><span id="graph-name"></span></div><div class="lane" id="graph" data-hint="Drag up or down to set how hard each step hits"></div></div>
         <div id="playhead" hidden></div>
       </div>
     </div>
@@ -83,7 +83,7 @@
       <span class="spacer"></span>
     </div>
     <div class="song-body">
-      <div class="palette"><div id="sources"></div><button id="import-song" class="quiet add" title="Add WAV or MP3 files to the song">+ Import audio</button></div>
+      <div class="palette"><div id="sources"></div><button id="import-song" class="quiet add" aria-haspopup="menu" title="Add sounds from the library or your own WAV and MP3 files">+ Add audio</button></div>
       <div class="scroller" id="song-scroller"><div class="song-sheet" id="song-sheet">
         <div class="song-ruler"><div class="track-head labels" aria-hidden="true"><span>On</span><span>Track</span><span>Vol</span><span>Mix</span></div><div id="song-ruler" title="Click: set the start. Drag: loop a section"></div></div>
         <div id="tracks" data-hint="Click a track to place the chosen pattern or audio. Drag blocks to move them, drag their edges to resize, double-click to edit the pattern"></div>
@@ -123,6 +123,14 @@
   <p class="legal"><span>© 2026 Christian Deckert</span> <a href="https://github.com/ChristianDeckert/SoundGenerator/blob/main/LICENSE.md">Free for noncommercial use</a> <a href="https://github.com/ChristianDeckert/SoundGenerator">Source on GitHub</a></p>
   <div class="dialog-end"><button id="help-close">Close</button></div>
 </dialog>
+<dialog id="library-dialog" aria-labelledby="library-title">
+  <h2 id="library-title">Sample library</h2>
+  <input type="search" id="library-search" placeholder="Search" aria-label="Search">
+  <div class="group" id="library-categories" role="group" aria-label="Categories"></div>
+  <div id="library-list"></div>
+  <p id="library-empty" hidden>No sound matches this search.</p>
+  <div class="dialog-end"><p id="library-status" role="status"></p><button id="library-close">Close</button><button id="library-use" class="primary"></button></div>
+</dialog>
 <dialog id="export-dialog" aria-labelledby="export-title">
   <h2 id="export-title">Export</h2>
   <div class="choices"><label>What <select id="export-scope"><option value="pattern"></option><option value="song">Whole song</option></select></label></div>
@@ -152,6 +160,8 @@
 <script src="js/sounds.js"></script>
 <script src="js/samples.js"></script>
 <script src="js/player.js"></script>
+<script src="library/index.js"></script>
+<script src="js/library.js"></script>
 <script src="js/song.js"></script>
 <script src="js/mixer.js"></script>
 <script src="js/app.js"></script>

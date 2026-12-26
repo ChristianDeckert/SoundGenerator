@@ -2,9 +2,11 @@
   'use strict';
 
   const DE = {
+    'Sample library': 'Sample-Bibliothek', 'Search': 'Suchen', 'Categories': 'Kategorien', 'All': 'Alle', 'No sound matches this search.': 'Kein Sound passt zu dieser Suche.', 'Use sound': 'Sound verwenden', 'Add sound': 'Sound hinzufügen', '{name} could not be loaded from the library': '{name} konnte nicht aus der Bibliothek geladen werden', '+ Add audio': '+ Audio',
+    'Add sounds from the library or your own WAV and MP3 files': 'Sounds aus der Bibliothek oder eigene WAV- und MP3-Dateien hinzufügen', 'Add an instrument, a library sound or your own WAV or MP3 file': 'Instrument, Sound aus der Bibliothek oder eigene WAV- oder MP3-Datei hinzufügen', 'Cymbal': 'Becken', 'FX': 'Effekte', 'HiHat': 'Hi-Hat', 'Percussions': 'Percussion', 'Toms': 'Toms', 'Sticks': 'Sticks',
     'Stop beat': 'Beat stoppen', 'Stop song': 'Song stoppen', 'Click in time to set the tempo': 'Im Takt klicken, um das Tempo zu setzen', 'Project': 'Projekt', 'New, open or save': 'Neu, öffnen oder speichern', 'Save as WAV, MIDI or a drum kit': 'Als WAV, MIDI oder Drum-Kit speichern', 'New project': 'Neues Projekt', 'Open project': 'Projekt öffnen',
     'New pattern': 'Neues Pattern', 'Pattern options': 'Pattern-Optionen', 'Rename, duplicate or delete this pattern': 'Dieses Pattern umbenennen, duplizieren oder löschen', 'Reference sound of all drums': 'Grundsound aller Instrumente', 'Sound': 'Sound', 'My sounds': 'Meine Sounds', 'Manage': 'Verwalten', 'Rhythm': 'Rhythmus',
-    'Delays every second step for a shuffling feel': 'Verzögert jeden zweiten Step für ein Shuffle-Gefühl', 'Small timing and volume differences, like a real drummer': 'Kleine Unterschiede bei Timing und Lautstärke, wie bei echten Drummern', 'Add an instrument or your own WAV or MP3 file': 'Instrument oder eigene WAV- oder MP3-Datei hinzufügen', '+ Add drum': '+ Instrument', 'Add WAV or MP3 files to the song': 'WAV- oder MP3-Dateien zum Song hinzufügen', '+ Import audio': '+ Audio importieren', '+ Add track': '+ Spur', 'Options': 'Optionen',
+    'Delays every second step for a shuffling feel': 'Verzögert jeden zweiten Step für ein Shuffle-Gefühl', 'Small timing and volume differences, like a real drummer': 'Kleine Unterschiede bei Timing und Lautstärke, wie bei echten Drummern', '+ Add drum': '+ Instrument', '+ Add track': '+ Spur', 'Options': 'Optionen',
     'Reset sound': 'Sound zurücksetzen', 'Copy steps': 'Steps kopieren', 'Paste steps': 'Steps einfügen', 'Fill steps': 'Steps füllen', 'Effects': 'Effekte', 'Mixer {n}: {names}': 'Mixer {n}: {names}', 'Double-click to reset': 'Doppelklick setzt zurück',
     // Page
     'New': 'Neu', 'Open': 'Öffnen', 'Save project': 'Projekt speichern', 'Undo': 'Rückgängig', 'Redo': 'Wiederholen',
@@ -97,8 +99,8 @@
       const node = walker.currentNode, text = node.data.trim();
       if (text && !node.parentElement.closest('script, style')) node.data = node.data.replace(text, () => t(text));
     }
-    for (const el of document.body.querySelectorAll('[title], [aria-label], [data-hint]')) {
-      for (const name of ['title', 'aria-label', 'data-hint']) if (el.hasAttribute(name)) el.setAttribute(name, t(el.getAttribute(name)));
+    for (const el of document.body.querySelectorAll('[title], [aria-label], [data-hint], [placeholder]')) {
+      for (const name of ['title', 'aria-label', 'data-hint', 'placeholder']) if (el.hasAttribute(name)) el.setAttribute(name, t(el.getAttribute(name)));
     }
   }
 

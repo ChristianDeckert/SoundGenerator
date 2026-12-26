@@ -36,13 +36,13 @@
   const SAVE_SOUND = ' save', DELETE_SOUND = ' delete';
   let fading = null;
   function report(message, isError = false) {
-    for (const id of ['status', 'export-status']) {
+    for (const id of ['status', 'export-status', 'library-status']) {
       $(id).textContent = message;
       $(id).classList.toggle('error', isError);
     }
     clearTimeout(fading);
     // The status covers the hint line, so good news makes room again. Errors stay until the next action.
-    if (message && !isError) fading = setTimeout(() => { $('status').textContent = ''; }, 6000);
+    if (message && !isError) fading = setTimeout(() => { $('status').textContent = $('library-status').textContent = ''; }, 6000);
   }
 
   function fail(error) { console.error(error); report(t("That didn't work: {problem}", { problem: t(error.message) }), true); }
@@ -460,25 +460,37 @@
     if (done || problems.length) report([done, ...problems].filter(Boolean).join('. '), problems.length > 0);
   }
 
-  const importAudio = guarded(async (e) => {
-    const chosen = [...e.target.files], target = importInto;
-    e.target.value = '';
-    const added = [], problems = [];
-    for (const file of chosen) {
-      report(t('Importing {name}', { name: file.name }));
-      const id = P.newId('s'), name = titleOf(file);
-      if (!(await importFile(id, file, false, problems))) continue;
-      const row = project.rows.find((r) => r.id === target);
-      if (row) replaceRow(row, 'sample', id, name);
-      else {
-        const fresh = P.newSampleRow(id, name, project);
-        project.rows.push(fresh);
-        activate(fresh.id); commit(); renderRows(); showActive();
-      }
-      added.push(name);
+  // Returns the name of the new sound, or null when the file cannot be used.
+  async function useFile(file, target, problems) {
+    report(t('Importing {name}', { name: titleOf(file) }));
+    const id = P.newId('s'), name = titleOf(file);
+    if (!(await importFile(id, file, false, problems))) return null;
+    const row = project.rows.find((r) => r.id === target);
+    if (row) replaceRow(row, 'sample', id, name);
+    else {
+      const fresh = P.newSampleRow(id, name, project);
+      project.rows.push(fresh);
+      activate(fresh.id); commit(); renderRows(); showActive();
     }
+    return name;
+  }
+
+  async function useFiles(files, target) {
+    const added = [], problems = [];
+    for (const file of files) { const name = await useFile(file, target, problems); if (name) added.push(name); }
     reportImport(added, problems);
+  }
+
+  const importAudio = guarded(async (e) => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    await useFiles(files, importInto);
   });
+
+  const audioChoices = (row = null) => [
+    [t('Sample library'), () => openLibrary((file) => useFiles([file], row?.id), Boolean(row))],
+    [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)],
+  ];
 
   function duplicateRow(row) {
     const copy = { ...structuredClone(row), id: P.newId('r'), name: `${nameOf(row)} 2` };
@@ -526,7 +538,7 @@
     const again = (items) => () => openMenu(items, x, y);
     openMenu([
       [t('Rename'), async () => { const name = await askName(t('Rename row'), nameOf(row)); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
-      [t('Replace sound'), again([[t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])])],
+      [t('Replace sound'), again([...audioChoices(row), null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])])],
       [t('Reset sound'), () => { delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); }],
       [t('Download WAV'), () => downloadRow(row)],
       null,
@@ -907,7 +919,7 @@
     report(retime ? t('{beat} added as pattern {name}, tempo set to {bpm} BPM', facts) : starter.bpm ? t('{beat} added as pattern {name}. It was made for {bpm} BPM', facts) : t('{beat} added as pattern {name}', facts));
   };
   // Safari opens a file window only from a click, so importing cannot be an entry of a select.
-  $('add').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu([[t('Import audio file (WAV, MP3)'), () => chooseAudio()], null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => addRow(id)])], x, y));
+  $('add').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu([...audioChoices(), null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => addRow(id)])], x, y));
   $('pattern-to-song').onclick = () => songView.append(pattern());
   $('audio-file').onchange = importAudio;
   $('sound').onchange = (e) => {
@@ -1025,8 +1037,9 @@
   window.addEventListener('keyup', (e) => { if (e.key === ' ' && !typing(e.target) && !document.querySelector('dialog[open]')) e.preventDefault(); });
   window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); });
 
+  const openLibrary = self.createLibrary({ element, guarded });
   const app = {
-    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, activeRow: () => (tab === 'beat' ? activeRow() : null), percent, renamePattern, openMenu, askName, importFile, titleOf, reportImport, renderAll, player, samples,
+    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, activeRow: () => (tab === 'beat' ? activeRow() : null), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, titleOf, reportImport, renderAll, player, samples,
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     revert() { adopt(JSON.parse(savedState), { remember: false }); },
   };
