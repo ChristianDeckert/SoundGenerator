@@ -18,6 +18,7 @@
     const loop = () => project().loops.find((l) => l.id === project().loop) ?? null;
     const family = (l) => M.INSTRUMENTS[l.instrument].family;
     const hear = (note) => player.auditionNote(loop(), note).catch(app.fail);
+    const playKey = (p) => player.auditionNote(loop(), { p, v: 110 }, M.STYLES[loop().style].shape).catch(app.fail);
     const option = (value, textContent) => element('option', { value, textContent });
     const group = (label, options) => { const g = element('optgroup', { label }); g.append(...options); return g; };
     const majorMinor = (mode) => t(mode === 'minor' ? 'Minor' : 'Major');
@@ -375,7 +376,7 @@
     $('roll-velocity').onpointerdown = (e) => { if (e.button !== 0) return; $('roll-velocity').setPointerCapture(e.pointerId); $('roll-velocity').onpointermove = setVelocity; setVelocity(e); };
     $('roll-velocity').onpointerup = () => { $('roll-velocity').onpointermove = null; commit(); };
     $('roll-velocity').onpointercancel = () => { $('roll-velocity').onpointermove = null; app.revert(); };
-    $('roll-keys').onpointerdown = (e) => hear({ p: view.high - Math.floor((e.clientY - $('roll-keys').getBoundingClientRect().top) / view.row) });
+    $('roll-keys').onpointerdown = (e) => playKey(view.high - Math.floor((e.clientY - $('roll-keys').getBoundingClientRect().top) / view.row));
 
     // ---- Keyboard ----
 
@@ -399,7 +400,7 @@
       }
       if ((key === 'delete' || key === 'backspace') && selected) { erase(selected); commit(); renderRoll(); return true; }
       if (e.altKey || !TYPED.includes(key) || key.length !== 1) return false;
-      if (!e.repeat) hear({ p: { keys: 60, guitar: 48, bass: 36 }[family(l)] + l.octave * 12 + TYPED.indexOf(key) });
+      if (!e.repeat) playKey({ keys: 60, guitar: 48, bass: 36 }[family(l)] + l.octave * 12 + TYPED.indexOf(key));
       return true;
     }
 

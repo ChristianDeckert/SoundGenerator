@@ -535,13 +535,33 @@
       b.setAttribute('role', 'menuitem');
       return b;
     }));
+    const close = element('button', { className: 'close', textContent: '×', title: t('Close'), onclick: closeMenu }), first = $('menu').firstChild;
+    close.setAttribute('role', 'menuitem');
+    close.setAttribute('aria-label', t('Close'));
+    const top = element('div', { className: 'menu-top' });
+    top.setAttribute('role', 'none');
+    first.before(top);
+    top.append(first, close);
     $('menu').hidden = false;
     const box = $('menu').getBoundingClientRect();
     $('menu').style.left = `${Math.max(4, Math.min(x, innerWidth - box.width - 4))}px`;
     $('menu').style.top = `${Math.max(4, Math.min(y, innerHeight - box.height - 4))}px`;
-    $('menu').firstChild.focus();
+    first.focus();
   }
   function closeMenu() { $('menu').hidden = true; }
+  // A press outside only closes the menu. Passed on, it would also set a step, draw a note or place a block.
+  let swallowing = false;
+  window.addEventListener('pointerdown', (e) => {
+    swallowing = !$('menu').hidden && !$('menu').contains(e.target);
+    if (!swallowing) return;
+    e.preventDefault(); e.stopPropagation();
+    closeMenu();
+  }, true);
+  window.addEventListener('click', (e) => {
+    if (!swallowing || e.detail === 0) return;
+    swallowing = false;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
 
   function openRowMenu(row, x, y) {
     if (!selection.has(row.id)) { activate(row.id); showActive(); }

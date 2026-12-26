@@ -97,6 +97,8 @@
   const LOUD = { X: 112, x: 88, o: 62 };
   const choose = (c, ...list) => list[Math.floor(c.idea * list.length) % list.length];
 
+  // `shape`: the intervals a style stacks on every note. Keys played by hand use it too, or they would sound thin next to the loop.
+  const POWER = [0, 7, 12];
   const STYLES = {
     // Nothing is generated, so the notes always stay as the user wrote them. Fits every instrument.
     own: { family: null, name: 'Own notes', write() {} },
@@ -192,21 +194,21 @@
         if (c.energy > 0.55 && ch === 'X') c.add(s, 1.6, c.scaleTone(p - 4), LOUD[ch] - 14);
       });
     } },
-    power: { family: 'guitar', name: 'Power chords', write(c) {
+    power: { family: 'guitar', name: 'Power chords', shape: POWER, write(c) {
       const line = c.energy < 0.25 ? 'X.......X.......' : c.energy < 0.6 ? choose(c, 'X.....X.X...X...', 'X...X.X...X.X...', 'X..X..X.X.......') : 'X.X.X.X.X.X.X.X.';
       const all = hits(line);
       all.forEach(([s], i) => c.power(s, (all[i + 1]?.[0] ?? 16) - s - 0.2, s % 8 ? 98 : 116));
     } },
-    chug: { family: 'guitar', name: 'Palm-muted chugs', write(c) {
+    chug: { family: 'guitar', name: 'Palm-muted chugs', shape: POWER, write(c) {
       const line = choose(c, 'Xmm.mm.mX.mm.mm.', 'X.mmX.mmX.mmX.X.', 'Xmmmm.X.mmmm.X..', 'X..mm.mmX..mm.X.');
       const all = hits(line).filter(([s, ch]) => ch === 'X' || c.energy > 0.4 || s % 2 === 0);
       all.forEach(([s, ch], i) => c.power(s, ch === 'm' ? 0.9 : (all[i + 1]?.[0] ?? 16) - s - 0.2, ch === 'm' ? 92 : 118, ch === 'm'));
     } },
-    punk: { family: 'guitar', name: 'Punk downstrokes', write(c) {
+    punk: { family: 'guitar', name: 'Punk downstrokes', shape: POWER, write(c) {
       const size = c.energy > 0.75 ? 1 : 2;
       for (let s = 0; s < c.steps; s += size) c.power(s, size * 0.9, s % 4 ? 100 : 116);
     } },
-    riff: { family: 'guitar', name: 'Rock riff', write(c) {
+    riff: { family: 'guitar', name: 'Rock riff', shape: [0, 7], write(c) {
       const rng = random(c.seed), line = [...choose(c, 'X..x.x..X.x..x..', 'X.x..xx.X.x.x.x.', 'X...x.x.xx..x.x.', 'Xx.x..x.X..xx...')], scale = [0, 3, 5, 7, 10, 12];
       let at = 0;
       const last = c.bar % 4 === 3;
@@ -317,7 +319,7 @@
       chord: (s, l, v) => c.keys.forEach((p, i) => c.add(s, l, p, v - (i < c.keys.length - 1 ? 6 : 0))),
       low: (s, l, v, up = 0) => c.add(s, l, c.lowRoot + up, v),
       octave(s, l, v) { c.add(s, l, c.lowRoot - 12, v); c.add(s, l, c.lowRoot, v - 8); },
-      power: (s, l, v, mute) => [0, 7, 12].forEach((x, i) => put(s * STEP, l * STEP, c.riffRoot + x, v - i * 5, { ...(mute && { m: 1 }), ...(i && { d: i * 3 }) })),
+      power: (s, l, v, mute) => POWER.forEach((x, i) => put(s * STEP, l * STEP, c.riffRoot + x, v - i * 5, { ...(mute && { m: 1 }), ...(i && { d: i * 3 }) })),
       strum(s, l, v, up, strings = 6, mute) {
         const g = c.guitar.slice(-strings);
         (up ? g.slice(-4).reverse() : g).forEach((p, i) => put(s * STEP, l * STEP, p, v - i * 2, { d: i * (up ? 6 : 9), ...(mute && { m: 1 }) }));

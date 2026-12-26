@@ -383,10 +383,10 @@
       })];
     }
 
-    async function auditionNote(loop, note) {
+    async function auditionNote(loop, note, shape) {
       await start();
       sync();
-      const buffer = await loops.note(loop, note), source = new AudioBufferSourceNode(audio, { buffer });
+      const buffer = await loops.note(loop, note, shape), source = new AudioBufferSourceNode(audio, { buffer });
       source.connect(channel(loop).gain);
       source.start();
     }

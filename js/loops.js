@@ -64,9 +64,10 @@
       return new Promise((resolve, reject) => { entry.waiters.push({ resolve, reject }); pump(); });
     }
 
-    // One note with the sound of a loop, to hear it while editing.
-    function note(loop, { p, v = 96, m }) {
-      const settings = { ...settingsOf(loop), notes: [{ t: 0, l: 72, p, v, ...(m && { m }) }], ticks: 72, spt: 0.5 / P.PPQ, swing: 0, humanize: 0 };
+    // One note with the sound of a loop, or a chord when `shape` adds intervals, to hear it while playing and editing.
+    function note(loop, { p, v = 96, m }, shape = [0]) {
+      const notes = shape.map((x) => p + x).filter((pitch) => pitch === p || pitch <= 108).map((pitch) => ({ t: 0, l: 120, p: pitch, v, ...(m && { m }) }));
+      const settings = { ...settingsOf(loop), notes, ticks: 120, spt: 0.5 / P.PPQ, swing: 0, humanize: 0 };
       return new Promise((resolve, reject) => { urgent.push({ settings, done: resolve, failed: reject }); pump(); });
     }
 
