@@ -24,6 +24,8 @@
 
   let project, savedState, active, clipboard = null, preview = null, auditionVelocity = 110;
   let selection = new Set(), past = [], future = [], taps = [], painting = null;
+  // The mixer opens in the space below the timeline; the grid already shows the selected row's channel.
+  const mixerOpen = { beat: false, song: !matchMedia('(max-width: 760px)').matches };
   let tab = 'beat', scope = 'pattern', songView, mixerView;
 
   const pattern = () => project.patterns.find((p) => p.id === project.current);
@@ -31,12 +33,18 @@
   const activeRow = () => project.rows.find((r) => r.id === active);
   const notesOf = (id) => (pattern().notes[id] ??= {});
 
+  const SAVE_SOUND = ' save', DELETE_SOUND = ' delete';
+  let fading = null;
   function report(message, isError = false) {
     for (const id of ['status', 'export-status']) {
       $(id).textContent = message;
       $(id).classList.toggle('error', isError);
     }
+    clearTimeout(fading);
+    // The status covers the hint line, so good news makes room again. Errors stay until the next action.
+    if (message && !isError) fading = setTimeout(() => { $('status').textContent = ''; }, 6000);
   }
+
   function fail(error) { console.error(error); report(t("That didn't work: {problem}", { problem: t(error.message) }), true); }
   const guarded = (action) => async (...args) => { try { return await action(...args); } catch (error) { fail(error); } };
 
@@ -47,7 +55,7 @@
     hasAudio: (row) => !P.isSample(row) || samples.has(row.sample),
     onError: (error) => { showPlaying(); fail(error); },
     onMissing: (row) => report(!row ? t('An audio file on the timeline is missing')
-      : P.isSample(row) && !samples.has(row.sample) ? t('The audio file of {name} is missing. Use Row options, Replace sound', { name: row.name })
+      : P.isSample(row) && !samples.has(row.sample) ? t('The audio file of {name} is missing. Use Options, Replace sound', { name: row.name })
         : t('Still preparing {name}; it joins in a moment', { name: nameOf(row) })),
     onEnd: () => showPlaying(),
   });
@@ -77,6 +85,7 @@
     store();
     showHistory();
     prepare();
+    mixerView.sync();
   }
 
   function adopt(next, { remember = true } = {}) {
@@ -111,17 +120,29 @@
   function renderAll() { showSettings(); renderSounds(); showHistory(); renderTab(); }
 
   function renderTab() {
-    if (tab === 'song') songView.render();
-    else if (tab === 'mixer') mixerView.render();
-    else { renderPatterns(); renderRows(); showActive(); }
+    if (tab === 'song') songView.render(); else { renderPatterns(); renderRows(); showActive(); }
+    $('mixer-view').hidden = !mixerOpen[tab];
+    document.body.classList.toggle('mixing', mixerOpen[tab]);
+    $('mixer-toggle').setAttribute('aria-pressed', mixerOpen[tab]);
+    mixerView.render();
+    showPlaying();
   }
 
   function openTab(next) {
     tab = next;
-    if (tab !== 'mixer') scope = tab === 'song' ? 'song' : 'pattern';
+    scope = tab === 'song' ? 'song' : 'pattern';
     document.body.dataset.tab = tab;
+    // One sound list for both workspaces, because the sound applies to the whole project.
+    (tab === 'song' ? document.querySelector('.song .toolbar') : $('sound-anchor')).append($('sound-field'));
     document.querySelectorAll('[data-tab-button]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tabButton === tab));
-    showSettings(); renderTab();
+    showSettings(); renderTab(); showHint();
+  }
+
+  function toggleMixer() {
+    mixerOpen[tab] = !mixerOpen[tab];
+    renderTab();
+    if (mixerOpen[tab]) $('mixer-view').scrollIntoView({ block: 'nearest' });
+    else if (tab === 'beat') drawWave();
   }
 
   function showSettings() {
@@ -138,22 +159,37 @@
   }
 
   function renderSounds() {
-    const all = [...Object.entries(STYLES).map(([id, s]) => ({ id, name: s.name })), ...project.kits];
-    $('sound').replaceChildren(...all.map(({ id, name }) => {
-      const b = element('button', { textContent: name, onclick: guarded(async () => { project.sound = id; commit(); renderSounds(); if (tab === 'beat') showActive(); }) });
-      b.setAttribute('aria-pressed', project.sound === id);
-      return b;
-    }));
-    $('delete-sound').hidden = !project.kits.some((k) => k.id === project.sound);
+    const options = (list) => list.map(([id, name]) => element('option', { value: id, textContent: name }));
+    const group = (label, list) => { const g = element('optgroup', { label }); g.append(...options(list)); return g; };
+    const own = project.kits.some((k) => k.id === project.sound);
+    $('sound').replaceChildren(
+      ...options(Object.entries(STYLES).map(([id, s]) => [id, s.name])),
+      ...(project.kits.length ? [group(t('My sounds'), project.kits.map((k) => [k.id, k.name]))] : []),
+      group(t('Manage'), [[SAVE_SOUND, t('Save as my sound')], ...(own ? [[DELETE_SOUND, t('Delete my sound')]] : [])]));
+    $('sound').value = project.sound;
+  }
+
+  async function renamePattern(p) {
+    const name = await askName(t('Rename pattern'), p.name);
+    if (name) { p.name = name; commit(); renderAll(); }
+  }
+
+  function openPatternMenu(x, y) {
+    const p = pattern();
+    openMenu([[t('Rename'), () => renamePattern(p)], [t('Duplicate'), () => addPattern(p)], [t('Add to song'), () => songView.append(p)],
+      ...(project.patterns.length > 1 ? [null, [t('Delete'), deletePattern]] : [])], x, y);
   }
 
   function renderPatterns() {
     $('patterns').replaceChildren(...project.patterns.map((p) => {
-      const b = element('button', { textContent: p.name, onclick: () => { project.current = p.id; commit(); renderAll(); } });
+      const b = element('button', { textContent: p.name, title: t('{name}. Double-click to rename, right-click for options', { name: p.name }) });
+      const open = () => { project.current = p.id; commit(); renderAll(); };
+      // The first click redraws the buttons, so a dblclick event would never reach this one.
+      b.onclick = (e) => { if (e.detail === 2) renamePattern(p); else open(); };
+      b.oncontextmenu = (e) => { e.preventDefault(); open(); openPatternMenu(e.clientX, e.clientY); };
       b.setAttribute('aria-pressed', p.id === project.current);
       return b;
     }));
-    $('pattern-delete').disabled = project.patterns.length < 2;
   }
 
   function knob(target, field, label, { min, max, neutral, show, owner, log = false }) {
@@ -165,7 +201,7 @@
     const draw = () => {
       const v = target[field], text = `${label}: ${show(v)}`;
       el.style.setProperty('--turn', `${toTurn(v) * 270 - 135}deg`);
-      el.title = text;
+      el.title = `${text}. ${t('Drag up or down, double-click to reset')}`;
       for (const [k, x] of Object.entries({ label: `${owner}, ${label}`, valuemin: min, valuemax: max, valuenow: v, valuetext: show(v) })) el.setAttribute(`aria-${k}`, x);
       return text;
     };
@@ -218,6 +254,7 @@
 
       const key = AUDITION_KEYS[index];
       const name = element('button', { className: 'name', textContent: nameOf(row), title: `${nameOf(row)}${key ? ` (${t('key {key}', { key: key.toUpperCase() })})` : ''}. ${t('Right-click for options, drag to reorder')}` });
+      if (key) name.append(element('kbd', { textContent: key.toUpperCase() }));
       name.oncontextmenu = (e) => { e.preventDefault(); openRowMenu(row, e.clientX, e.clientY); };
       name.onpointerdown = (e) => startRowDrag(e, row, name);
       name.onclick = (e) => { if (e.detail === 0) hit(row); };
@@ -469,7 +506,9 @@
   }
 
   function openMenu(items, x, y) {
-    $('menu').replaceChildren(...items.map(([label, action]) => {
+    $('menu').replaceChildren(...items.map((item) => {
+      if (!item) return element('hr');
+      const [label, action] = item;
       const b = element('button', { textContent: label, onclick: () => { closeMenu(); action(); } });
       b.setAttribute('role', 'menuitem');
       return b;
@@ -483,14 +522,25 @@
   function closeMenu() { $('menu').hidden = true; }
 
   function openRowMenu(row, x, y) {
+    if (!selection.has(row.id)) { activate(row.id); showActive(); }
+    const again = (items) => () => openMenu(items, x, y);
     openMenu([
       [t('Rename'), async () => { const name = await askName(t('Rename row'), nameOf(row)); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
-      [t('Replace sound'), () => openMenu([[t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])], x, y)],
+      [t('Replace sound'), again([[t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])])],
+      [t('Reset sound'), () => { delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); }],
+      [t('Download WAV'), () => downloadRow(row)],
+      null,
+      [t('Copy steps'), TOOLS.copy],
+      [t('Paste steps'), TOOLS.paste],
+      [t('Fill steps'), again([[t('Every step'), () => fill(1)], [t('Every 2 steps'), () => fill(2)], [t('Every 4 steps'), () => fill(4)], [t('Every 8 steps'), () => fill(8)]])],
+      [t('Clear steps'), TOOLS.clear],
+      null,
       [t('Duplicate'), () => duplicateRow(row)],
       [t('Delete'), () => deleteRow(row)],
     ], x, y);
   }
-  window.addEventListener('pointerdown', (e) => { if (!e.target.closest('#menu')) closeMenu(); });
+
+  const openBelow = (button, open) => { const b = button.getBoundingClientRect(); open(b.left, b.bottom + 4); };
 
   function askName(title, initial) {
     const dialog = $('name-dialog');
@@ -537,8 +587,9 @@
     const row = activeRow();
     showSelection();
     renderGraph();
+    mixerView.renderRow();
     $('selected').textContent = row ? nameOf(row) : t('No drum selected');
-    for (const id of ['reset', 'download', 'row-options', ...CONTROLS.map((c) => c.id)]) $(id).disabled = !row;
+    for (const id of ['row-options', ...CONTROLS.map((c) => c.id)]) $(id).disabled = !row;
     $('row-controls').replaceChildren(...(row && phone.matches ? [[t('Pan'), panKnob(row)], [t('Volume'), volumeKnob(row)], [t('Mixer'), mixerBox(row, nameOf(row))]] : [])
       .map(([label, control]) => element('span', {}, control, label)));
     if (!row) return;
@@ -614,7 +665,7 @@
   // ---- Transport ----
 
   function showPlaying() {
-    $('play-label').textContent = player.playing ? t('Stop') : t('Play');
+    $('play-label').textContent = player.playing ? t(player.mode === 'song' ? 'Stop song' : 'Stop beat') : scope === 'song' ? t('Play song') : t('Play beat');
     $('play').setAttribute('aria-pressed', player.playing);
   }
 
@@ -644,7 +695,7 @@
         head.style.transform = `translateX(${lane.offsetLeft + here * width}px)`;
       }
     } else if (tab === 'song') songView.showPlayhead(at?.mode === 'song' ? at.tick : null);
-    else mixerView.animate();
+    mixerView.animate();
     const inSong = at ? at.mode === 'song' : scope === 'song';
     const { bar, beat, step } = inSong ? P.songPosition(project, at?.tick ?? songView.cursor) : positions(grid)[here ?? 0], text = `${bar}.${beat}.${step}`;
     if ($('position').textContent !== text) $('position').textContent = text;
@@ -798,7 +849,7 @@
     options(group, beats.map((b) => [STARTERS.indexOf(b), b.artist ? `${t('Like {artist}: {track}', b)}, ${b.bpm} BPM` : t(b.name)]));
     $('starter').append(group);
   }
-  options($('add'), [['', t('Add instrument')], ['import', t('Import audio file (WAV, MP3)')], ...Object.entries(INSTRUMENTS).map(([id, i]) => [id, t(i.name)])]);
+
 
   addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1 }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null);
   $('velocity').value = $('velocity-value').textContent = auditionVelocity;
@@ -819,6 +870,9 @@
     $(id).oninput = (e) => { project[id] = Number(e.target.value); report(`${id === 'swing' ? t('Swing') : t('Humanize')}: ${e.target.value}%`); };
     $(id).onchange = commit;
   }
+  $('mixer-toggle').onclick = toggleMixer;
+  $('help').onclick = showHelp;
+  $('help-close').onclick = () => $('help-dialog').close();
   $('metronome').onclick = () => { project.metronome = !project.metronome; commit(); showSettings(); };
   $('undo').onclick = undo;
   $('redo').onclick = redo;
@@ -830,8 +884,8 @@
     commit(); renderAll();
   }
   $('pattern-new').onclick = () => { const { meter, steps, bars } = pattern(); addPattern({ meter, steps, bars }); };
-  $('pattern-copy').onclick = () => addPattern(pattern());
-  $('pattern-delete').onclick = () => {
+  $('pattern-menu').onclick = (e) => openBelow(e.currentTarget, openPatternMenu);
+  function deletePattern() {
     const gone = pattern(), index = project.patterns.indexOf(gone);
     project.patterns.splice(index, 1);
     project.current = (project.patterns[index] ?? project.patterns[index - 1]).id;
@@ -840,7 +894,7 @@
     const removed = blocks - project.song.clips.length;
     commit(); renderAll();
     report(removed ? t('Deleted pattern {name} and its {n} blocks in the song. Undo brings them back', { name: gone.name, n: removed }) : t('Deleted pattern {name}. Undo brings it back', { name: gone.name }));
-  };
+  }
   $('starter').onchange = (e) => {
     const starter = STARTERS[e.target.value];
     e.target.value = '';
@@ -852,12 +906,19 @@
     const facts = { beat: starter.artist ? t('Like {artist}: {track}', starter) : t(starter.name), name: added.name, bpm: starter.bpm };
     report(retime ? t('{beat} added as pattern {name}, tempo set to {bpm} BPM', facts) : starter.bpm ? t('{beat} added as pattern {name}. It was made for {bpm} BPM', facts) : t('{beat} added as pattern {name}', facts));
   };
-  $('add').onchange = (e) => { const id = e.target.value; e.target.value = ''; if (id === 'import') chooseAudio(); else addRow(id); };
+  // Safari opens a file window only from a click, so importing cannot be an entry of a select.
+  $('add').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu([[t('Import audio file (WAV, MP3)'), () => chooseAudio()], null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => addRow(id)])], x, y));
+  $('pattern-to-song').onclick = () => songView.append(pattern());
   $('audio-file').onchange = importAudio;
-  $('fill').onchange = (e) => { const every = Number(e.target.value); e.target.value = ''; fill(every); };
-  document.querySelectorAll('[data-tool]').forEach((b) => { b.onclick = TOOLS[b.dataset.tool]; });
+  $('sound').onchange = (e) => {
+    const id = e.target.value;
+    e.target.value = project.sound;
+    if (id === SAVE_SOUND) saveSound();
+    else if (id === DELETE_SOUND) deleteSound();
+    else { project.sound = id; commit(); renderSounds(); if (tab === 'beat') showActive(); }
+  };
 
-  $('save-sound').onclick = guarded(async () => {
+  const saveSound = guarded(async () => {
     const name = await askName(t('Name your version of this sound'), t('My {name}', { name: soundName() }));
     if (!name) return;
     const tweaks = {}, base = project.kits.find((k) => k.id === project.sound);
@@ -871,24 +932,23 @@
     commit(); renderSounds(); showActive();
     report(t('Saved {name} with this project', { name }));
   });
-  $('delete-sound').onclick = () => {
+  function deleteSound() {
     const kit = project.kits.find((k) => k.id === project.sound);
     project.kits.splice(project.kits.indexOf(kit), 1);
     for (const row of project.rows) delete row.tweaks[kit.id];
     project.sound = kit.base;
     commit(); renderSounds(); showActive();
     report(t('Deleted {name}. Undo brings it back', { name: kit.name }));
-  };
-  $('reset').onclick = () => { const row = activeRow(); delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); };
-  $('download').onclick = guarded(async () => {
-    const row = activeRow(), variation = preview?.row === row.id ? preview.variation : 0;
+  }
+  const downloadRow = guarded(async (row) => {
+    const variation = preview?.row === row.id ? preview.variation : 0;
     const buffer = await sounds.render({ ...player.spec(row, 1, variation), velocity: auditionVelocity / 127 }, true);
     saveFile([wavOf(buffer)], P.isSample(row) ? `${safe(nameOf(row))}_v${auditionVelocity}.wav` : `${safe(nameOf(row))}_${safe(soundName())}_v${auditionVelocity}_rr${variation + 1}.wav`, 'audio/wav');
   });
 
-  $('new').onclick = () => { adopt(P.newProject(project.kits)); report(t('Started a new project. Undo returns to the previous one')); };
-  $('save').onclick = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], 'drum-project.json', 'application/json'));
-  $('open').onclick = () => $('file').click();
+  const newProject = () => { adopt(P.newProject(project.kits)); report(t('Started a new project. Undo returns to the previous one')); };
+  const saveProject = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], 'drum-project.json', 'application/json'));
+  $('project').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu([[t('New project'), newProject], [t('Open project'), () => $('file').click()], [t('Save project'), saveProject]], x, y));
   $('file').onchange = openFile;
   $('export').onclick = () => {
     $('export-scope').options[0].textContent = t('Pattern {name}', { name: pattern().name });
@@ -906,11 +966,41 @@
     });
   });
 
-  $('row-options').onclick = (e) => { const b = e.currentTarget.getBoundingClientRect(); openRowMenu(activeRow(), b.left, b.bottom + 4); };
+  $('row-options').onclick = (e) => openBelow(e.currentTarget, (x, y) => openRowMenu(activeRow(), x, y));
 
   function fitFolds() { document.querySelectorAll('.fold').forEach((f) => { f.open = !phone.matches; }); }
   phone.addEventListener('change', () => { fitFolds(); renderTab(); });
   fitFolds();
+
+  const mod = /Mac|iP/.test(navigator.platform) ? '⌘' : t('Ctrl');
+  const SHORTCUTS = [
+    [t('Everywhere'), [
+      [t('Start or stop'), t('Space')], [t('Beat or Song'), '1', '2'], [t('Show or hide the mixer'), 'M'],
+      [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('This list'), '?'],
+    ]],
+    [t('Beat'), [
+      [t('Play one of the first nine drums'), 'A – L'], [t('Set steps'), t('Click or drag')], [t('Clear steps'), t('Right-click')],
+      [t('Move between steps'), '←', '→', '↑', '↓'], [t('Set or clear the focused step'), t('Enter')], [t('Solo a drum'), t('Right-click the light')], [t('Row options'), t('Right-click the name')],
+      [t('Select several rows'), t('⇧ click the selector')], [t('Rename a pattern'), t('Double-click its name')], [t('Copy or paste rows'), `${mod} C`, `${mod} V`], [t('Clear selected rows'), t('Delete key')], [t('Move a row'), '⌥ ↑', '⌥ ↓'],
+    ]],
+    [t('Song'), [
+      [t('Place the chosen block'), t('Click a track')], [t('Edit a pattern'), t('Double-click')], [t('Copy while moving'), t('⌥ drag')], [t('Select several blocks'), t('⇧ click')],
+      [t('Repeat blocks'), `${mod} D`], [t('Copy or paste blocks'), `${mod} C`, `${mod} V`], [t('Select all blocks'), `${mod} A`], [t('Delete blocks'), t('Delete key')],
+      [t('Move the focused block'), '←', '→', '↑', '↓'], [t('Loop a section'), t('Drag in the ruler')], [t('Back to the start'), t('Home key')],
+    ]],
+  ];
+  $('shortcuts').replaceChildren(...SHORTCUTS.map(([title, entries]) => element('section', {}, element('h3', { textContent: title }),
+    ...entries.map(([what, ...keys]) => element('p', {}, element('span', { textContent: what }), element('span', {}, ...keys.map((k) => element('kbd', { textContent: k }))))))));
+  function showHelp() { $('help-dialog').showModal(); }
+
+  // Like FL Studio's hint panel: explains whatever is under the pointer or focused.
+  function showHint(target) {
+    const el = target?.closest?.('[title], [data-hint]');
+    $('hint').textContent = el ? el.dataset.hint || el.title
+      : tab === 'song' ? t('Song: arrange your patterns and audio. Point at anything to see what it does') : t('Beat: build a pattern step by step. Point at anything to see what it does');
+  }
+  document.addEventListener('pointerover', (e) => showHint(e.target));
+  document.addEventListener('focusin', (e) => showHint(e.target));
 
   const typing = (el) => el.matches('input:not([type=range]):not([type=checkbox]), select, textarea');
   window.addEventListener('keydown', (e) => {
@@ -926,6 +1016,8 @@
     if (e.altKey || e.repeat) return;
     if (e.key === ' ') { e.preventDefault(); togglePlay(); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { if (tab === 'beat') TOOLS.clear(); return; }
+    const command = { 1: () => openTab('beat'), 2: () => openTab('song'), m: toggleMixer, '?': showHelp }[key];
+    if (command) { command(); return; }
     const row = AUDITION_KEYS.includes(key) && project.rows[AUDITION_KEYS.indexOf(key)];
     if (row && tab === 'beat') hit(row);
   });
@@ -934,7 +1026,7 @@
   window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); });
 
   const app = {
-    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, percent, openMenu, askName, importFile, titleOf, reportImport, renderAll, player, samples,
+    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, activeRow: () => (tab === 'beat' ? activeRow() : null), percent, renamePattern, openMenu, askName, importFile, titleOf, reportImport, renderAll, player, samples,
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     revert() { adopt(JSON.parse(savedState), { remember: false }); },
   };
@@ -956,6 +1048,7 @@
     }
     adopt(next, { remember: false });
     if (trouble) report(trouble, true);
+    showHint();
     requestAnimationFrame(drawPlayhead);
   })();
 })();

@@ -117,7 +117,7 @@
   }
 
   function newProject(kits = []) {
-    const project = { version: VERSION, mixer: newMixer(), song: newSong(), bpm: 120, swing: 0, humanize: 15, metronome: false, sound: 'punchy', kits, solo: null, rows: [], patterns: [], current: null };
+    const project = { version: VERSION, mixer: newMixer(), song: newSong(), bpm: 120, swing: 0, humanize: 15, metronome: false, sound: '80s', kits, solo: null, rows: [], patterns: [], current: null };
     for (const id of ['kick', 'snare', 'hatClosed', 'hatOpen', 'tomHigh', 'tomMid', 'tomFloor', 'crash', 'ride', 'sideStick']) project.rows.push(newRow(id, project));
     addStarter(project, STARTERS[0]);
     return project;

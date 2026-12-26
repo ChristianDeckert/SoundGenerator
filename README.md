@@ -6,6 +6,10 @@ Create rock drum sounds and beats in your browser, then export them as WAV or MI
 
 ## Getting started
 
+**Use it online:** https://christiandeckert.github.io/SoundGenerator/
+
+Or run it on your own computer:
+
 1. Download the project (**Code**, then **Download ZIP**) and unpack it, or clone it:
    ```sh
    git clone https://github.com/ChristianDeckert/SoundGenerator.git
@@ -22,21 +26,25 @@ So far it has been tested in Chrome only.
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists
 - **Song timeline:** arrange patterns and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, and loop a section
-- **Mixer:** three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
+- **Mixer:** the selected drum's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
-- **Saving:** your work is kept in the browser, and **Save project** writes it to a file, including imported audio
+- **Saving:** your work is kept in the browser, and **Project**, **Save project** writes it to a file, including imported audio
 - **English and German:** follows your browser's language; add `?lang=de` or `?lang=en` to the address to choose
 
 ## Controls
 
 | Action | How |
 | --- | --- |
+| Show all shortcuts | ? |
 | Start or stop | Space |
+| Switch between Beat and Song | 1, 2 |
+| Show or hide the mixer | M |
 | Play one of the first nine rows | A S D F G H J K L |
 | Set steps | Click or drag |
 | Clear steps | Right-click or drag with the right button |
 | Mute or solo a row | Click or right-click its green light |
-| Rename, replace, duplicate or delete a row | Right-click its name, or **Row options** |
+| Rename, replace, fill, duplicate or delete a row | Right-click its name, or **Options** below the grid |
+| Rename, duplicate or delete a pattern | Right-click its name, or **⋯** |
 | Reorder rows | Drag the name, or Alt + Up/Down |
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
@@ -69,9 +77,9 @@ node --test
 | `js/effects.js` | EQ, drive, compressor and limiter |
 | `js/player.js` | Playback |
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |
-| `js/app.js` | Interface and the Beat tab |
+| `js/app.js` | Interface and the Beat workspace |
 | `js/beats.js` | Starter beats from three decades |
-| `js/song.js`, `js/mixer.js` | Song and Mixer tabs |
+| `js/song.js`, `js/mixer.js` | Song timeline and mixer |
 | `js/i18n.js` | German translation |
 
 ## License

@@ -21,8 +21,8 @@ test('every text used by the code has a German version', () => {
 
 test('every text on the page has a German version', () => {
   const body = read('index.html').replace(/^[\s\S]*<body[^>]*>/, '').replace(/<script[\s\S]*?<\/script>/g, '');
-  const texts = [...body.matchAll(/>([^<]+)</g)].map((m) => m[1].trim()).concat([...body.matchAll(/ (?:title|aria-label)="([^"]*)"/g)].map((m) => m[1]));
-  const neutral = /^$|^[↶↷]$|^\d+$|^1\.1\.1$|^\.$|BroccoLoops|Christian Deckert/;
+  const texts = [...body.matchAll(/>([^<]+)</g)].map((m) => m[1].trim()).concat([...body.matchAll(/ (?:title|aria-label|data-hint)="([^"]*)"/g)].map((m) => m[1]));
+  const neutral = /^$|^[↶↷+⋯]$|^\d+$|^1\.1\.1$|^\.$|^[›?M]$|BroccoLoops|Christian Deckert/;
   assert.deepEqual(missing(texts.filter((x) => !neutral.test(x))), []);
 });
 

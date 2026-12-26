@@ -10,7 +10,7 @@
 
   function createMixerView(app) {
     const { element, commit, player } = app;
-    let meters = [];
+    const meters = { panel: [], row: [] };
 
     const KNOBS = () => [
       ['low', t('Low'), { min: -15, max: 15, neutral: 0, show: decibels }],
@@ -21,57 +21,92 @@
       ['comp', t('Compress'), { min: 0, max: 1, neutral: 0, show: app.percent }],
     ];
 
-    function strip(key, title, names, target) {
+    function strip(key, title, names, target, redraw) {
       const box = element('section', { className: `strip${key === 'master' ? ' master' : ''}` });
       box.setAttribute('aria-label', title);
-      const value = element('output', { textContent: app.percent(target.volume) });
-      const fader = element('input', { type: 'range', className: 'fader', min: 0, max: 1.5, step: 0.01, value: target.volume, title: t('Double-click to reset') });
+      const fader = element('input', { type: 'range', className: 'fader', min: 0, max: 1.5, step: 0.01 });
       fader.setAttribute('aria-label', `${title}, ${t('Volume')}`);
-      const set = (v) => { target.volume = v; fader.value = v; value.textContent = app.percent(v); player.sync(); };
-      fader.oninput = () => set(Number(fader.value));
+      const show = (v) => { fader.value = v; fader.title = `${t('Volume')}: ${app.percent(v)}. ${t('Double-click to reset')}`; };
+      const set = (v) => { target.volume = v; show(v); player.sync(); };
+      show(target.volume);
+      fader.oninput = () => { set(Number(fader.value)); app.report(`${title}, ${t('Volume')}: ${app.percent(target.volume)}`); };
       fader.onchange = commit;
       fader.ondblclick = () => { set(1); commit(); };
       const level = element('i');
-      meters.push([key, level, 0]);
-      box.append(
-        element('header', {}, element('strong', { textContent: title }), element('small', { textContent: names, title: names })),
-        element('div', { className: 'knobs' }, ...KNOBS().map(([field, label, options]) => element('label', {}, app.knob(target, field, label, { ...options, owner: title }), element('span', { textContent: label })))));
+      const reset = element('button', { className: 'quiet icon', textContent: '↺', title: t('Remove all effects from this channel') });
+      reset.setAttribute('aria-label', t('Reset'));
+      reset.onclick = () => { Object.assign(target, NEUTRAL_STRIP); commit(); redraw(); };
+      const header = element('header', { className: 'title' }, element('strong', { textContent: title }), element('small', { textContent: names, title: names }), reset);
       if (key === 'master') {
         const limiter = element('button', { textContent: t('Limiter'), title: t('Keeps loud moments from distorting') });
         limiter.setAttribute('aria-pressed', target.limiter);
-        limiter.onclick = () => { target.limiter = !target.limiter; commit(); render(); };
-        box.append(limiter);
+        limiter.onclick = () => { target.limiter = !target.limiter; commit(); redraw(); };
+        reset.before(limiter);
       }
-      const reset = element('button', { textContent: t('Reset') });
-      reset.onclick = () => { Object.assign(target, NEUTRAL_STRIP); commit(); render(); };
-      box.append(element('div', { className: 'level-area' }, fader, element('div', { className: 'meter' }, level)), value, reset);
-      return box;
+      box.append(header,
+        element('div', { className: 'knobs' }, ...KNOBS().map(([field, label, options]) => element('label', {}, app.knob(target, field, label, { ...options, owner: title }), element('span', { textContent: label })))),
+        element('div', { className: 'level-area' }, element('span', { textContent: t('Volume') }), fader, element('div', { className: 'meter' }, level)));
+      return { box, meter: [key, level, 0] };
     }
 
-    function render() {
+    function channels() {
       const project = app.project(), names = new Map();
       const add = (number, name) => names.set(number, [...(names.get(number) ?? []), name]);
       for (const row of project.rows) add(row.mixer, app.nameOf(row));
       project.song.tracks.forEach((track, i) => {
         if (project.song.clips.some((c) => c.audio && c.track === track.id)) add(track.mixer, track.name || t('Track {n}', { n: i + 1 }));
       });
-      meters = [];
-      const numbers = [...names.keys()].sort((a, b) => a - b);
-      // A strip is stored only once it is changed; until then it shows a neutral stand-in.
-      const target = (n) => project.mixer.strips[n] ?? new Proxy({ ...NEUTRAL_STRIP }, { set(own, key, v) { own[key] = v; project.mixer.strips[n] = own; return true; } });
-      $('strips').replaceChildren(strip('master', t('Master'), t('Whole mix'), project.mixer.master), ...numbers.map((n) => strip(n, String(n), names.get(n).join(', '), target(n))));
+      return names;
+    }
+
+    // A strip is stored only once it is changed; until then the neutral values stand in for it.
+    function targetOf(n) {
+      const { strips } = app.project().mixer;
+      return new Proxy({}, {
+        get: (_, key) => (strips[n] ?? NEUTRAL_STRIP)[key],
+        set(_, key, v) { (strips[n] ??= { ...NEUTRAL_STRIP })[key] = v; return true; },
+      });
+    }
+
+    function renderPanel() {
+      meters.panel = [];
+      if ($('mixer-view').hidden) return;
+      const names = channels(), numbers = [...names.keys()].sort((a, b) => a - b);
+      const all = [strip('master', t('Master'), '', app.project().mixer.master, renderPanel),
+        ...numbers.map((n) => strip(n, String(n), names.get(n).join(', '), targetOf(n), renderPanel))];
+      $('strips').replaceChildren(...all.map((s) => s.box));
+      meters.panel = all.map((s) => s.meter);
+    }
+
+    function renderRow() {
+      const row = app.activeRow();
+      meters.row = [];
+      $('row-strip').replaceChildren();
+      if (!row) return;
+      const names = t('Mixer {n}: {names}', { n: row.mixer, names: channels().get(row.mixer).join(', ') });
+      const { box, meter } = strip(row.mixer, t('Effects'), names, targetOf(row.mixer), renderRow);
+      $('row-strip').append(box);
+      meters.row = [meter];
+    }
+
+    function render() { renderPanel(); renderRow(); }
+
+    // Redraws what changed elsewhere, but not the part in use: that would drop the keyboard focus.
+    function sync() {
+      if (!$('strips').contains(document.activeElement)) renderPanel();
+      if (!$('row-strip').contains(document.activeElement)) renderRow();
     }
 
     function animate() {
-      for (const meter of meters) {
+      for (const meter of [...meters.panel, ...meters.row]) {
         meter[2] = Math.max(player.level(meter[0]), meter[2] * 0.9);
         const db = 20 * Math.log10(Math.max(meter[2], 1e-4));
-        meter[1].style.height = `${Math.max(0, Math.min(100, ((db + 48) / 48) * 100))}%`;
+        meter[1].style.setProperty('--level', `${Math.max(0, Math.min(100, ((db + 48) / 48) * 100))}%`);
         meter[1].classList.toggle('hot', meter[2] > 0.98);
       }
     }
 
-    return { render, animate };
+    return { render, renderRow, sync, animate };
   }
 
   root.createMixerView = createMixerView;

@@ -11,7 +11,7 @@
   function createSongView(app) {
     const { element, report, commit, player, samples } = app;
     const song = () => app.project().song;
-    let zoom = 24, brush = null, cursor = 0, clipboard = [], drag = null, selected = new Set(), context = null;
+    let zoom = 24, brush = null, cursor = 0, clipboard = [], drag = null, selected = new Set();
 
     const px = (ticks) => (ticks / BEAT) * zoom;
     const length = (clip) => P.clipTicks(app.project(), clip);
@@ -55,7 +55,7 @@
         element('h3', { textContent: t('Patterns') }),
         ...app.project().patterns.map((p) => item('pattern', p.id, patternName(p), [
           [t('Edit pattern'), () => app.editPattern(p.id)],
-          [t('Rename'), async () => { const name = await app.askName(t('Rename pattern'), p.name); if (name) { p.name = name; commit(); app.renderAll(); } }],
+          [t('Rename'), () => app.renamePattern(p)],
         ])),
         element('h3', { textContent: t('Audio') }),
         ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a drum row'), () => {}]] : [
@@ -165,7 +165,8 @@
 
     function showSelection() {
       for (const el of $('tracks').querySelectorAll('.clip')) el.setAttribute('aria-pressed', selected.has(el.dataset.clip));
-      for (const b of document.querySelectorAll('[data-song]')) b.disabled = b.dataset.song !== 'paste' ? !selected.size : !clipboard.length;
+      $('block-tools').hidden = !selected.size;
+      document.querySelector('[data-song=paste]').hidden = !clipboard.length;
     }
 
     // ---- Changing the song ----
@@ -181,6 +182,13 @@
       const buffer = samples.buffer(source.id);
       if (!buffer) throw new Error(t('an imported audio file is missing. Replace or delete it first'));
       return { ...base, audio: source.id, from: 0, seconds: buffer.duration };
+    }
+
+    function append(pattern) {
+      const project = app.project(), bar = P.songBarTicks(project), start = Math.ceil(P.songTicks(project) / bar) * bar;
+      song().clips.push(make({ kind: 'pattern', id: pattern.id }, song().tracks[0].id, start));
+      commit();
+      report(t('Pattern {name} added to the song at bar {bar}', { name: pattern.name, bar: start / bar + 1 }));
     }
 
     const place = app.guarded(async (source, track, tick) => {
@@ -393,6 +401,11 @@
       ], x, y);
     }
 
+    $('tracks').addEventListener('dblclick', (e) => {
+      const el = e.target.closest('.clip'), clip = el && clipOf(el.dataset.clip);
+      if (clip?.pattern) app.editPattern(clip.pattern);
+    });
+
     $('song-ruler').addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       const ruler = $('song-ruler'), x = e.clientX, from = Math.max(0, snapTo(tickAt(x, ruler))), before = { ...song().loop };
@@ -479,7 +492,7 @@
     });
 
     return {
-      render, keydown, TOOLS,
+      render, keydown, append,
       get cursor() { return cursor; },
       showPlayhead(tick) {
         const head = $('song-playhead');
