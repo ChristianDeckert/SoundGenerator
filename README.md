@@ -96,6 +96,7 @@ node tools/build-library.js
 | File | Purpose |
 | --- | --- |
 | `js/library.js`, `library/` | Sample picker and its generated sound files |
+| `js/listkeys.js` | Arrow keys in the lists of samples, beats and loops |
 | `js/engine.js` | Synthesizes the drums and processes imported audio |
 | `js/sounds.js` | Renders sounds in background workers |
 | `js/samples.js` | Reads and stores imported audio |

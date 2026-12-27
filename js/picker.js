@@ -16,6 +16,8 @@
     const describe = (s) => (isEmpty(s) ? t(M.INSTRUMENTS[s.instrument].name) : t('{instrument}, {style}', { instrument: t(M.INSTRUMENTS[s.instrument].name), style: t(M.STYLES[s.style].name) }));
     const say = (text) => { $('picked-hint').textContent = text; };
 
+    const cardOf = (starter) => kept.get(starter) ?? buttons.get(starter);
+
     function show() {
       for (const b of $('loop-families').children) b.setAttribute('aria-pressed', b.dataset.family === family);
       let any = false;
@@ -27,6 +29,7 @@
         b.setAttribute('aria-pressed', s === chosen?.starter);
         b.classList.toggle('playing', Boolean(playing) && s === chosen?.starter);
       }
+      keys.reach();
       $('loops-none').hidden = any;
       $('loop-pick').disabled = !chosen;
       const own = chosen?.starter.item;
@@ -53,9 +56,8 @@
       show();
       say(t('Preparing the sound'));
       try {
+        app.stopPlaying();
         const sound = player.preview({ bpm, wanted: () => playing === run, onended: () => { if (playing === run) { playing = null; show(); } } });
-        // The preview has stopped whatever was playing.
-        app.showPlaying();
         run.voice = await sound;
         if (run.voice) say(describe(starter));
       } catch (error) {
@@ -100,9 +102,14 @@
       return element('button', { textContent: nameOf(s), className: isEmpty(s) ? 'empty' : '', title: describe(s), onclick: (e) => { if (e.detail < 2) choose(s); }, ondblclick: () => { if (chosen?.starter !== s) choose(s); take(); } });
     }
 
+    const keys = root.createListKeys({
+      areas: [dialog, $('loop-empty')], list: $('loop-starters'), above: () => $('loop-families').querySelector('[aria-pressed=true]'), use: take,
+      choose: (b) => choose([...kept, ...buttons].find(([, x]) => x === b)[0]),
+    });
+
     // Loops the user has kept come first.
     function refresh() {
-      if (chosen?.starter.item) close();
+      const before = chosen?.starter.item?.id;
       for (const b of kept.values()) b.remove();
       kept.clear();
       for (const item of favorites.own('loop')) {
@@ -110,6 +117,10 @@
         kept.set(s, card(s));
       }
       $('loop-starters').prepend(...kept.values());
+      if (before) {
+        const same = [...kept.keys()].find((s) => s.item.id === before);
+        if (same) { hush(); chosen = { starter: same, ...draft(same) }; player.invite(chosen.loop); } else close();
+      }
       show();
     }
 
@@ -132,7 +143,7 @@
       $('loop-starters').append(b);
     }
     $('loop-pick').onclick = take;
-    $('loop-star').onclick = () => { favorites.toggle('loop', chosen.starter); show(); };
+    $('loop-star').onclick = () => { favorites.toggle('loop', chosen.starter); show(); if (cardOf(chosen.starter).hidden) close(); };
     $('loop-rename').onclick = manage(favorites.rename);
     $('loop-delete').onclick = manage(favorites.remove);
     // One octave, labelled with the letters that play it.
@@ -142,7 +153,7 @@
       for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(type, (e) => release(e.pointerId, e.timeStamp));
       $('mini-keys').append(b);
     });
-    $('loop-add').onclick = () => { place(dialog); show(); dialog.showModal(); };
+    $('loop-add').onclick = () => { place(dialog); show(); dialog.showModal(); $('loop-families').querySelector('[aria-pressed=true]').focus(); };
     $('loop-dialog-close').onclick = () => dialog.close();
     dialog.addEventListener('close', () => { close(); place($('loop-empty')); });
     dialog.addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) typed.type(e); });

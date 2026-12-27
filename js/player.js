@@ -218,12 +218,19 @@
       return gain.connect(fade);
     }
 
+    // Drum hits are scheduled a moment ahead. After a stop or a jump, those that have not begun must stay silent.
+    const ahead = new Set();
+    function dropAhead() { for (const { source, at } of ahead) if (at > audio.currentTime) source.stop(); }
+
     function trigger(row, buffer, level, when, envelope = null, into = 0) {
       const at = Math.max(when, audio.currentTime), { chokes, chokeable } = P.infoOf(row);
       if (chokes) for (const voice of ringing) voice.gain.setTargetAtTime(0, at, CHOKE_SECONDS);
       const source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio, { gain: level });
       faded(source.connect(gain), envelope, into, at).connect(channel(row).gain);
       begin(source, at);
+      const hit = { source, at };
+      ahead.add(hit);
+      source.addEventListener('ended', () => ahead.delete(hit));
       if (chokeable) {
         ringing.add(gain);
         source.addEventListener('ended', () => ringing.delete(gain));
@@ -364,10 +371,10 @@
 
     // The loops that play in the Melody tab, each repeating at its own length.
     function jamPlan(project) {
-      const { loops: playing } = P.jamOf(project);
+      const { loops: playing, meter } = P.jamOf(project);
       const pass = (loop, start) => ({ loop, start, from: 0, length: null, level: 1 });
       return {
-        signature: playing.map((l) => [l.id, P.loopTicks(l)]), meter: playing[0]?.meter, range: null, end: playing.length ? Infinity : 0,
+        signature: playing.map((l) => [l.id, P.loopTicks(l)]), meter, range: null, end: playing.length ? Infinity : 0,
         events: () => [],
         starts: (from, to) => playing.flatMap((l) => {
           const length = P.loopTicks(l), out = [];
@@ -400,7 +407,7 @@
       while (nextTime < audio.currentTime + LOOKAHEAD) {
         if (range && tick >= range.end) { tick = range.start; resync = true; }
         if (!range && tick >= plan.end) {
-          if (audio.currentTime >= nextTime - 0.02) { halt(); onEnd(); }
+          if (audio.currentTime >= nextTime - 0.02) { halt(true); onEnd(); }
           return;
         }
         const next = range ? Math.min(tick + SONG_SLICE, range.end) : tick + SONG_SLICE;
@@ -535,11 +542,13 @@
     // At the end of a song the effects ring out; a stop cuts them off.
     function stop() { halt(); clearEffects(); }
 
-    function halt() {
+    // over: the song has reached its end, so its last sounds ring out.
+    function halt(over = false) {
       clearInterval(timer);
       timer = null; steps = []; mode = null; overdub = null; extra = {};
       if (!audio) return;
-      stopClips(audio.currentTime);
+      dropAhead();
+      if (!over) stopClips(audio.currentTime);
       for (const tone of clicks) tone.stop();
       for (const voice of live) voice.stop(audio.currentTime);
     }
@@ -549,7 +558,7 @@
 
     function seek(to) {
       if (mode !== 'song') return;
-      clearEffects();
+      clearEffects(); dropAhead();
       tick = to; steps = []; resync = true; nextTime = audio.currentTime + 0.05;
     }
 

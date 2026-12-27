@@ -44,3 +44,13 @@ test('the first nine rows have their own key, and one more key plays the selecte
   for (const key of ['', 'as', 'q', 'shift']) assert.equal(P.rowOfKey(project, key, 'r0'), undefined);
   assert.ok(!`${P.ROW_KEYS}rm123? `.includes(P.SELECTED_KEY));
 });
+
+test('more than 99 rows still make a project that opens again', () => {
+  const p = P.newProject();
+  while (p.rows.length < 105) p.rows.push(P.newRow('kick', p));
+  assert.ok(P.validate(JSON.parse(JSON.stringify(p))));
+});
+
+test('a coarser grid keeps the last hit inside the pattern and leaves hits behind the end alone', () => {
+  assert.deepEqual(P.snap({ 360: 100, 408: 90 }, 48, 384), { notes: { 336: 100, 432: 90 }, moved: 2 });
+});

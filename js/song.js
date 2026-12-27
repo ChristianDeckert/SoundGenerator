@@ -43,6 +43,9 @@
     const px = (ticks) => (ticks / BEAT) * zoom;
     const length = (clip) => P.clipTicks(app.project(), clip);
     const snapSize = () => ({ bar: P.songBarTicks(app.project()), beat: BEAT, step: STEP })[$('snap').value];
+    // Audio is measured in samples, so its end can lie a hair behind a line of the grid.
+    const roundUp = (x) => Math.ceil(x - 0.01);
+    const splits = (c, tick) => tick - c.start >= 1 && c.start + length(c) - tick >= 1;
     const snapTo = (tick, way = Math.round) => way(tick / snapSize()) * snapSize();
     const clipOf = (id) => song().clips.find((c) => c.id === id);
     const chosen = () => song().clips.filter((c) => selected.has(c.id));
@@ -82,23 +85,27 @@
           if (e.detail === 2 && kind !== 'audio' && !app.phone.matches) return edit({ [kind]: id });
           brush = { kind, id };
           renderPalette();
+          $('sources').querySelector('[aria-pressed=true]').focus();
         };
         b.oncontextmenu = (e) => { e.preventDefault(); app.openMenu(menu, e.clientX, e.clientY); };
-        return b;
+        if (!isBrush(kind, id)) return b;
+        const more = element('button', { className: 'more', textContent: '⋯', title: t('Options'), onclick: () => app.openBelow(more, (x, y) => app.openMenu(menu, x, y)) });
+        more.setAttribute('aria-label', t('Options'));
+        return element('div', { className: 'source-row' }, b, more);
       };
-      $('sources').replaceChildren(
+      app.keepFocus($('sources'), () => $('sources').replaceChildren(
         element('h3', { textContent: t('Patterns') }),
         ...app.project().patterns.map((p) => item('pattern', p.id, p.name, [
           [t('Edit pattern'), () => app.editPattern(p.id)],
           [t('Rename'), () => app.renamePattern(p)],
         ])),
         ...(app.project().loops.length ? [element('h3', { textContent: t('Melody') })] : []),
-        ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)]])),
+        ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)], [t('Rename'), async () => { await app.loopView.rename(l); render(); }]])),
         element('h3', { textContent: t('Audio') }),
         ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a beat row'), () => {}]] : [
           [t('Rename'), async () => { const name = await app.askName(t('Rename audio'), a.name); if (name) { a.name = name; commit(); render(); } }],
           [t('Remove from song'), () => removeAudio(a)],
-        ])));
+        ]))));
     }
 
     function renderTimeline() {
@@ -116,8 +123,10 @@
       }
       $('song-ruler').replaceChildren(element('div', { id: 'loop-region' }), ...ticks, element('div', { id: 'song-cursor' }));
       drawMarkers();
-      $('tracks').replaceChildren(...project.song.tracks.map(trackRow));
-      for (const clip of project.song.clips) laneOf(clip.track).append(clipElement(clip));
+      app.keepFocus($('tracks'), () => {
+        $('tracks').replaceChildren(...project.song.tracks.map(trackRow));
+        for (const clip of project.song.clips) laneOf(clip.track).append(clipElement(clip));
+      });
       sheetEnd = bars * bar;
       $('song-hint').hidden = project.song.clips.length > 0;
       $('song-loop').setAttribute('aria-pressed', project.song.loop.on);
@@ -307,7 +316,7 @@
     }
 
     function append(pattern) {
-      const project = app.project(), bar = P.songBarTicks(project), start = Math.ceil(P.songTicks(project) / bar) * bar;
+      const project = app.project(), bar = P.songBarTicks(project), start = roundUp(P.songTicks(project) / bar) * bar;
       song().clips.push(make({ kind: 'pattern', id: pattern.id }, song().tracks[0].id, start));
       commit();
       report(t('Pattern {name} added to the song at bar {bar}', { name: pattern.name, bar: start / bar + 1 }));
@@ -315,7 +324,7 @@
 
     // A track that already holds this source, or an empty one, so parts that play together do not hide each other.
     function trackFor(kind, id, start) {
-      const clips = (k) => song().clips.filter((c) => c.track === k.id), free = (k) => clips(k).every((c) => c.start + length(c) <= start);
+      const clips = (k) => song().clips.filter((c) => c.track === k.id), free = (k) => clips(k).every((c) => c.start + length(c) < start + 1);
       let track = song().tracks.find((k) => clips(k).some((c) => c[kind] === id) && free(k)) ?? song().tracks.find((k) => !clips(k).length);
       if (!track) song().tracks.push((track = P.newTrack(song())));
       return track.id;
@@ -323,14 +332,14 @@
 
     function appendLoop(l) {
       const project = app.project(), bar = P.songBarTicks(project);
-      const start = song().clips.filter((c) => c.loop === l.id).reduce((end, c) => Math.max(end, Math.ceil((c.start + c.length) / bar) * bar), 0);
+      const start = song().clips.filter((c) => c.loop === l.id).reduce((end, c) => Math.max(end, roundUp((c.start + c.length) / bar) * bar), 0);
       song().clips.push(make({ kind: 'loop', id: l.id }, trackFor('loop', l.id, start), start));
       commit();
       report(t('{name} added to the song at bar {bar}', { name: l.name, bar: start / bar + 1 }));
     }
 
     function appendJam() {
-      const project = app.project(), bar = P.songBarTicks(project), start = Math.ceil(P.songTicks(project) / bar) * bar, { loops, ticks } = P.jamOf(project);
+      const project = app.project(), bar = P.songBarTicks(project), start = roundUp(P.songTicks(project) / bar) * bar, { loops, ticks } = P.jamOf(project);
       for (const { id } of loops) song().clips.push({ ...make({ kind: 'loop', id }, trackFor('loop', id, start), start), length: ticks });
       commit();
       report(t('Everything that plays was added to the song at bar {bar}', { bar: start / bar + 1 }));
@@ -372,6 +381,7 @@
       if (to < 0 || to >= tracks.length) return;
       tracks.splice(at, 1); tracks.splice(to, 0, track);
       changed();
+      laneOf(track.id).parentElement.querySelector('.track-name').focus();
     }
 
     function addCopies(clips, shift) {
@@ -559,16 +569,22 @@
         const clips = chosen();
         if (!clips.length) return;
         const [from, to] = span(clips);
-        addCopies(clips, Math.max(STEP, snapTo(to - from, Math.ceil)));
+        addCopies(clips, Math.max(STEP, snapTo(to - from, roundUp)));
       },
       split() {
-        const inside = chosen().filter((c) => cursor > c.start && cursor < c.start + length(c));
+        const inside = chosen().filter((c) => splits(c, cursor));
         if (!inside.length) return report(t('Click in the ruler to put the start marker inside the selected block, then split'));
         inside.forEach((c) => split(c, cursor));
         changed();
       },
       edit() { edit(chosen()[0]); },
-      remove() { song().clips = song().clips.filter((c) => !selected.has(c.id)); selected.clear(); changed(); },
+      remove() {
+        const n = chosen().length;
+        if (!n) return;
+        song().clips = song().clips.filter((c) => !selected.has(c.id));
+        selected.clear();
+        changed(t('Deleted {n} blocks. Undo brings them back', { n }));
+      },
     };
 
     function split(clip, tick) {
@@ -704,7 +720,7 @@
       app.openMenu([
         ...(clip.audio ? [] : [[clip.pattern ? t('Edit pattern') : t('Edit loop'), () => edit(clip)]]),
         [t('Repeat'), TOOLS.repeat],
-        ...(tick > clip.start && tick < clip.start + length(clip) ? [[t('Split here'), () => { split(clip, tick); changed(); }]] : []),
+        ...(splits(clip, tick) ? [[t('Split here'), () => { split(clip, tick); changed(); }]] : []),
         [t('Copy'), TOOLS.copy],
         [t('Delete'), TOOLS.remove],
       ], x, y);

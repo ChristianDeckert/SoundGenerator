@@ -254,7 +254,9 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 #strips .shared { grid-template-columns: minmax(0, 1fr); align-content: start; }
 #strips .chosen strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #strips .chosen p { margin: 0 0 8px; font-size: 12px; line-height: 1.4; color: var(--dim); }
-#strips .amp-type { min-width: 0; flex: 1; padding: 0 4px 0 8px; font-size: 13px; }
+#strips .strip:has(.amp-type) { position: relative; }
+#strips .amp-type { min-width: 0; flex: 1; padding-left: 8px; font-size: 13px; }
+#strips .amp-type + button { position: absolute; top: 4px; right: 8px; }
 .shared .title strong { flex: 1; }
 .shared h3 { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
 .shared .field { justify-content: space-between; font-size: var(--label); color: var(--soft); }
@@ -391,6 +393,9 @@ dialog.browse h2 { margin: 0; }
 .palette { flex: none; width: var(--sources-width); padding: 0 8px 8px; border-right: 1px solid var(--line); overflow-y: auto; }
 #sources { display: flex; flex-direction: column; gap: 4px; }
 #sources h3 { margin: 12px 4px 2px; font-size: var(--label); font-weight: 600; color: var(--soft); }
+.source-row { display: flex; gap: 4px; }
+.source-row .source { flex: 1; min-width: 0; }
+.source-row .more { flex: none; }
 .source { text-align: left; overflow: hidden; text-overflow: ellipsis; }
 /* Beats and melodies keep the color of their workspace in the song. */
 .source:is(.pattern, .loop, .audio)::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; background: var(--beat); }
@@ -609,8 +614,8 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   #roll-chords select { height: 44px; }
   body.locked #record-options, #start-over span { display: none; }
   body.locked #record { border-radius: 10px; }
-  .families { align-self: stretch; }
-  .families button { flex: 1; height: 44px; padding: 0; }
+  .families { align-self: stretch; overflow-x: auto; }
+  .families button { flex: 1 0 auto; height: 44px; padding: 0 12px; }
   .starters { grid-template-columns: 1fr 1fr; }
   .crumbs { flex-wrap: nowrap; overflow-x: auto; margin: 0 -24px; padding: 0 24px; scrollbar-width: none; }
   /* Unlike hidden, clip lets the keys below the list stay in view while the page scrolls. */

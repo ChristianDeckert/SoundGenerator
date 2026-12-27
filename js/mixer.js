@@ -94,9 +94,7 @@
 
     // Keeps the keyboard focus on the control that caused the redraw.
     function replace(place, ...boxes) {
-      const controls = () => [...place.querySelectorAll('button, input, select, .knob')], before = controls(), at = before.indexOf(document.activeElement);
-      place.replaceChildren(...boxes);
-      if (at >= 0 && controls().length === before.length) controls()[at].focus();
+      app.keepFocus(place, () => place.replaceChildren(...boxes));
     }
 
     function channels() {

@@ -19,7 +19,7 @@
   const wordsOf = (b) => [titleOf(b), b.artist, b.name, b.year, b.item ? t('My beat') : eraName(eraOf(b)), ...b.tags.map((x) => t(x)), b.meter].join(' ').toLowerCase();
 
   // The list of ready-made beats and the ones the user has kept. A click plays one with the drums of the project, "Add beat" adds it.
-  function createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject, add }) {
+  function createBeatPicker({ element, guarded, player, showPlaying, stopPlaying, favorites, loadAudio, getProject, add }) {
     const dialog = $('beat-dialog'), cards = new Map();
     let all = [];
     let era = null, tag = null, chosen = null, run = null;
@@ -40,7 +40,7 @@
     function renderCrumbs() {
       const focus = document.activeElement?.parentElement, at = focus?.classList.contains('crumbs') ? [...focus.children].indexOf(document.activeElement) : -1;
       $('beat-eras').replaceChildren(crumb(t('All'), !era && !tag, () => { era = tag = null; render(); }),
-        ...ERAS.map((e) => crumb(eraName(e), e === era, () => { era = e === era ? null : e; render(); }, !all.some((b) => fits(b, e, tag)))));
+        ...ERAS.map((e) => crumb(eraName(e), e === era, () => { era = e === era ? null : e; render(); }, e !== 'mine' && !all.some((b) => fits(b, e, tag)))));
       $('beat-tags').replaceChildren(...TAGS.map((x) => styled(crumb(t(x), x === tag, () => { tag = x === tag ? null : x; render(); }, !all.some((b) => fits(b, era, x))), x)));
       if (at >= 0) focus.children[at].focus();
     }
@@ -81,6 +81,7 @@
         el.setAttribute('aria-pressed', mine);
         el.classList.toggle('playing', mine && Boolean(run));
       }
+      keys.reach();
       $('beat-name').textContent = chosen ? titleOf(chosen) : t('Click a beat to hear it');
       $('beat-add').disabled = !chosen;
       $('beat-star').hidden = !chosen || Boolean(chosen.item);
@@ -135,6 +136,8 @@
       add(starter);
     });
 
+    const keys = root.createListKeys({ areas: [dialog], list: $('beat-list'), above: () => $('beat-search'), choose: (b) => choose(cards.get(b)), use: take });
+
     const manage = (action) => guarded(async () => {
       try { await action(chosen.item); } catch (error) { say(error.message); throw error; }
       hush(); collect(); render();
@@ -149,7 +152,7 @@
     dialog.addEventListener('close', () => { hush(); chosen = null; });
 
     return function open() {
-      player.stop(); showPlaying();
+      stopPlaying();
       collect(); render();
       dialog.showModal();
     };

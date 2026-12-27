@@ -34,7 +34,7 @@
       if (clip.loop) {
         const loop = P.loopOf(project, clip), passes = P.songLoops(project, only), { instrument, tone, notes } = loop;
         return {
-          key: [instrument, tone, notes, P.loopTicks(loop), clip.offset, project.swing, project.humanize], missing: false,
+          key: [loop.id, instrument, tone, notes, P.loopTicks(loop), clip.offset, project.swing, project.humanize], missing: false,
           async hits() {
             const buffer = await loops.get(loop);
             return passes.map((x) => ({ id: loop.id, at: Math.round(x.into * spt * SR), from: Math.round(x.from * spt * SR), count: x.length === null ? undefined : Math.round(x.length * spt * SR), fadeIn: x.from > 0, fadeOut: x.length !== null, gain: 1, left: buffer.getChannelData(0), right: buffer.getChannelData(1) }));

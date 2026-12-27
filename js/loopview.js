@@ -4,7 +4,7 @@
   const P = root.DrumProject, M = root.DrumMelody;
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
-  const STEP = P.PPQ / 4, EDGE = 7;
+  const STEP = P.PPQ / 4, EDGE = 7, HIGHEST = 108;
   const TYPED = 'awsedftgyhujkolp', KEY_VELOCITY = 110;
   const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
   const noteName = (p) => `${M.KEYS[p % 12]}${Math.floor(p / 12) - 1}`;
@@ -46,16 +46,20 @@
 
     function prepareKeys() { const l = sounding(); if (l) player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(firstTyped(l) + i)), KEY_VELOCITY); }
 
-    function led(on, label, toggle) {
-      const b = element('button', { className: 'led', title: t('Plays along: on or off') });
+    function led(on, label, toggle, only) {
+      const b = element('button', { className: 'led', title: t('Plays along: on or off. Right-click: only this one') });
       b.setAttribute('aria-label', t('{name} on', { name: label }));
       b.setAttribute('aria-pressed', on);
       b.onclick = () => { toggle(); commit(); renderList(); };
+      b.oncontextmenu = (e) => { e.preventDefault(); only(); commit(); renderList(); };
       return b;
     }
 
+    // The selected loop plays anyway, whatever its own switch says.
+    function alone(l) { for (const other of project().loops) if (other.id !== project().loop) other.along = other === l; }
+
     function openLed(label) {
-      const b = led(true, label, () => {});
+      const b = led(true, label, () => {}, () => alone(loop()));
       b.title = t('The selected melody always plays');
       b.setAttribute('aria-disabled', true);
       b.onclick = () => report(t('The selected melody always plays'));
@@ -63,14 +67,14 @@
     }
 
     function renderList() {
-      $('loop-list').replaceChildren(...project().loops.map((l) => {
+      app.keepFocus($('loop-list'), () => $('loop-list').replaceChildren(...project().loops.map((l) => {
         const b = element('button', { className: 'source', textContent: l.name, title: t('{name}. Double-click to rename, right-click for options', { name: l.name }) });
         b.setAttribute('aria-pressed', l.id === project().loop);
         // The first click redraws the list, so a dblclick event would never reach this button.
         b.onclick = (e) => { if (e.detail === 2) rename(l); else open(l); };
         b.oncontextmenu = (e) => { e.preventDefault(); open(l); openOptions(e.clientX, e.clientY); };
-        return element('div', { className: 'loop-item' }, l.id === project().loop ? openLed(l.name) : led(l.along, l.name, () => { l.along = !l.along; }), b);
-      }));
+        return element('div', { className: 'loop-item' }, l.id === project().loop ? openLed(l.name) : led(l.along, l.name, () => { l.along = !l.along; }, () => alone(l)), b);
+      })));
     }
 
     function renderTools(l) {
@@ -96,7 +100,7 @@
         low = pitches.some((p) => p <= view.low + 1) ? Math.min(low, view.low) : view.low;
         high = pitches.some((p) => p >= view.high - 1) ? Math.max(high, view.high) : view.high;
       }
-      low = Math.max(12, low); high = Math.min(120, high);
+      low = Math.max(12, low); high = Math.min(Math.max(HIGHEST, ...pitches), high);
       const rows = high - low + 1, room = box.height - $('roll-chords').offsetHeight - $('roll-velocity').offsetHeight - 14;
       return { loop: l.id, low, high, rows, row: Math.max(8, Math.floor(room / rows)), step: Math.max(9, (box.width - side - 14) / steps), steps };
     }
@@ -274,24 +278,27 @@
       rewrite();
     }
 
+    // What to say about notes that no longer had a place.
+    const lost = (n) => (n ? t('Notes that did not fit: {n}. Undo brings them back', { n }) : '');
+
     function shift(l, by) {
-      l.notes = l.notes.map((n) => ({ ...n, p: n.p + by })).filter((n) => n.p >= 12 && n.p <= 120);
+      const before = l.notes.length;
+      l.notes = l.notes.map((n) => ({ ...n, p: n.p + by })).filter((n) => n.p >= 12 && n.p <= HIGHEST);
+      return lost(before - l.notes.length);
     }
 
     function changeKey(key) {
       const l = loop(), by = ((key - l.key + 17) % 12) - 5;
       l.key = key;
       if (!l.edited) return rewrite(clash());
-      shift(l, by);
-      changed(clash());
+      changed([shift(l, by), clash()].filter(Boolean).join('. '));
     }
 
     function changeOctave(octave) {
       const l = loop(), by = octave - l.octave;
       l.octave = octave;
       if (!l.edited) return rewrite();
-      shift(l, by * 12);
-      changed();
+      changed(shift(l, by * 12));
     }
 
     function changeBars(bars) {
@@ -302,7 +309,7 @@
       const after = P.loopTicks(l), notes = l.notes.filter((n) => n.t < before);
       l.notes = [];
       for (let at = 0; at < after; at += before) l.notes.push(...notes.map((n) => ({ ...n, t: n.t + at })).filter((n) => n.t < after));
-      changed();
+      changed(lost(notes.filter((n) => n.t >= after).length));
     }
 
     function changeProgression(id) {
@@ -498,7 +505,7 @@
         if (!selected || e.altKey) selected = notes[Math.min(notes.length - 1, Math.max(0, notes.indexOf(selected) + (move[0] || move[1])))] ?? null;
         else {
           selected.t = Math.min(P.loopTicks(l) - STEP, Math.max(0, selected.t + move[0] * STEP));
-          selected.p = Math.min(108, Math.max(21, selected.p + move[1]));
+          selected.p = Math.min(HIGHEST, Math.max(21, selected.p + move[1]));
           l.edited = true;
           commit(); renderRoll();
         }
@@ -546,7 +553,7 @@
 
     return {
       controls: { ampControls, toneKnobs },
-      render, renderRoll, prepareKeys, keydown, type, release, releaseAll, add, closePicker: () => picker.close(), refreshPicker: () => picker.refresh(),
+      render, renderRoll, prepareKeys, keydown, type, release, releaseAll, add, closePicker: () => picker.close(), refreshPicker: () => picker.refresh(), rename,
       current: loop,
       changeMeter(meter) { const l = loop(); if (l) { l.meter = meter; rewrite(); } },
       showPlayhead(tick) {

@@ -69,7 +69,7 @@
     const used = new Set(project.rows.map((r) => r.mixer));
     let mixer = 1;
     while (used.has(mixer)) mixer++;
-    return { id: newId('r'), instrument, name: INSTRUMENTS[instrument].name, pan: 0, volume: 1, mixer, muted: false, tweaks: {} };
+    return { id: newId('r'), instrument, name: INSTRUMENTS[instrument].name, pan: 0, volume: 1, mixer: Math.min(99, mixer), muted: false, tweaks: {} };
   }
 
   function newSampleRow(sample, name, project) {
@@ -201,11 +201,12 @@
     return project;
   }
 
-  function snap(notes, step) {
+  // Hits inside the pattern, which is `end` ticks long, stay inside. Those behind its end were kept from a longer version.
+  function snap(notes, step, end) {
     const out = {};
     let moved = 0;
     for (const [tick, velocity] of Object.entries(notes)) {
-      const to = Math.round(tick / step) * step;
+      const near = Math.round(tick / step) * step, to = tick < end ? Math.min(near, end - step) : near;
       if (to !== Number(tick)) moved++;
       out[to] = Math.max(out[to] ?? 0, velocity);
     }
@@ -215,7 +216,7 @@
   function snapPattern(pattern) {
     let moved = 0;
     for (const id of Object.keys(pattern.notes)) {
-      const result = snap(pattern.notes[id], stepTicks(pattern));
+      const result = snap(pattern.notes[id], stepTicks(pattern), patternTicks(pattern));
       pattern.notes[id] = result.notes;
       moved += result.moved;
     }
@@ -346,7 +347,7 @@
   // What plays in the Melody tab: the open loop, and the loops that are switched on to play along with it.
   function jamOf(project) {
     const loops = project.loops.filter((l) => l.along || l.id === project.loop);
-    return { loops, ticks: Math.max(0, ...loops.map(loopTicks)) };
+    return { loops, ticks: Math.max(0, ...loops.map(loopTicks)), meter: (loops.find((l) => l.id === project.loop) ?? loops[0])?.meter };
   }
   function passesUntil(loop, ticks) {
     const out = [], size = loopTicks(loop);

@@ -138,7 +138,7 @@
         voice = { tape, session, start, marker, spt, shift: 0 };
         return begun();
       }
-      const { meter } = scope === 'song' ? project().song : (scope === 'jam' && P.jamOf(project()).loops[0]) || app.pattern(), bar = P.meterTicks(meter) * spt;
+      const { meter } = scope === 'song' ? project().song : (scope === 'jam' && P.jamOf(project()).meter ? P.jamOf(project()) : app.pattern()), bar = P.meterTicks(meter) * spt;
       // A correction to later uses sound from before the marker.
       const early = LEAD + Math.max(0, -preferences.shift / 1000);
       const marker = await player.play(scope, start, { countIn: preferences.countIn ? meter : null, lead: preferences.countIn ? undefined : early, wanted, straight: true });

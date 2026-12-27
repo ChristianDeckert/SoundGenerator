@@ -34,7 +34,7 @@
 
   const RECORDINGS = 'Recordings';
 
-  function createLibrary({ element, guarded, recordings, locale, record, optionsOf }) {
+  function createLibrary({ element, guarded, recordings, locale, stopPlaying, record, optionsOf }) {
     let audio = null, playing = null, category = null, chosen = null, onPick = null, onImport = null, once = false, own = [];
 
     const allSounds = () => [...own, ...SAMPLES];
@@ -54,6 +54,7 @@
       const buffer = await audio.decodeAudioData(bytes.slice().buffer);
       if (chosen !== sample || !$('library-dialog').open) return;
       playing?.stop();
+      stopPlaying();
       playing = new AudioBufferSourceNode(audio, { buffer });
       playing.connect(audio.destination);
       playing.start();
@@ -66,38 +67,15 @@
       await onPick(new File([bytes], `${sample.name}.audio`), sample);
     });
 
-    // Tab reaches one sound of the list, the arrow keys reach the others.
-    function makeReachable() {
-      const all = [...$('library-list').children], one = all.find((b) => b.dataset.key === chosen?.key) ?? all[0];
-      for (const b of all) b.tabIndex = b === one ? 0 : -1;
-    }
-
-    function keydown(e) {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return;
-      const all = [...$('library-list').children], at = all.indexOf(e.target);
-      if (at < 0) {
-        if (e.key !== 'ArrowDown' || e.target.closest('.dialog-end') || !all.length) return;
-        e.preventDefault();
-        all.find((b) => b.tabIndex === 0).focus();
-        if (!chosen) choose(allSounds().find((s) => s.key === all[0].dataset.key));
-        return;
-      }
-      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) use(); return; }
-      const below = all.findIndex((b) => b.offsetTop > all[0].offsetTop), columns = below < 0 ? all.length : below;
-      const last = all.length - 1, lastRow = Math.floor(last / columns), row = Math.floor(at / columns);
-      const to = { ArrowLeft: at - 1, ArrowRight: at + 1, ArrowUp: at - columns, ArrowDown: row < lastRow ? Math.min(at + columns, last) : at, Home: 0, End: last }[e.key];
-      if (to === undefined) return;
-      e.preventDefault();
-      if (e.key === 'ArrowUp' && to < 0) { $('library-search').focus(); return; }
-      if (to < 0 || to > last || to === at) return;
-      all[to].focus();
-      choose(allSounds().find((s) => s.key === all[to].dataset.key));
-    }
+    const keys = root.createListKeys({
+      areas: [$('library-dialog')], list: $('library-list'), above: () => $('library-search'), use,
+      choose: (b) => choose(allSounds().find((s) => s.key === b.dataset.key)),
+    });
 
     function choose(sample, listen = true) {
       chosen = sample;
       for (const b of $('library-list').children) b.setAttribute('aria-pressed', b.dataset.key === sample?.key);
-      makeReachable();
+      keys.reach();
       $('library-use').disabled = !sample;
       $('library-options').hidden = !sample?.recording;
       if (sample && listen) preview(sample);
@@ -117,14 +95,13 @@
         b.setAttribute('aria-pressed', s === chosen);
         return b;
       }));
-      if (!found.includes(chosen)) choose(null); else makeReachable();
+      if (!found.includes(chosen)) choose(null); else keys.reach();
       $('library-record').hidden = category !== RECORDINGS;
       $('library-empty').hidden = found.length > 0;
       $('library-empty').textContent = category === RECORDINGS && !own.length ? t('No recordings yet. Press Record vocals and sing along') : t('No sound matches this search.');
     }
 
     $('library-search').oninput = render;
-    $('library-dialog').onkeydown = keydown;
     $('library-import').onclick = () => { if (once) $('library-dialog').close(); onImport(); };
     $('library-record').onclick = () => { $('library-dialog').close(); record(); };
     $('library-options').onclick = () => {

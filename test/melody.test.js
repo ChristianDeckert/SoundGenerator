@@ -96,12 +96,25 @@ test('loops together last as long as the longest and leave out what is off', () 
   const p = project('Blues guitar', 'Rock bass');
   p.loops[1].bars = 4; p.loops[1].chords = M.fitChords(p.loops[1].chords, 4); P.writeLoop(p.loops[1]);
   p.loop = p.loops[1].id;
-  assert.deepEqual(P.jamOf(p), { loops: [p.loops[1]], ticks: 4 * 384 });
+  assert.deepEqual(P.jamOf(p), { loops: [p.loops[1]], ticks: 4 * 384, meter: '4/4' });
   p.loops[0].along = true;
   assert.equal(P.jamOf(p).ticks, 12 * 384);
   assert.equal(P.jamPasses(p).length, 1 + 3);
   p.loops[0].along = false;
   assert.equal(P.jamOf(p).ticks, 4 * 384);
+});
+
+test('the open loop sets the time signature of loops that play together', () => {
+  const p = project('Blues guitar', 'Rock bass');
+  p.loops[1].meter = '3/4'; p.loops[0].along = true; p.loop = p.loops[1].id;
+  assert.equal(P.jamOf(p).meter, '3/4');
+});
+
+test('the highest notes of every instrument are valid sound', () => {
+  for (const id of Object.keys(M.INSTRUMENTS)) for (const m of [undefined, 1]) {
+    const { left } = render(id, [{ t: 0, l: 48, p: 120, v: 100, m }]);
+    assert.ok(left.every(Number.isFinite), id);
+  }
 });
 
 test('MIDI gives every loop a track of its own next to the drums', () => {

@@ -463,6 +463,8 @@ function createInstruments(SR) {
       const rest = own - 4 * allpassDelay - Math.atan2(smooth * Math.sin(w), 1 - smooth + smooth * Math.cos(w)) / w;
       let whole = Math.floor(rest), part = rest - whole;
       if (part < 0.3) { part += 1; whole--; }
+      // The highest notes are shorter than the filters' own delay. They get slightly flat, but an empty line would make them invalid.
+      whole = Math.max(1, whole);
       const tune = (1 - part) / (1 + part), line = new Float64Array(whole);
       let k = 0, last1 = 0, tuneIn = 0, tuneOut = 0;
       for (let i = 0; i < n; i++) {
