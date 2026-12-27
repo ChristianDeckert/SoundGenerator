@@ -2,6 +2,7 @@
   'use strict';
 
   const P = root.DrumProject;
+  const { DEMO_NAME, createDemo, isDemo } = root.DrumDemo;
   const { t, locale } = root.DrumText;
   const $ = (id) => document.getElementById(id);
 
@@ -45,7 +46,7 @@
     };
   }
 
-  function createProjects({ element, guarded, report, shelf, favorites, samples, recorder, askName, openMenu, openBelow, getProject, adopt, become, saveAsFile, chooseFile }) {
+  function createProjects({ element, guarded, report, shelf, favorites, samples, recorder, askName, openMenu, openBelow, getProject, adopt, become, openTab, saveAsFile, chooseFile }) {
     const dialog = $('projects-dialog'), contents = new WeakMap();
 
     const current = () => shelf.get(getProject().id);
@@ -57,13 +58,15 @@
     }
     function changed() {
       const saved = current();
-      return saved ? P.contentOf(getProject()) !== contentOf(saved) : !P.isUntouched(getProject());
+      return saved ? P.contentOf(getProject()) !== contentOf(saved) : !P.isUntouched(getProject()) && !isDemo(getProject());
     }
+
+    const nameOfOpen = () => current()?.name ?? t(isDemo(getProject()) ? DEMO_NAME : 'Untitled');
 
     // The name in the header, and whether there is something to save.
     function show() {
       const unsaved = changed();
-      $('project-name').textContent = current()?.name ?? t('Untitled');
+      $('project-name').textContent = nameOfOpen();
       $('project-changed').hidden = !unsaved;
       $('save').classList.toggle('idle', !unsaved);
     }
@@ -102,11 +105,12 @@
       return choice === 'drop' || (choice === 'save' && Boolean(await store()));
     }
 
-    const start = async () => {
+    const start = async (next, tab, message) => {
       if (!(await leave())) return;
       dialog.close();
-      adopt(P.newProject(getProject().kits));
-      report(t('Started a new project. Undo returns to the previous one'));
+      adopt(next(getProject().kits));
+      await openTab(tab);
+      report(message);
     };
 
     const open = async (item) => {
@@ -151,8 +155,8 @@
 
     function render() {
       const item = current(), unsaved = changed(), others = shelf.list('project').filter((x) => x !== item);
-      const box = element('div', { className: 'open-project' }, element('strong', { textContent: item?.name ?? t('Untitled') }),
-        element('span', { className: 'by', textContent: !item ? t('Not saved yet') : unsaved ? t('Unsaved changes') : when(item.saved) }), facts(getProject()));
+      const box = element('div', { className: 'open-project' }, element('strong', { textContent: nameOfOpen() }),
+        element('span', { className: 'by', textContent: !item ? t(isDemo(getProject()) ? 'Example song' : 'Not saved yet') : unsaved ? t('Unsaved changes') : when(item.saved) }), facts(getProject()));
       if (!item || unsaved) box.append(element('button', { className: 'primary', textContent: t('Save'), onclick: act(store) }));
       $('projects-current').replaceChildren(box, ...(item ? [more(item)] : []));
       $('projects-list').replaceChildren(...others.map(row));
@@ -160,7 +164,8 @@
       say(t('Saved in this browser only. Use Save as file for a backup'));
     }
 
-    $('projects-new').onclick = act(start);
+    $('projects-new').onclick = act(() => start(P.newProject, 'beat', t('Started a new project. Undo returns to the previous one')));
+    $('projects-demo').onclick = act(() => start(createDemo, 'song', t('Opened {name}. Undo returns to your previous project', { name: t(DEMO_NAME) })));
     $('projects-open-file').onclick = chooseFile;
     $('projects-save-file').onclick = saveAsFile;
     $('projects-close').onclick = () => dialog.close();

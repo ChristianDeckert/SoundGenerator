@@ -1054,6 +1054,13 @@
     if (names.length) throw new Error(t('the browser no longer has the audio of {names}', { names: names.join(', ') }));
   }
 
+  // Stays until the first click or key.
+  function welcome() {
+    hold(t('Welcome! Press Play to hear the example song. To start your own, open the menu at the top left and choose New project'));
+    const done = () => { for (const type of ['pointerdown', 'keydown']) window.removeEventListener(type, done, true); hold(''); report(''); };
+    for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, done, true);
+  }
+
   function restore() {
     let text = null;
     try {
@@ -1064,7 +1071,7 @@
       if (text) localStorage.setItem(`${STORAGE}-unreadable`, text);
       return { next: P.newProject(), problem: t('Your last project could not be loaded, so this is a new one: {problem}', { problem: error.message }) };
     }
-    return { next: P.newProject() };
+    return { next: self.DrumDemo.createDemo(), first: true };
   }
 
   // ---- Wiring ----
@@ -1296,7 +1303,7 @@
   const openLibrary = self.createLibrary({ element, guarded });
   const shelf = self.createShelf({ samples, onChange: () => { loopView.refreshPicker(); if (project) projects.show(); } });
   const favorites = self.createFavorites({ element, shelf, preferences, savePreferences, askName });
-  const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, openMenu, openBelow, getProject: () => project, adopt, become, saveAsFile, chooseFile: () => $('file').click() });
+  const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, openMenu, openBelow, getProject: () => project, adopt, become, openTab, saveAsFile, chooseFile: () => $('file').click() });
   const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: addBeat });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
@@ -1325,7 +1332,7 @@
   document.querySelectorAll('[data-tab-button]').forEach((b) => { b.onclick = () => openTab(b.dataset.tabButton); });
 
   guarded(async () => {
-    const { next, problem } = restore();
+    const { next, problem, first } = restore();
     let trouble = problem;
     try {
       const names = P.namesOfAudio(next, await samples.load(P.samplesIn(next)));
@@ -1344,7 +1351,9 @@
       trouble ??= t('Your saved projects could not be loaded: {problem}', { problem: error.message });
     }
     adopt(next, { remember: false });
+    if (first) await openTab('song');
     if (trouble) report(trouble, true);
+    else if (first) welcome();
     showHint();
     requestAnimationFrame(drawPlayhead);
   })();

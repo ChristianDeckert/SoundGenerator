@@ -306,7 +306,8 @@ dialog.browse h2 { margin: 0; }
 .open-project .primary { grid-area: 1 / 2 / span 3; align-self: center; }
 .open-project .tags { display: flex; gap: 4px; margin-top: 3px; }
 .open-project .tags i { padding: 1px 7px; border-radius: 9px; background: #00000038; font-size: var(--small); font-style: normal; font-weight: 500; }
-#projects-dialog .files { display: flex; gap: 8px; margin-top: auto; padding-top: 16px; }
+#projects-dialog .files { display: flex; gap: 8px; }
+#projects-dialog .files:last-of-type { margin-top: auto; padding-top: 16px; }
 .files button { flex: 1; }
 #projects-hint { margin-top: 8px; font-size: var(--label); color: var(--dim); }
 @media (prefers-reduced-motion: no-preference) { #projects-dialog[open] { animation: slide-in .18s ease-out; } }

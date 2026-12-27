@@ -21,6 +21,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 ## Features
 
 - **31 generated sounds:** kick, snare, rimshot, hand clap, finger snap, four hi-hats, crash, ride, ride bell, china, three toms, side stick, stick click, shaker, tambourine, cowbell, claves, two hand drums, two 808s, two basses, bell, pluck and a minor chord stab. The 808s, basses, bell, pluck and chord are in C, and the tuning moves them in semitones
+- **Example song:** new visitors start with a short 80s synth-pop rock song to play and take apart; it is also in the project menu
 - **Playback follows you:** switch between Beat, Melody and Song while playing, and the new workspace plays from its start
 - **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per sound and savable as your own
 - **Sample library:** 798 single drum, 808, bass and instrument sounds with preview and search, for beat rows and the song
@@ -105,6 +106,7 @@ node tools/build-library.js
 | `js/beatpicker.js` | List of starter beats with filters and preview |
 | `js/recorder.js`, `js/mic.js` | Record button, microphone and its settings |
 | `js/blockfx.js`, `js/blocks.js` | Effects of song blocks and their rendering |
+| `js/demo.js` | The example song for the first start |
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |
 | `js/app.js` | Interface and the Beat workspace |
 | `js/beats.js` | Starter beats from three decades |

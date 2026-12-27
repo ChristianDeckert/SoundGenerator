@@ -150,10 +150,11 @@
 
   // For comparing: what was made, without what is only selected or switched on for listening.
   const contentOf = ({ id, current, loop, solo, metronome, ...content }) => JSON.stringify(content);
-  function isUntouched(project) {
+  function sameContent(a, b) {
     const plain = (p) => { const ids = new Map(); return contentOf(p).replace(/"[a-z][0-9a-z]{9,}"/g, (id) => ids.get(id) ?? (ids.set(id, `"#${ids.size}"`), ids.get(id))); };
-    return plain(project) === plain(newProject(project.kits));
+    return plain(a) === plain(b);
   }
+  const isUntouched = (project) => sameContent(project, newProject(project.kits));
 
   const namesOfAudio = (project, ids) => [...new Set([...project.rows.filter((r) => ids.includes(r.sample)), ...project.song.audio.filter((a) => ids.includes(a.id))].map((x) => x.name))];
 
@@ -433,7 +434,7 @@
   const ROW_KEYS = 'asdfghjkl', SELECTED_KEY = 'b';
   const rowOfKey = (project, key, selected) => project.rows.find((row, i) => (key === SELECTED_KEY ? row.id === selected : key === ROW_KEYS[i]));
 
-  const api = { ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, sameContent, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);
