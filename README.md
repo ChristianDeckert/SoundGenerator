@@ -30,7 +30,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Melody loops:** 74 ready-made loops for keys, guitar (rock, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient), with 41 instruments and 63 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
 - **Song timeline:** arrange patterns, loops and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, fade them in or out (linear or as a curve), and loop a section
 - **Block panel:** select a block, and a panel at the right shows where it is, its actions, effects and fades
-- **Block effects:** reverse, half speed, stutter, chop, tape stop, opening or closing filter, telephone and lo-fi for any block in the song, also combined. MIDI files contain the notes without these effects
+- **Block effects:** reverse, slow, stutter, chop, tape stop, opening or closing filter, telephone and lo-fi for any block in the song, also combined, with sliders for speed, rhythm, depth and more. A filter can also move once over several blocks MIDI files contain the notes without these effects
 - **Recording:** one button (R) for everything. In Beat you play sounds into the pattern, in Melody notes into the open loop, and in Song your microphone onto the timeline (up to 10 minutes). It counts in one bar, the metronome keeps ticking, and what you played repeats. When you play again in the next round, that round replaces the one before, so you can keep trying until it fits (switch this off in the options to add up rounds instead). **Start over** throws the take away and counts in again. One undo removes the whole take. The arrow next to the button has the options, including a level test and a timing correction for the microphone. Recordings stay on your computer
 - **Mixer:** the selected sound's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
 - **Reverb and delay:** shared by all channels, with a knob on each for how much goes in. The delay follows the tempo
@@ -51,6 +51,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 | Switch between Beat, Melody and Song | 1, 2, 3 |
 | Show or hide the mixer | M |
 | Play one of the first nine rows | A S D F G H J K L |
+| Play the selected row, wherever it is in the list | B |
 | Set steps | Click or drag |
 | Clear steps | Right-click or drag with the right button |
 | Mute or solo a row | Click or right-click its green light |

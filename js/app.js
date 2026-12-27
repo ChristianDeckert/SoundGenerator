@@ -9,7 +9,6 @@
   const $ = (id) => document.getElementById(id);
   const STORAGE = 'rock-drum-project', PREFERENCES = 'broccoloops-preferences';
   const phone = matchMedia('(max-width: 760px)');
-  const AUDITION_KEYS = 'asdfghjkl';
   const percent = (v) => `${Math.round(v * 100)}%`;
   const signed = (v) => `${v > 0 ? '+' : ''}${v.toLocaleString(locale)}`;
   const seconds = (v) => `${v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`;
@@ -349,8 +348,8 @@
       };
       led.oncontextmenu = (e) => { e.preventDefault(); project.solo = project.solo === row.id ? null : row.id; commit(); renderRows(); };
 
-      const key = AUDITION_KEYS[index];
-      const name = element('button', { className: 'name', textContent: nameOf(row), title: `${nameOf(row)}${key ? ` (${t('key {key}', { key: key.toUpperCase() })})` : ''}. ${t('Right-click for options, drag to reorder')}` });
+      const key = P.ROW_KEYS[index];
+      const name = element('button', { className: 'name', textContent: nameOf(row) });
       if (key) name.append(element('kbd', { textContent: key.toUpperCase() }));
       name.oncontextmenu = (e) => { e.preventDefault(); openRowMenu(row, e.clientX, e.clientY); };
       name.onpointerdown = (e) => startRowDrag(e, row, name);
@@ -359,7 +358,7 @@
         if (!recorder.active && e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); moveRow(row, index + (e.key === 'ArrowUp' ? -1 : 1)); }
       };
 
-      const pick = element('button', { className: 'pick', title: t('Select row. Shift-click to select several') });
+      const pick = element('button', { className: 'pick' }, element('kbd', { textContent: P.SELECTED_KEY.toUpperCase() }));
       pick.setAttribute('aria-label', t('Select {name}', { name: nameOf(row) }));
       pick.onclick = (e) => {
         if (e.shiftKey || e.metaKey || e.ctrlKey) { if (!selection.delete(row.id)) selection.add(row.id); } else selection = new Set([row.id]);
@@ -414,10 +413,19 @@
     b.setAttribute('aria-label', t(velocity ? '{name}, step {n}: velocity {v}' : '{name}, step {n}', { name: nameOf(row), n: b.dataset.tick / P.stepTicks(pattern()) + 1, v: velocity }));
   }
 
+  function rowTitle(row, index) {
+    const key = P.ROW_KEYS[index]?.toUpperCase(), selected = P.SELECTED_KEY.toUpperCase();
+    const keys = row.id !== active ? key && t('key {key}', { key }) : key ? t('key {key} or {selected}', { key, selected }) : t('key {key}', { key: selected });
+    return `${nameOf(row)}${keys ? ` (${keys})` : ''}. ${t('Right-click for options, drag to reorder')}`;
+  }
+
   function showSelection() {
     for (const el of $('rows').children) {
-      el.querySelector('.pick').setAttribute('aria-pressed', selection.has(el.dataset.row));
-      el.querySelector('.name').classList.toggle('active', el.dataset.row === active);
+      const name = el.querySelector('.name'), pick = el.querySelector('.pick'), index = project.rows.findIndex((r) => r.id === el.dataset.row);
+      name.classList.toggle('active', el.dataset.row === active);
+      name.title = rowTitle(project.rows[index], index);
+      pick.setAttribute('aria-pressed', selection.has(el.dataset.row));
+      pick.title = el.dataset.row === active ? t('The key {key} plays the selected row. Shift-click to select several', { key: P.SELECTED_KEY.toUpperCase() }) : t('Select row. Shift-click to select several');
     }
   }
 
@@ -805,13 +813,14 @@
     }
   }
 
-  const hit = guarded(async (row) => {
-    if (active !== row.id) { activate(row.id); showActive(); }
+  const hit = guarded(async (row, select = true) => {
+    if (select && active !== row.id) { activate(row.id); showActive(); }
     const { variation } = await player.audition(row, auditionVelocity);
     if (active === row.id) { preview = { ...preview, row: row.id, variation }; refreshPreview(); }
   });
 
-  function strike(row, e) { hit(row); recorder.hit(row, e); }
+  // Keys leave the selection alone, so the key of the selected row can be played in turns with the letters.
+  function strike(row, e) { hit(row, e.type !== 'keydown'); recorder.hit(row, e); }
 
   function addSlider(c, onInput, onChange, marked = false) {
     const label = element('label', {}, element('span', {}, t(c.label), element('output', { id: `${c.id}-value` })),
@@ -1201,7 +1210,7 @@
       [t('Move the selected note'), '←', '→', '↑', '↓'], [t('Select another note'), '⌥ ←', '⌥ →'], [t('Loop options'), t('Right-click the name')],
     ]],
     [t('Beat'), [
-      [t('Play one of the first nine sounds'), 'A – L'], [t('Set steps'), t('Click or drag')], [t('Clear steps'), t('Right-click')],
+      [t('Play one of the first nine sounds'), 'A – L'], [t('Play the selected row'), P.SELECTED_KEY.toUpperCase()], [t('Set steps'), t('Click or drag')], [t('Clear steps'), t('Right-click')],
       [t('Move between steps'), '←', '→', '↑', '↓'], [t('Set or clear the focused step'), t('Enter')], [t('Solo a sound'), t('Right-click the light')], [t('Row options'), t('Right-click the name')],
       [t('Select several rows'), t('⇧ click the selector')], [t('Rename a pattern'), t('Double-click its name')], [t('Copy or paste rows'), `${mod} C`, `${mod} V`], [t('Clear selected rows'), t('Delete key')], [t('Move a row'), '⌥ ↑', '⌥ ↓'],
     ]],
@@ -1246,7 +1255,7 @@
       return;
     }
     if (typing(e.target) || document.querySelector('dialog[open]')) return;
-    const key = e.key.toLowerCase(), held = e.metaKey || e.ctrlKey || e.altKey, row = AUDITION_KEYS.includes(key) && project.rows[AUDITION_KEYS.indexOf(key)];
+    const key = e.key.toLowerCase(), held = e.metaKey || e.ctrlKey || e.altKey, row = tab === 'beat' && $('menu').hidden && P.rowOfKey(project, key, active);
     if (key === 'r' && !held) { if (!e.repeat) toggleRecord(); return; }
     const place = { 1: 'beat', 2: 'melody', 3: 'song' }[key];
     // While recording, only what plays, stops or leaves works. Everything else could change the project.
@@ -1258,7 +1267,7 @@
       else if (key === 'backspace' || key === 'delete') recorder.startOver();
       else if (place) openTab(place);
       else if (tab === 'melody') loopView.type(e);
-      else if (row && tab === 'beat') strike(row, e);
+      else if (row) strike(row, e);
       return;
     }
     if (tab === 'song' && songView.keydown(e)) return;
@@ -1274,7 +1283,7 @@
     if (place) { openTab(place); return; }
     const command = { m: toggleMixer, '?': showHelp }[key];
     if (command) { command(); return; }
-    if (row && tab === 'beat') strike(row, e);
+    if (row) strike(row, e);
   });
   // Keys are released even when a dialog has opened in the meantime. While Cmd is held, macOS does not report released keys at all.
   window.addEventListener('keyup', (e) => loopView.release(e.code, e.timeStamp));
@@ -1291,7 +1300,7 @@
   const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: addBeat });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
-    project: () => project, commit, report, guarded, element, explain, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
+    project: () => project, commit, report, guarded, element, explain, percent, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
     activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, titleOf, reportImport, renderAll, player, samples,
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     editLoop(id) { project.loop = id; commit(); openTab('melody'); },

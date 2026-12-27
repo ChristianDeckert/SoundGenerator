@@ -19,7 +19,7 @@ test('every text used by the code has a German version', () => {
   });
   assert.ok(texts.length > 100);
   assert.deepEqual(missing(texts), []);
-  assert.deepEqual(missing(Object.values(BLOCK_EFFECTS).flatMap((e) => [e.name, e.hint])), []);
+  assert.deepEqual(missing(Object.values(BLOCK_EFFECTS).flatMap((e) => [e.name, e.hint, ...Object.values(e.settings).flatMap((x) => [x.name, x.hint])])), []);
   assert.deepEqual(missing([...Object.values(INSTRUMENTS), ...Object.values(P.STEPS), ...P.STARTERS].map((x) => x.name)), []);
   assert.deepEqual(missing(Object.values(INSTRUMENTS).map((i) => i.category)), []);
 });

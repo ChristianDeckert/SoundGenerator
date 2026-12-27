@@ -3,11 +3,36 @@
 
   const P = root.DrumProject;
   const { t } = root.DrumText;
-  const { BLOCK_EFFECTS, toggleEffect, speedOf, isReversed } = root.DrumBlockEffects;
+  const { BLOCK_EFFECTS, toggleEffect, settingOf, sharedSweep, speedOf, isReversed } = root.DrumBlockEffects;
   const $ = (id) => document.getElementById(id);
   const BEAT = P.PPQ, STEP = P.PPQ / 4;
   const EXTRA_BARS = 8, MIN_BARS = 32;
   const FADES = { fadeIn: 'Fade in', fadeOut: 'Fade out' };
+
+  const ICONS = {
+    reverse: 'M9 5l-5.5 5L9 15zM16.5 5L11 10l5.5 5z',
+    half: 'M4 15a7.2 7.2 0 1 1 12 0M10 11.5L6.5 7.5',
+    stutter: 'M3 4.5v11M6.5 4.5v11M10 4.5v11M13.5 7v6M17 9v2',
+    chop: 'M3 5.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M3 14.5a2 2 0 1 0 4 0a2 2 0 1 0-4 0M6.6 7L17 15.5M6.6 13L17 4.5',
+    tapeStop: 'M2.5 5h15v10.5h-15zM5 9.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M11.8 9.5a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M6.5 15.5L7.5 13h5l1 2.5',
+    opening: 'M2.5 15.5C8 15.5 9.5 14 11.5 9.5S14.5 4.5 17.5 4.5',
+    closing: 'M2.5 4.5C5.5 4.5 6.5 5 8.5 9.5S12 15.5 17.5 15.5',
+    telephone: 'M5 3.5h2.5l1.3 3.4-1.7 1.3a9 9 0 0 0 4.7 4.7l1.3-1.7 3.4 1.3V15a1.5 1.5 0 0 1-1.6 1.5A12.5 12.5 0 0 1 3.5 5.1 1.5 1.5 0 0 1 5 3.5z',
+    lofi: 'M2 10h2.5V6.5H7v-3h3V8h2.5v6h2.5v2.5h3',
+    edit: 'M4 16l.8-3.4L13.5 4 16 6.5l-8.7 8.7zM11.8 5.7l2.5 2.5',
+    repeat: 'M4 9V8a2.5 2.5 0 0 1 2.5-2.5H15M12.5 3L15 5.5 12.5 8M16 11v1a2.5 2.5 0 0 1-2.5 2.5H5M7.5 17L5 14.5 7.5 12',
+    split: 'M10 3v14M7 6.5H3.5v7H7M13 6.5h3.5v7H13',
+    copy: 'M7.5 7.5h9v9h-9zM4.5 12.5h-1v-9h9v1',
+    remove: 'M4 5.5h12M8 5.5v-2h4v2M5.5 5.5l.7 11h7.6l.7-11M8.5 8.5v5M11.5 8.5v5',
+    fadeIn: 'M3 15.5l14-11v11z', fadeOut: 'M3 4.5v11h14z',
+  };
+  function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), path = document.createElementNS(svg.namespaceURI, 'path');
+    for (const [key, value] of Object.entries({ width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true })) svg.setAttribute(key, value);
+    path.setAttribute('d', ICONS[name]);
+    svg.append(path);
+    return svg;
+  }
 
   // The timeline. `app` supplies what the views share: project access, commit, dialogs and controls.
   function createSongView(app) {
@@ -389,23 +414,66 @@
     // ---- Panel of the selected blocks ----
 
     const effectButtons = Object.entries(BLOCK_EFFECTS).map(([name, effect]) => {
-      const b = element('button', { textContent: t(effect.name), onclick: () => switchEffect(name) });
+      const b = element('button', { onclick: () => switchEffect(name) }, icon(name), element('span', { textContent: t(effect.name) }));
       app.explain(b, t(effect.name), t(effect.hint));
       return [name, b];
     });
     $('block-effects').append(...effectButtons.map(([, b]) => b));
+    for (const b of $('inspector').querySelectorAll('[data-song]')) b.prepend(icon(b.dataset.song));
+
+    // Joins the sweeps of several blocks into one, or gives every block its own again.
+    function sweepSwitch(name, box) {
+      const having = () => chosen().filter((c) => hasEffect(c, name));
+      const places = (clips) => sharedSweep(clips.map((c) => [c.start, c.start + length(c)]));
+      const joined = (clips) => places(clips).every(({ from, to }, i) => Math.abs(settingOf(clips[i], name, 'from') - from) < 1e-3 && Math.abs(settingOf(clips[i], name, 'to') - to) < 1e-3);
+      const b = element('button', { textContent: t('One sweep over all blocks'), onclick: () => {
+        const clips = having(), next = joined(clips) ? clips.map(() => ({ from: 0, to: 1 })) : places(clips);
+        clips.forEach((c, i) => { c.settings = { ...c.settings, [name]: { ...c.settings?.[name], ...next[i] } }; });
+        changed();
+      } });
+      app.explain(b, t('One sweep over all blocks'), t('the filter moves once from the first to the last selected block, instead of starting again in each one'));
+      box.append(b);
+      return () => { const clips = having(); b.hidden = clips.length < 2; b.setAttribute('aria-pressed', joined(clips)); };
+    }
+
+    // The sliders of all effects. Only those of effects that are switched on are shown.
+    const showValue = { percent: app.percent, count: (v) => String(v), beats: (v) => sizeInBeats(v) };
+    const effectSettings = Object.entries(BLOCK_EFFECTS).filter(([, effect]) => Object.keys(effect.settings).length).map(([name, effect]) => {
+      const box = element('section', {}, element('h4', {}, icon(name), element('span', { textContent: t(effect.name) })));
+      const sliders = Object.entries(effect.settings).map(([key, { name: title, hint, min, max, step, value, show, single }]) => {
+        const input = element('input', { type: 'range', min, max, step }), marked = app.homing(input), text = element('b');
+        app.setHome(input, value);
+        input.setAttribute('aria-label', `${t(effect.name)}, ${t(title)}`);
+        const draw = (v) => { input.value = v; text.textContent = showValue[show](v); input.setAttribute('aria-valuetext', text.textContent); };
+        input.oninput = () => {
+          const v = Number(input.value);
+          for (const c of chosen()) if (hasEffect(c, name)) c.settings = { ...c.settings, [name]: { ...c.settings?.[name], [key]: v } };
+          draw(v);
+        };
+        input.onchange = () => changed();
+        const label = element('label', { title: t('Double-click to reset') }, element('span', { textContent: t(title) }, text), marked);
+        app.explain(label, t(title), t(hint));
+        box.append(label);
+        return (clip) => { draw(settingOf(clip, name, key)); label.hidden = Boolean(single) && chosen().length > 1; };
+      });
+      if (effect.settings.from) sliders.push(sweepSwitch(name, box));
+      return { name, box, draw: (clip) => sliders.forEach((act) => act(clip)) };
+    });
+    $('block-settings').append(...effectSettings.map((e) => e.box));
     const fadeButtons = Object.entries(FADES).map(([side, name]) => {
-      const value = element('b'), b = element('button', { onclick: () => app.openBelow(b, (x, y) => openFadeMenu(side, x, y)) }, element('span', { textContent: t(name) }), value);
+      const value = element('b'), b = element('button', { onclick: () => app.openBelow(b, (x, y) => openFadeMenu(side, x, y)) }, icon(side), element('span', { textContent: t(name) }), value);
       b.setAttribute('aria-haspopup', 'menu');
       app.explain(b, t(name), side === 'fadeIn' ? t('how long the block takes to get loud') : t('how long the block takes to get quiet'));
       return [side, value, b];
     });
     $('block-fades').append(...fadeButtons.map(([, , b]) => b));
 
+    function sizeInBeats(n) { return n === 1 ? t('1 beat') : t('{n} beats', { n: n.toLocaleString(document.documentElement.lang) }); }
+
     // A length in ticks in words: bars when it fits, else beats.
     function sizeText(ticks) {
       const bar = P.songBarTicks(app.project()), whole = Math.abs(ticks / bar - Math.round(ticks / bar)) < 1e-6 && ticks >= bar, n = whole ? Math.round(ticks / bar) : Number((ticks / BEAT).toFixed(2));
-      return n === 1 ? (whole ? t('1 bar') : t('1 beat')) : whole ? t('{n} bars', { n }) : t('{n} beats', { n: n.toLocaleString(document.documentElement.lang) });
+      return !whole ? sizeInBeats(n) : n === 1 ? t('1 bar') : t('{n} bars', { n });
     }
 
     function showInspector() {
@@ -417,6 +485,11 @@
       $('block-info').textContent = one ? `${trackName(song().tracks.find((k) => k.id === first.track))} · ${t('Bar {bar}', { bar: at.beat === 1 && at.step === 1 ? at.bar : `${at.bar}.${at.beat}.${at.step}` })} · ${sizeText(length(first))}` : t('Changes apply to all of them');
       document.querySelector('[data-song=edit]').hidden = !one || Boolean(first.audio);
       for (const [name, b] of effectButtons) b.setAttribute('aria-pressed', clips.every((c) => hasEffect(c, name)));
+      for (const { name, box, draw } of effectSettings) {
+        const clip = clips.find((c) => hasEffect(c, name));
+        box.hidden = !clip;
+        if (clip) draw(clip);
+      }
       for (const [side, value] of fadeButtons) {
         const sizes = new Set(clips.map((c) => Math.round(fadeTicks(c, side))));
         value.textContent = sizes.size > 1 ? t('Mixed') : [...sizes][0] ? sizeText([...sizes][0]) : t('Off');

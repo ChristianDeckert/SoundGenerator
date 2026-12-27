@@ -6,7 +6,7 @@
   const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
   const M = node ? require('./melody.js') : root.DrumMelody;
   const { t } = node ? require('./i18n.js') : root.DrumText;
-  const { BLOCK_EFFECTS } = node ? require('./blockfx.js') : root.DrumBlockEffects;
+  const { BLOCK_EFFECTS, validSettings } = node ? require('./blockfx.js') : root.DrumBlockEffects;
 
   const PPQ = 96;
   const Q = PPQ, E = PPQ / 2;
@@ -424,13 +424,16 @@
     check(texts(song.audio, 'id', 'name') && (song.solo === null || tracks.has(song.solo)), 'song audio');
     const audio = samplesIn(p), fadeOk = (f) => f === undefined || (f !== null && within(f.size, 0, 1e7) && Object.hasOwn(FADE_CURVES, f.curve));
     const effectsOk = (list) => list === undefined || (Array.isArray(list) && list.length > 0 && new Set(list).size === list.length && list.every((e) => typeof e === 'string' && Object.hasOwn(BLOCK_EFFECTS, e)));
-    check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && fadeOk(c.fadeIn) && fadeOk(c.fadeOut) && effectsOk(c.effects) && (c.pattern || c.loop
+    check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && fadeOk(c.fadeIn) && fadeOk(c.fadeOut) && effectsOk(c.effects) && (c.settings === undefined || validSettings(c.settings)) && (c.pattern || c.loop
       ? (c.loop ? loops.has(c.loop) : patterns.has(c.pattern)) && within(c.length, 1, 1e7) && within(c.offset, 0, 1e7)
       : audio.has(c.audio) && within(c.seconds, 0.001, 3600) && within(c.from, 0, 3600))), 'song blocks');
     return p;
   }
 
-  const api = { uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const ROW_KEYS = 'asdfghjkl', SELECTED_KEY = 'b';
+  const rowOfKey = (project, key, selected) => project.rows.find((row, i) => (key === SELECTED_KEY ? row.id === selected : key === ROW_KEYS[i]));
+
+  const api = { ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

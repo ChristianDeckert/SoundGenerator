@@ -19,7 +19,7 @@
 
     const project = () => app.project();
     const LABELS = {
-      beat: () => [t('Record beat'), t('Record beat: play with the keys A to L or click the sound names (R)')],
+      beat: () => [t('Record beat'), t('Record beat: play with the keys A to L, B for the selected row, or click the sound names (R)')],
       melody: () => [t('Record notes'), t('Record notes: play with the letter keys or the keys on the left (R)')],
       song: () => [t('Record microphone'), t('Record your microphone at the start marker (R)')],
     };
@@ -110,7 +110,7 @@
       if (state === 'on') return;
       enter('on');
       app.hold(voice ? message(t('Recording the microphone. R stops, Backspace starts over. Headphones keep the beat out of it'), t('Recording. Tap the red button to stop'))
-        : take.kind === 'steps' ? message(t('Recording the beat. Play A to L, R stops, Backspace starts over'), t('Recording the beat. Tap the sound names, the red button stops'))
+        : take.kind === 'steps' ? message(t('Recording the beat. Play A to L, B for the selected row. R stops, Backspace starts over'), t('Recording the beat. Tap the sound names, the red button stops'))
           : message(t('Recording notes. Play the letter keys, R stops, Backspace starts over'), t('Recording notes. Tap the keys, the red button stops')));
       if (take?.kind === 'notes') app.loopView.renderList();
       if (take?.full) finish(t('The loop is full, so recording stopped'));

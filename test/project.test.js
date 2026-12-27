@@ -34,3 +34,13 @@ test('imported rows are valid, keep settings across reference sounds and export 
   delete row.sample;
   assert.throws(() => P.validate(project), /instrument rows/);
 });
+
+test('the first nine rows have their own key, and one more key plays the selected row', () => {
+  const rows = Array.from({ length: 12 }, (_, i) => ({ id: `r${i}` })), project = { rows };
+  [...P.ROW_KEYS].forEach((key, i) => assert.equal(P.rowOfKey(project, key, 'r11'), rows[i]));
+  for (const row of rows) assert.equal(P.rowOfKey(project, P.SELECTED_KEY, row.id), row);
+  assert.equal(P.rowOfKey(project, P.SELECTED_KEY, null), undefined);
+  assert.equal(P.rowOfKey({ rows: rows.slice(0, 2) }, 'd', 'r0'), undefined);
+  for (const key of ['', 'as', 'q', 'shift']) assert.equal(P.rowOfKey(project, key, 'r0'), undefined);
+  assert.ok(!`${P.ROW_KEYS}rm123? `.includes(P.SELECTED_KEY));
+});

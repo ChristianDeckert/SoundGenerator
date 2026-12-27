@@ -30,7 +30,7 @@
       <span id="play-label">Play beat</span>
     </button>
     <div class="record-pair">
-      <button id="record" data-state="idle" aria-pressed="false" aria-label="Record beat" title="Record beat: play with the keys A to L or click the sound names (R)"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle class="icon-dot" cx="9" cy="9" r="6.5"/><rect class="icon-halt" x="3.5" y="3.5" width="11" height="11" rx="1.5"/></svg></button>
+      <button id="record" data-state="idle" aria-pressed="false" aria-label="Record beat" title="Record beat: play with the keys A to L, B for the selected row, or click the sound names (R)"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle class="icon-dot" cx="9" cy="9" r="6.5"/><rect class="icon-halt" x="3.5" y="3.5" width="11" height="11" rx="1.5"/></svg></button>
       <button id="record-options" aria-haspopup="menu" aria-label="Recording options" title="Recording options" data-hint="Recording options: count-in, replacing rounds, or clearing everything"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
     </div>
     <div class="display" role="group" aria-label="Transport display">
@@ -124,9 +124,10 @@
       <aside id="inspector" aria-label="Selected block" hidden>
         <div class="title"><h2 id="block-name"></h2><button id="block-close" class="quiet" aria-label="Close" title="Close and select nothing (Esc)">×</button></div>
         <p id="block-info"></p>
-        <div class="pair"><button data-song="edit" data-hint="Open the beat or melody of this block">Edit</button><button data-song="repeat" data-hint="Put a copy right behind the selected blocks">Repeat</button><button data-song="split" data-hint="Cut the selected blocks in two at the start marker">Split</button><button data-song="copy" data-hint="Remember the selected blocks, so you can paste them">Copy</button><button data-song="remove" data-hint="Delete the selected blocks. Undo brings them back">Delete</button></div>
+        <div class="tiles"><button data-song="edit" data-hint="Open the beat or melody of this block">Edit</button><button data-song="repeat" data-hint="Put a copy right behind the selected blocks">Repeat</button><button data-song="split" data-hint="Cut the selected blocks in two at the start marker">Split</button><button data-song="copy" data-hint="Remember the selected blocks, so you can paste them">Copy</button><button data-song="remove" data-hint="Delete the selected blocks. Undo brings them back">Delete</button></div>
         <h3>Effects</h3>
-        <div class="pair" id="block-effects"></div>
+        <div class="tiles" id="block-effects"></div>
+        <div id="block-settings"></div>
         <h3>Fade</h3>
         <div id="block-fades"></div>
       </aside>

@@ -52,8 +52,8 @@
       const length = Math.round(seconds * SR), needed = Math.ceil(length * speedOf(clip)), hits = (await source.hits()).filter((h) => h.at < needed), parts = [];
       for (const id of new Set(hits.map((h) => h.id))) {
         const { left, right } = X.layBlock(hits, (h) => h.id === id, needed), buffer = new AudioBuffer({ length, numberOfChannels: 2, sampleRate: SR });
-        buffer.copyToChannel(applyEffects(left, clip.effects, beat, length), 0);
-        buffer.copyToChannel(applyEffects(right, clip.effects, beat, length), 1);
+        buffer.copyToChannel(applyEffects(left, clip, beat, length), 0);
+        buffer.copyToChannel(applyEffects(right, clip, beat, length), 1);
         parts.push({ id, buffer });
         // Playback schedules its next notes in between.
         await new Promise((next) => setTimeout(next));
@@ -62,7 +62,7 @@
     }
 
     function entryOf(project, clip) {
-      const spt = P.secondsPerTick(project), seconds = P.clipTicks(project, clip) * spt, source = sourceOf(project, clip), key = JSON.stringify([clip.effects, seconds, spt, source.key]);
+      const spt = P.secondsPerTick(project), seconds = P.clipTicks(project, clip) * spt, source = sourceOf(project, clip), key = JSON.stringify([clip.effects, clip.effects.map((e) => clip.settings?.[e]), seconds, spt, source.key]);
       let entry = entries.get(key);
       if (!entry) {
         entries.set(key, (entry = { key, missing: source.missing, parts: null }));
