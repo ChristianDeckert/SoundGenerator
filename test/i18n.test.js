@@ -6,6 +6,7 @@ const { DE } = require('../js/i18n.js');
 const P = require('../js/project.js');
 const { INSTRUMENTS } = require('../js/engine.js');
 const M = require('../js/melody.js');
+const { TAGS } = require('../js/beats.js');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const missing = (texts) => [...new Set(texts)].filter((x) => !Object.hasOwn(DE, x));
@@ -22,7 +23,7 @@ test('every text used by the code has a German version', () => {
 
 test('every melodic instrument, style, progression and loop has a German name', () => {
   const named = [M.INSTRUMENTS, M.STYLES, M.PROGRESSIONS, M.STARTERS].flatMap((x) => Object.values(x)).map((x) => x.name);
-  assert.deepEqual(missing([...named, ...Object.values(M.FAMILIES), 'Major', 'Minor']), []);
+  assert.deepEqual(missing([...named, ...Object.values(M.FAMILIES), ...TAGS, 'Major', 'Minor']), []);
 });
 
 test('every text on the page has a German version', () => {
@@ -35,4 +36,17 @@ test('every text on the page has a German version', () => {
 test('translations keep their placeholders', () => {
   const holes = (x) => [...x.matchAll(/\{\w+\}/g)].map((m) => m[0]).sort().join();
   for (const [en, de] of Object.entries(DE)) assert.equal(holes(de), holes(en), en);
+});
+
+test('every slider, menu and knob explains itself at the bottom of the page', () => {
+  const page = read('index.html').split('<dialog')[0];
+  for (const line of page.split('\n')) if (/<select |<input [^>]*type="(range|number)"/.test(line)) assert.ok(/data-hint="/.test(line), line.trim());
+  for (const f of ['app', 'mixer', 'song']) {
+    const code = read(`js/${f}.js`);
+    for (const line of code.split('\n')) if (/min: .*neutral: .*show: /.test(line)) assert.ok(/ hint\b/.test(line), line.trim());
+  }
+  for (const [, hint, label] of page.matchAll(/<label class="field"[^>]* data-hint="([^"]*)">([^<]+?) </g)) assert.equal(DE[hint].split(':')[0], DE[label]);
+  const hints = ['app', 'loopview'].flatMap((f) => [...read(`js/${f}.js`).matchAll(/ id: '\w+', label: '[^']*',(.*)/g)].map(([line, rest]) => { const m = / hint: '([^']*)'/.exec(rest); assert.ok(m, line); return m[1]; }));
+  assert.ok(hints.length > 9);
+  assert.deepEqual(missing(hints), []);
 });

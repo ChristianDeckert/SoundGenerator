@@ -40,13 +40,16 @@
       }
     });`;
 
-  function createPlayer({ sounds, samples, loops, getProject, getPattern, hasAudio, onError, onMissing, onEnd, onBegin, onBroken, onInterrupted }) {
+  function createPlayer({ sounds, samples, loops, getProject: ownProject, getPattern: ownPattern, hasAudio, onError, onMissing, onEnd, onBegin, onBroken, onInterrupted }) {
     let audio = null, starting = null, master = null, input = null, shared = null, sends = null, sendsOpen = true, timer = null, mode = null, tick = 0, nextTime = 0;
     let steps = [], revision = 0, plan = null, resync = false;
     // passed: ticks of all finished rounds of the pattern. origin: when and where playback began. extra: options of `play`. overdub: the take being recorded.
     let passed = 0, origin = null, extra = {}, overdub = null;
     // A loop that can be heard although it is not part of the project.
     let guest = null;
+    // A copy of the project with a beat that is only being tried out. It stands in for the real one while it is set.
+    let trial = null;
+    const getProject = () => trial?.project ?? ownProject(), getPattern = () => trial?.pattern ?? ownPattern();
     const channels = new Map(), strips = new Map(), trackGains = new Map(), levels = new Map();
     const ringing = new Set(), clipVoices = new Set(), takes = new Map(), lastHeard = new Map(), clicks = new Set(), live = new Set();
 
@@ -484,6 +487,8 @@
 
     function invite(loop) { guest = loop; }
 
+    function tryOut(next) { stop(); trial = next; sync(); }
+
     // Plays the guest once. `onended` is called when it is over or stopped. Resolves with null when `wanted` turned false meanwhile.
     async function preview({ bpm, wanted, onended }) {
       const loop = guest;
@@ -597,7 +602,7 @@
     }
 
     return {
-      play, stop, seek, warm, sync, audition, auditionNote, press, invite, preview, noteOf, prepareRows, prepareNotes: loops.prepare, pitchesOf: loops.pitchesOf, record, catchUp, countdown, outputDelay, refreshLoops, position,
+      play, stop, seek, warm, sync, audition, auditionNote, press, invite, preview, tryOut, noteOf, prepareRows, prepareNotes: loops.prepare, pitchesOf: loops.pitchesOf, record, catchUp, countdown, outputDelay, refreshLoops, position,
       context: async () => { await start(); return audio; }, now: () => audio.currentTime, masterDelay: () => FX.createStrip({ limiter: true }).latency / SR,
       tickAtEvent: (stamp) => (timer ? tickAt(heardAt(stamp)) : null),
       hits, spec, level: (key) => (timer || audio?.state === 'running' ? levels.get(key) ?? 0 : 0), get playing() { return timer !== null; }, get mode() { return mode; },

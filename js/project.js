@@ -21,20 +21,20 @@
   const FIRST_LOOP_MIXER = 41;
 
   const STARTERS = [
-    { name: 'Straight rock', meter: '4/4', steps: '16', bars: 2, rows: {
+    { name: 'Straight rock', tags: ['Rock'], meter: '4/4', steps: '16', bars: 2, rows: {
       hatClosed: 'x.o.x.o.x.o.x.o.x.o.x.o.x.o.x...', hatOpen: '..............................x.',
       kick: 'X.......X.x.....X.....x.X.x.....', snare: '....X.......X.......X.......X..g', crash: 'x...............................' } },
-    { name: 'Driving eighths', meter: '4/4', steps: '16', bars: 1, rows: {
+    { name: 'Driving eighths', tags: ['Rock'], meter: '4/4', steps: '16', bars: 1, rows: {
       ride: 'X.x.X.x.X.x.X.x.', kick: 'X..x..x.X..x..x.', snare: '....X..g....X...' } },
-    { name: 'Half-time heavy', meter: '4/4', steps: '16', bars: 2, rows: {
+    { name: 'Half-time heavy', tags: ['Metal'], meter: '4/4', steps: '16', bars: 2, rows: {
       crash: 'X.......................x.......', china: '........x...x...x...x...........', kick: 'X..x..x....x..x.X.x...x....x....', snare: '........X...............X.......' } },
-    { name: 'Punk (try 180 BPM)', meter: '4/4', steps: '16', bars: 1, rows: {
+    { name: 'Punk (try 180 BPM)', tags: ['Punk'], meter: '4/4', steps: '16', bars: 1, rows: {
       hatHalf: 'X.x.X.x.X.x.X.x.', kick: 'X.....x.X.x.....', snare: '....X.......X...' } },
-    { name: 'Shuffle', meter: '4/4', steps: 'triplet', bars: 1, rows: {
+    { name: 'Shuffle', tags: ['Shuffle'], meter: '4/4', steps: 'triplet', bars: 1, rows: {
       hatClosed: 'X.xX.xX.xX.x', kick: 'X....xX.....', snare: '...X....gX..' } },
-    { name: '6/8 ballad (try 70 BPM)', meter: '6/8', steps: '16', bars: 2, rows: {
+    { name: '6/8 ballad (try 70 BPM)', tags: ['Ballad'], meter: '6/8', steps: '16', bars: 2, rows: {
       hatClosed: 'X.o.o.x.o.o.X.o.o.x.o.o.', kick: 'X.........x.X...x.......', snare: '......X...........X.....' } },
-    { name: 'Tom groove', meter: '4/4', steps: '16', bars: 1, rows: {
+    { name: 'Tom groove', tags: ['Rock'], meter: '4/4', steps: '16', bars: 1, rows: {
       tomFloor: 'X..x..x.x..x....', tomMid: '............X.x.', tomHigh: '..........x.....', kick: 'X.......X.......', snare: '....X..........x' } },
   ];
   const LETTERS = { X: 122, x: 100, o: 68, g: 34 };

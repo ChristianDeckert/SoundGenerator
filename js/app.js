@@ -15,11 +15,11 @@
   const seconds = (v) => `${v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`;
   const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
   const CONTROLS = [
-    { id: 'tune', label: 'Tuning', min: -7, max: 7, step: 0.5, show: (v) => t('{n} semitones', { n: signed(v) }) },
-    { id: 'decay', label: 'Decay', min: 0.4, max: 2.5, step: 0.05, show: percent },
-    { id: 'attack', label: 'Attack', min: 0, max: 2, step: 0.05, show: percent },
-    { id: 'brightness', label: 'Brightness', min: -1.5, max: 1, step: 0.1, show: signed },
-    { id: 'room', label: 'Room', min: 0, max: 4, step: 0.1, show: percent },
+    { id: 'tune', label: 'Tuning', min: -7, max: 7, step: 0.5, show: (v) => t('{n} semitones', { n: signed(v) }), hint: 'makes the drum sound higher or lower' },
+    { id: 'decay', label: 'Decay', min: 0.4, max: 2.5, step: 0.05, show: percent, hint: 'how long the drum rings. Short sounds tight, long sounds big' },
+    { id: 'attack', label: 'Attack', min: 0, max: 2, step: 0.05, show: percent, hint: 'how hard the very start of the hit clicks' },
+    { id: 'brightness', label: 'Brightness', min: -1.5, max: 1, step: 0.1, show: signed, hint: 'makes the sound duller or brighter' },
+    { id: 'room', label: 'Room', min: 0, max: 4, step: 0.1, show: percent, hint: 'how much you hear the room the drum stands in' },
   ];
 
   let project, savedState, active, clipboard = null, preview = null, auditionVelocity = 110;
@@ -235,6 +235,9 @@
     }));
   }
 
+  // What a control does, for the line at the bottom. Its tooltip only shows the value and how to change it.
+  function explain(el, label, hint) { el.dataset.hint = `${label}: ${hint}`; }
+
   // How close, as a share of the whole range, a dragged control has to come to its default to land on it. Arrow keys still reach every value.
   const SNAP = 0.03;
 
@@ -263,8 +266,9 @@
     return box;
   }
 
-  function knob(target, field, label, { min, max, neutral, show, owner, hint = '', log = false }) {
+  function knob(target, field, label, { min, max, neutral, show, owner, hint, log = false }) {
     const el = element('div', { className: 'knob', tabIndex: 0 }, element('i'));
+    explain(el, label, hint);
     el.setAttribute('role', 'slider');
     const toTurn = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
     const fromTurn = (x) => (log ? min * (max / min) ** x : min + x * (max - min));
@@ -275,7 +279,7 @@
       const v = target[field], text = `${label}: ${show(v)}`;
       el.style.setProperty('--turn', `${toTurn(v) * 270 - 135}deg`);
       el.classList.toggle('home', v === neutral);
-      el.title = `${text}. ${hint && `${hint}. `}${t('Drag up or down, double-click to reset')}`;
+      el.title = `${text}. ${t('Drag up or down, double-click to reset')}`;
       for (const [k, x] of Object.entries({ label: `${owner}, ${label}`, valuemin: min, valuemax: max, valuenow: v, valuetext: show(v) })) el.setAttribute(`aria-${k}`, x);
       return text;
     };
@@ -299,11 +303,11 @@
   }
 
   const showPan = (v) => (v ? t(v < 0 ? '{n}% left' : '{n}% right', { n: Math.round(Math.abs(v) * 100) }) : t('center'));
-  const panKnob = (row) => knob(row, 'pan', t('Pan'), { min: -1, max: 1, neutral: 0, show: showPan, owner: nameOf(row) });
-  const volumeKnob = (row) => knob(row, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: percent, owner: nameOf(row) });
+  const panKnob = (row) => knob(row, 'pan', t('Pan'), { min: -1, max: 1, neutral: 0, show: showPan, owner: nameOf(row), hint: t('moves the sound to the left or right speaker') });
+  const volumeKnob = (row) => knob(row, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: percent, owner: nameOf(row), hint: row.notes ? t('how loud this loop is compared to the rest') : t('how loud this drum is compared to the others') });
 
-  function mixerBox(target, owner, title = t('Mixer number: rows sharing a number are mixed and exported together')) {
-    const input = element('input', { type: 'number', className: 'mixer-number', min: 1, max: 99, value: target.mixer, title });
+  function mixerBox(target, owner, hint = t('Mixer number: everything with the same number shares one mixer channel')) {
+    const input = element('input', { type: 'number', className: 'mixer-number', min: 1, max: 99, value: target.mixer });
     input.setAttribute('aria-label', t('{name} mixer number', { name: owner }));
     const set = (v) => { target.mixer = clamp(Math.round(Number(v)) || target.mixer, 1, 99); input.value = target.mixer; commit(); };
     input.onchange = () => set(input.value);
@@ -312,7 +316,9 @@
       b.setAttribute('aria-label', label);
       return b;
     };
-    return element('div', { className: 'mixer' }, input, element('div', {}, arrow('▴', 1, t('Next mixer number')), arrow('▾', -1, t('Previous mixer number'))));
+    const box = element('div', { className: 'mixer' }, input, element('div', {}, arrow('▴', 1, t('Next mixer number')), arrow('▾', -1, t('Previous mixer number'))));
+    box.dataset.hint = hint;
+    return box;
   }
 
   function renderRows() {
@@ -784,9 +790,11 @@
   function strike(row, e) { hit(row); recorder.hit(row, e); }
 
   function addSlider(c, onInput, onChange, marked = false) {
-    $('controls').append(element('label', {}, element('span', {}, t(c.label), element('output', { id: `${c.id}-value` })),
-      element('input', { type: 'range', id: c.id, min: c.min, max: c.max, step: c.step })));
-    if (marked) homing($(c.id)).title = t('Double-click to reset');
+    const label = element('label', {}, element('span', {}, t(c.label), element('output', { id: `${c.id}-value` })),
+      element('input', { type: 'range', id: c.id, min: c.min, max: c.max, step: c.step }));
+    explain(label, t(c.label), t(c.hint));
+    $('controls').append(label);
+    if (marked) { homing($(c.id)); label.title = t('Double-click to reset'); }
     $(c.id).oninput = (e) => onInput(Number(e.target.value));
     $(c.id).onchange = onChange;
   }
@@ -1011,17 +1019,7 @@
   const options = (select, entries) => select.append(...entries.map(([value, textContent]) => element('option', { value, textContent })));
   options($('meter'), Object.keys(P.METERS).map((m) => [m, m]));
   options($('steps'), Object.entries(P.STEPS).map(([id, s]) => [id, t(s.name)]));
-  const STARTERS = [...P.STARTERS, ...BEATS];
-  options($('starter'), [['', t('Add starter beat')]]);
-  const eras = new Map([[t('Basics'), P.STARTERS], ...[1970, 1980, 1990].map((y) => [t("{n}s", { n: y }), BEATS.filter((b) => Math.floor(b.year / 10) * 10 === y)])]);
-  for (const [label, beats] of eras) {
-    const group = element('optgroup', { label });
-    options(group, beats.map((b) => [STARTERS.indexOf(b), b.artist ? `${t('Like {artist}: {track}', b)}, ${b.bpm} BPM` : t(b.name)]));
-    $('starter').append(group);
-  }
-
-
-  addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1 }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null);
+  addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1, hint: 'how hard a drum hits when you try it. Your beat stays as it is' }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null);
   $('velocity').value = $('velocity-value').textContent = auditionVelocity;
   for (const c of CONTROLS) addSlider(c, (v) => {
     const row = activeRow(), { tweak } = P.soundOf(project, row);
@@ -1066,9 +1064,7 @@
     commit(); renderAll();
     report(removed ? t('Deleted pattern {name} and its {n} blocks in the song. Undo brings them back', { name: gone.name, n: removed }) : t('Deleted pattern {name}. Undo brings it back', { name: gone.name }));
   }
-  $('starter').onchange = (e) => {
-    const starter = STARTERS[e.target.value];
-    e.target.value = '';
+  function addBeat(starter) {
     const added = P.addStarter(project, starter);
     // The tempo belongs to the whole project, so an arranged song keeps its own.
     const retime = starter.bpm && !project.song.clips.length && !project.loops.length;
@@ -1076,7 +1072,7 @@
     commit(); renderAll();
     const facts = { beat: starter.artist ? t('Like {artist}: {track}', starter) : t(starter.name), name: added.name, bpm: starter.bpm };
     report(retime ? t('{beat} added as pattern {name}, tempo set to {bpm} BPM', facts) : starter.bpm ? t('{beat} added as pattern {name}. It was made for {bpm} BPM', facts) : t('{beat} added as pattern {name}', facts));
-  };
+  }
   // Safari opens a file window only from a click, so importing cannot be an entry of a select.
   $('add').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu([...audioChoices(), null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => addRow(id)])], x, y));
   $('pattern-to-song').onclick = () => songView.append(pattern());
@@ -1175,7 +1171,7 @@
   function showHint(target) {
     const el = target?.closest?.('[title], [data-hint]');
     $('hint').textContent = el ? el.dataset.hint || el.title
-      : tab === 'melody' ? t('Melody: make loops for piano, guitar, strings, bass and synth. The lights choose what plays along') : tab === 'song' ? t('Song: arrange your patterns and audio. Point at anything to see what it does') : t('Beat: build a pattern step by step. Point at anything to see what it does');
+      : tab === 'melody' ? t('Melody: make loops. Point at anything to see what it does') : tab === 'song' ? t('Song: arrange your parts. Point at anything to see what it does') : t('Beat: build a pattern. Point at anything to see what it does');
   }
   document.addEventListener('pointerover', (e) => showHint(e.target));
   document.addEventListener('focusin', (e) => showHint(e.target));
@@ -1223,8 +1219,10 @@
   window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); else if (tab === 'melody') loopView.renderRoll(); });
 
   const openLibrary = self.createLibrary({ element, guarded });
+  const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, getProject: () => project, add: addBeat });
+  $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
-    project: () => project, commit, report, guarded, element, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
+    project: () => project, commit, report, guarded, element, explain, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
     activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, titleOf, reportImport, renderAll, player, samples,
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     editLoop(id) { project.loop = id; commit(); openTab('melody'); },

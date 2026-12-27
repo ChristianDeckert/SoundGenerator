@@ -15,19 +15,23 @@
     const meters = { panel: [], row: [] };
 
     const KNOBS = () => [
-      ['low', t('Low'), { min: -15, max: 15, neutral: 0, show: decibels }],
-      ['mid', t('Mid'), { min: -15, max: 15, neutral: 0, show: decibels }],
-      ['midFreq', t('Mid freq.'), { min: 150, max: 6000, neutral: NEUTRAL_STRIP.midFreq, show: hertz, log: true }],
-      ['high', t('High'), { min: -15, max: 15, neutral: 0, show: decibels }],
-      ['drive', t('Drive'), { min: 0, max: 1, neutral: 0, show: app.percent }],
-      ['comp', t('Compress'), { min: 0, max: 1, neutral: 0, show: app.percent }],
+      ['low', t('Low'), { min: -15, max: 15, neutral: 0, show: decibels, hint: t('more or less bass, like the thump of a kick') }],
+      ['mid', t('Mid'), { min: -15, max: 15, neutral: 0, show: decibels, hint: t('how full it sounds. Less makes room for other instruments') }],
+      ['midFreq', t('Mid freq.'), { min: 150, max: 6000, neutral: NEUTRAL_STRIP.midFreq, show: hertz, log: true, hint: t('chooses which tones the Mid knob changes') }],
+      ['high', t('High'), { min: -15, max: 15, neutral: 0, show: decibels, hint: t('more or less treble, for a brighter or duller sound') }],
+      ['drive', t('Drive'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('makes the sound rough and dirty, like a loud amplifier') }],
+      ['comp', t('Compress'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('evens out loud and quiet parts, so it sounds tighter') }],
     ];
 
     const SENDS = () => [
-      ['reverb', t('Reverb'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('How much of this channel goes into the shared reverb') }],
-      ['delay', t('Delay'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('How much of this channel is repeated as an echo') }],
+      ['reverb', t('Reverb'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('puts the sound into a room. A lot makes it seem far away') }],
+      ['delay', t('Delay'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('repeats the sound as an echo that fades away') }],
     ];
-    const knobs = (target, owner, list) => element('div', { className: 'knobs' }, ...list.map(([field, label, options]) => element('label', {}, app.knob(target, field, label, { ...options, owner }), element('span', { textContent: label }))));
+    const knobs = (target, owner, list) => element('div', { className: 'knobs' }, ...list.map(([field, label, options]) => {
+      const box = element('label', {}, app.knob(target, field, label, { ...options, owner }), element('span', { textContent: label }));
+      app.explain(box, label, options.hint);
+      return box;
+    }));
 
     function resetButton(title, act) {
       const reset = element('button', { className: 'quiet icon', textContent: '↺', title });
@@ -47,7 +51,9 @@
       show(target.volume);
       fader.oninput = () => { set(Number(fader.value)); app.report(`${title}, ${t('Volume')}: ${app.percent(target.volume)}`); };
       fader.onchange = commit;
-      const level = element('i'), gauge = element('div', { className: 'meter marked', title: t('Level. The mark is 100%') }, level);
+      const level = element('i'), gauge = element('div', { className: 'meter marked' }, level);
+      app.explain(gauge, t('Level'), t('how loud it is right now. Above the mark (100%) is too loud'));
+      app.explain(fader, t('Volume'), key === 'master' ? t('how loud everything together is') : t('how loud this mixer channel is'));
       gauge.style.setProperty('--full', `${FULL}%`);
       const reset = resetButton(t('Remove all effects from this channel'), () => { Object.assign(target, key === 'master' ? NEUTRAL_STRIP : NEUTRAL_CHANNEL); commit(); redraw(); });
       const header = element('header', { className: 'title' }, element('strong', { textContent: title }), element('small', { textContent: names, title: names }), reset);
@@ -66,20 +72,23 @@
     // Reverb and delay exist once; every channel sends into them.
     function sharedBox() {
       const { mixer } = app.project(), { reverb, delay } = mixer, title = t('Reverb and delay');
-      const box = element('section', { className: 'strip shared', title: t('Shared by all channels. Turn up Reverb or Delay on a channel to hear it') });
+      const box = element('section', { className: 'strip shared' });
+      box.dataset.hint = t('Turn up Reverb or Delay on a channel to hear these effects');
       box.setAttribute('aria-label', title);
-      const share = (label, field, of) => [field, label, { min: 0, max: 1, neutral: SHARED[of][field], show: app.percent }];
+      const share = (label, field, of, hint) => [field, label, { min: 0, max: 1, neutral: SHARED[of][field], show: app.percent, hint }];
       const names = { '1/4': '1/4', '1/8.': t('1/8 dotted'), '1/8': '1/8', '1/16': '1/16' }, rare = { '1/2': '1/2', '1/4.': t('1/4 dotted'), '1/8T': t('1/8 triplet') };
-      const time = element('select', { title: t('Time between two echoes. It follows the tempo') });
+      const time = element('select');
+      const timeBox = element('label', { className: 'field' }, element('span', { textContent: t('Time |delay') }), time);
+      app.explain(timeBox, t('Time |delay'), t('the pause between two echoes. It follows the tempo'));
       for (const id of Object.keys(DELAY_TICKS).reverse()) if (names[id] || id === delay.time) time.append(element('option', { value: id, textContent: names[id] ?? rare[id] }));
       time.value = delay.time;
       time.setAttribute('aria-label', `${t('Delay')}, ${t('Time |delay')}`);
       time.onchange = () => { delay.time = time.value; commit(); app.report(`${t('Delay')}, ${t('Time |delay')}: ${time.selectedOptions[0].textContent}`); };
       const reset = resetButton(t('Set reverb and delay back to the standard settings'), () => { Object.assign(mixer, structuredClone(SHARED)); commit(); renderPanel(); });
       box.append(element('header', { className: 'title' }, element('strong', { textContent: title }), reset),
-        element('h3', { textContent: t('Reverb') }), knobs(reverb, t('Reverb'), [share(t('Size'), 'size', 'reverb'), share(t('Tone'), 'tone', 'reverb')]),
-        element('h3', { textContent: t('Delay') }), element('label', { className: 'field' }, element('span', { textContent: t('Time |delay') }), time),
-        knobs(delay, t('Delay'), [share(t('Repeats'), 'repeats', 'delay'), share(t('Tone'), 'tone', 'delay')]));
+        element('h3', { textContent: t('Reverb') }), knobs(reverb, t('Reverb'), [share(t('Size'), 'size', 'reverb', t('how big the room sounds, from a small room to a hall')), share(t('Tone'), 'tone', 'reverb', t('makes the reverb darker or brighter'))]),
+        element('h3', { textContent: t('Delay') }), timeBox,
+        knobs(delay, t('Delay'), [share(t('Repeats'), 'repeats', 'delay', t('how many echoes you hear before they fade')), share(t('Tone'), 'tone', 'delay', t('makes the echoes darker or brighter'))]));
       return box;
     }
 

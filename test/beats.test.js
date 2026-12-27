@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { BEATS } = require('../js/beats.js');
+const { BEATS, TAGS } = require('../js/beats.js');
 
 const STEPS_PER_BAR = {
   16: { '4/4': 16, '3/4': 12, '5/4': 20, '6/8': 12, '7/8': 14, '12/8': 24 },
@@ -33,7 +33,7 @@ test('names, tracks and grooves are unique', () => {
 });
 
 for (const beat of BEATS) test(beat.name, () => {
-  assert.deepEqual(Object.keys(beat), ['name', 'artist', 'track', 'year', 'bpm', 'meter', 'steps', 'bars', 'rows']);
+  assert.deepEqual(Object.keys(beat), ['name', 'artist', 'track', 'tags', 'year', 'bpm', 'meter', 'steps', 'bars', 'rows']);
   for (const key of ['name', 'artist', 'track']) assert.ok(typeof beat[key] === 'string' && beat[key].trim());
   assert.ok(beat.name.length <= 32);
   for (const b of BEATS) for (const used of [b.artist, b.track]) assert.ok(!beat.name.toLowerCase().includes(used.toLowerCase()), used);
@@ -57,4 +57,11 @@ for (const beat of BEATS) test(beat.name, () => {
     assert.ok(hits.filter((id) => STICKS.includes(id)).length <= 2, `step ${i}: ${hits}`);
     assert.ok(hits.filter((id) => HATS.includes(id)).length <= 1, `hats on step ${i}`);
   }
+});
+
+test('every beat can be found by one to three known tags, and every tag finds something', () => {
+  const all = [...BEATS, ...require('../js/project.js').STARTERS];
+  for (const b of all) assert.ok(b.tags.length >= 1 && b.tags.length <= 3 && new Set(b.tags).size === b.tags.length && b.tags.every((x) => TAGS.includes(x)), b.name);
+  for (const tag of TAGS) assert.ok(all.some((b) => b.tags.includes(tag)), tag);
+  for (const b of all) assert.equal(b.steps === 'triplet', b.tags.includes('Shuffle'), b.name);
 });

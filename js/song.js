@@ -47,7 +47,7 @@
 
     function renderPalette() {
       const item = (kind, id, name, menu) => {
-        const b = element('button', { className: `source ${kind}`, textContent: name, title: t('Click, then click on a track to place it. Or drag it there. Right-click for options') });
+        const b = element('button', { className: `source ${kind}`, textContent: name, title: t('Click it, then click on a track. Or drag it there') });
         b.setAttribute('aria-pressed', isBrush(kind, id));
         b.onpointerdown = (e) => startPaletteDrag(e, { kind, id });
         b.onclick = () => { brush = { kind, id }; renderPalette(); };
@@ -155,8 +155,8 @@
       ], x, y);
       name.onclick = () => { const b = name.getBoundingClientRect(); menu(b.left, b.bottom + 2); };
       name.oncontextmenu = (e) => { e.preventDefault(); menu(e.clientX, e.clientY); };
-      const volume = app.knob(track, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: app.percent, owner: label });
-      const head = element('div', { className: 'track-head' }, led, name, volume, app.mixerBox(track, label, t('Mixer number for audio on this track. Patterns use the numbers of their drums')));
+      const volume = app.knob(track, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: app.percent, owner: label, hint: t('how loud everything on this track is') });
+      const head = element('div', { className: 'track-head' }, led, name, volume, app.mixerBox(track, label, t('Mixer number: for audio only. Beats and loops keep their own numbers')));
       const row = element('div', { className: `track${plays ? '' : ' silent'}` }, head, element('div', { className: 'song-lane' }));
       row.dataset.track = track.id;
       row.style.setProperty('--color', track.color);

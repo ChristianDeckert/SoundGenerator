@@ -166,12 +166,18 @@
       for (const n of shown(l)) { v.fillStyle = n === selected ? '#fff' : accent; const h = (n.v / 127) * 52; v.globalAlpha = 0.75; v.fillRect((n.t / STEP) * step + 1, 56 - h, Math.max(3, step * 0.6), h); }
     }
 
-    const TONE = [['brightness', 'Brightness'], ['ring', 'Sustain'], ['drive', 'Drive'], ['chorus', 'Chorus'], ['space', 'Room']];
+    const TONE = [
+      { id: 'brightness', label: 'Brightness', hint: 'makes the sound duller or brighter' },
+      { id: 'ring', label: 'Sustain', hint: 'how long the notes keep sounding' },
+      { id: 'drive', label: 'Drive', hint: 'makes the instrument rougher, like a distorted guitar' },
+      { id: 'chorus', label: 'Chorus', hint: 'makes it wide and soft, as if several played at once' },
+      { id: 'space', label: 'Room', hint: 'puts the instrument into a room, from dry to spacious' },
+    ];
     function renderSound(l) {
       $('loop-name').textContent = l.name;
       $('loop-info').textContent = `${t(M.INSTRUMENTS[l.instrument].name)}, ${M.KEYS[l.key]} ${majorMinor(l.mode)}`;
       const standard = M.toneOf(l.instrument);
-      for (const [id] of TONE) { app.setHome($(`tone-${id}`), standard[id]); $(`tone-${id}`).value = l.tone[id]; $(`tone-${id}-value`).textContent = app.percent(l.tone[id]); }
+      for (const { id } of TONE) { app.setHome($(`tone-${id}`), standard[id]); $(`tone-${id}`).value = l.tone[id]; $(`tone-${id}-value`).textContent = app.percent(l.tone[id]); }
       const labelled = (label, control) => element('span', {}, control, element('span', { textContent: label }));
       $('loop-controls').replaceChildren(
         labelled(t('Pan'), app.panKnob(l)), labelled(t('Volume'), app.volumeKnob(l)), labelled(t('Mixer'), app.mixerBox(l, l.name)));
@@ -486,11 +492,13 @@
     $('loop-to-song').onclick = () => app.songView.appendLoop(loop());
     $('jam-to-song').onclick = () => app.songView.appendJam();
     $('loop-options').onclick = (e) => app.openBelow(e.currentTarget, openOptions);
-    for (const [id, label] of TONE) {
-      const slider = element('input', { type: 'range', id: `tone-${id}`, min: 0, max: 1, step: 0.05, title: t('Double-click to reset') }), marked = app.homing(slider);
+    for (const { id, label, hint } of TONE) {
+      const slider = element('input', { type: 'range', id: `tone-${id}`, min: 0, max: 1, step: 0.05 }), marked = app.homing(slider);
       slider.oninput = () => { loop().tone[id] = Number(slider.value); $(`tone-${id}-value`).textContent = app.percent(loop().tone[id]); };
       slider.onchange = commit;
-      $('loop-tone').append(element('label', {}, element('span', {}, t(label), element('output', { id: `tone-${id}-value` })), marked));
+      const box = element('label', { title: t('Double-click to reset') }, element('span', {}, t(label), element('output', { id: `tone-${id}-value` })), marked);
+      app.explain(box, t(label), t(hint));
+      $('loop-tone').append(box);
     }
 
     return {
