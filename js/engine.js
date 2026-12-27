@@ -5,6 +5,7 @@ function createDrumEngine() {
   const SR = 44100;
   const TAU = Math.PI * 2;
   const LONGEST = 6;
+  const C1 = 440 * Math.pow(2, -45 / 12);
   const MEMBRANE = [1, 1.593, 2.135, 2.295, 2.653, 2.917, 3.155, 3.5, 3.6, 4.06];
 
   const STYLES = {
@@ -14,6 +15,10 @@ function createDrumEngine() {
       tom: { f0: [148, 110, 76], glide: 0.32, tau: 0.15, overtones: 0.4, click: 0.6, clickF: 3600, scoop: -5, top: 13000, room: 0.26 },
       snare: { f0: 192, tau: 0.06, overtones: 0.62, wires: 0.5, wireT: 0.065, wireF: 4300, crack: 1.1, top: 15000, room: 0.3 },
       hat: { tilt: 0, center: 7200, top: 15000, decay: 1, stick: 0.5, room: 0.14 },
+      clap: { gap: 0.0095, center: 1150, tail: 0.03, air: 0.5, snap: 2150, top: 14000, room: 0.26 },
+      low: { glide: 3.2, glideT: 0.013, tau: 0.42, drive: 1.3, open: 7, click: 0.3, pluck: 0.3, top: 5200, room: 0.05 },
+      tone: { open: 5, tau: 0.3, detune: 5, strike: 0.3, top: 12000, room: 0.15 },
+      perc: { cowbell: [562, 835], shell: 0.35, claves: 2480, tau: 1, jingle: 7600, top: 14000, room: 0.16 },
       bus: { drive: 1.25, threshold: 0.4, ratio: 2.2 },
       space: { t60: 0.42, predelay: 0.007, bright: 0.62, early: 0.5 },
     },
@@ -23,6 +28,10 @@ function createDrumEngine() {
       tom: { f0: [128, 96, 66], glide: 0.22, tau: 0.095, overtones: 0.45, click: 0.25, clickF: 2200, scoop: -1, top: 7000, room: 0.15 },
       snare: { f0: 152, tau: 0.046, overtones: 0.45, wires: 0.42, wireT: 0.05, wireF: 3100, crack: 0.65, top: 9000, room: 0.16 },
       hat: { tilt: -0.35, center: 5600, top: 10500, decay: 0.85, stick: 0.38, room: 0.09 },
+      clap: { gap: 0.007, center: 960, tail: 0.024, air: 0.32, snap: 1850, top: 8500, room: 0.18 },
+      low: { glide: 1.8, glideT: 0.02, tau: 0.26, drive: 1.1, open: 4, click: 0.18, pluck: 0.42, top: 2600, room: 0.04 },
+      tone: { open: 3, tau: 0.2, detune: 3, strike: 0.36, top: 7000, room: 0.1 },
+      perc: { cowbell: [587, 845], shell: 0.7, claves: 2210, tau: 0.8, jingle: 6400, top: 9500, room: 0.1 },
       bus: { drive: 1.5, threshold: 0.5, ratio: 1.8 },
       space: { t60: 0.24, predelay: 0.004, bright: 0.38, early: 0.65 },
     },
@@ -32,6 +41,10 @@ function createDrumEngine() {
       tom: { f0: [168, 122, 82], glide: 0.5, tau: 0.17, overtones: 0.32, click: 0.65, clickF: 4000, scoop: -6, top: 14000, room: 0.85 },
       snare: { f0: 178, tau: 0.07, overtones: 0.5, wires: 0.58, wireT: 0.08, wireF: 4500, crack: 1.2, top: 15500, room: 0.95 },
       hat: { tilt: 0.12, center: 7800, top: 16000, decay: 0.95, stick: 0.5, room: 0.14 },
+      clap: { gap: 0.0105, center: 1080, tail: 0.042, air: 0.55, snap: 2300, top: 15000, room: 0.5 },
+      low: { glide: 2.4, glideT: 0.012, tau: 0.5, drive: 1.2, open: 9, click: 0.36, pluck: 0.26, top: 6000, room: 0.07 },
+      tone: { open: 7, tau: 0.36, detune: 6, strike: 0.26, top: 14000, room: 0.12 },
+      perc: { cowbell: [540, 800], shell: 0.08, claves: 2500, tau: 1.15, jingle: 8200, top: 15000, room: 0.24 },
       bus: { drive: 1.4, threshold: 0.36, ratio: 2.5 },
       space: { t60: 1.5, gate: 0.27, predelay: 0.004, bright: 0.7, early: 0.4 },
     },
@@ -41,6 +54,10 @@ function createDrumEngine() {
       tom: { f0: [142, 104, 72], glide: 0.28, tau: 0.2, overtones: 0.5, click: 0.5, clickF: 3200, scoop: -3, top: 12000, room: 0.42 },
       snare: { f0: 212, tau: 0.095, overtones: 0.95, wires: 0.46, wireT: 0.075, wireF: 4000, crack: 1, top: 13500, room: 0.46 },
       hat: { tilt: -0.08, center: 6800, top: 14000, decay: 1.1, stick: 0.48, room: 0.24 },
+      clap: { gap: 0.0115, center: 1280, tail: 0.036, air: 0.42, snap: 2050, top: 12000, room: 0.36 },
+      low: { glide: 3.6, glideT: 0.016, tau: 0.6, drive: 1.7, open: 6, click: 0.24, pluck: 0.34, top: 4200, room: 0.06 },
+      tone: { open: 3.8, tau: 0.38, detune: 6, strike: 0.32, top: 10500, room: 0.15 },
+      perc: { cowbell: [548, 812], shell: 0.45, claves: 2360, tau: 1.1, jingle: 7000, top: 12500, room: 0.26 },
       bus: { drive: 1.6, threshold: 0.3, ratio: 3.2 },
       space: { t60: 0.78, predelay: 0.011, bright: 0.52, early: 0.55 },
     },
@@ -50,6 +67,10 @@ function createDrumEngine() {
       tom: { f0: [154, 114, 80], glide: 0.25, tau: 0.15, overtones: 0.65, click: 0.42, clickF: 2700, scoop: 1, top: 8500, room: 0.7 },
       snare: { f0: 204, tau: 0.075, overtones: 0.88, wires: 0.68, wireT: 0.085, wireF: 3500, crack: 0.8, top: 9500, room: 0.8 },
       hat: { tilt: -0.15, center: 5800, top: 11000, decay: 1.15, stick: 0.42, room: 0.5 },
+      clap: { gap: 0.013, center: 900, tail: 0.038, air: 0.4, snap: 1750, top: 9000, room: 0.6 },
+      low: { glide: 2.2, glideT: 0.018, tau: 0.34, drive: 2.4, open: 5, click: 0.22, pluck: 0.46, top: 3200, room: 0.14 },
+      tone: { open: 3, tau: 0.22, detune: 7, strike: 0.4, top: 8000, room: 0.2 },
+      perc: { cowbell: [520, 762], shell: 0.9, claves: 2080, tau: 1.05, jingle: 6000, top: 10000, room: 0.5 },
       bus: { drive: 3.2, threshold: 0.3, ratio: 3.4 },
       space: { t60: 0.5, predelay: 0.009, bright: 0.45, early: 0.9 },
     },
@@ -70,26 +91,39 @@ function createDrumEngine() {
     pedal: { tau: 0.028, tail: 0.07, tailAmp: 0.12, attack: 0.0022, noise: 0.5, rattle: 0.1, stick: 0, low: 1.2 },
   };
 
+  // `category` is a folder name of the sample library. `tuned` sounds are in C and hardly drift.
   const INSTRUMENTS = {
-    kick: { name: 'Kick', peak: 0.9, voice: 'kick', synth: synthKick },
-    snare: { name: 'Snare', peak: 0.86, voice: 'snare', synth: synthSnare },
-    rimshot: { name: 'Rimshot', peak: 0.92, voice: 'snare', synth: synthRimshot },
-    sideStick: { name: 'Side stick', peak: 0.6, voice: 'snare', synth: synthSideStick },
-    stickClick: { name: 'Stick click', peak: 0.5, voice: 'snare', synth: synthStickClick },
-    tomHigh: { name: 'Tom high', peak: 0.82, voice: 'tom', synth: tom(0) },
-    tomMid: { name: 'Tom mid', peak: 0.84, voice: 'tom', synth: tom(1) },
-    tomFloor: { name: 'Floor tom', peak: 0.88, voice: 'tom', synth: tom(2) },
-    hatClosed: { name: 'Hi-hat closed', peak: 0.42, voice: 'hat', synth: hat('closed'), chokes: true },
-    hatHalf: { name: 'Hi-hat half-open', peak: 0.48, voice: 'hat', synth: hat('half'), chokes: true, chokeable: true },
-    hatOpen: { name: 'Hi-hat open', peak: 0.5, voice: 'hat', synth: hat('open'), chokes: true, chokeable: true },
-    hatPedal: { name: 'Hi-hat pedal', peak: 0.3, voice: 'hat', synth: hat('pedal'), chokes: true },
-    crash: { name: 'Crash', peak: 0.62, voice: 'hat', synth: plate(CYMBALS.crash) },
-    ride: { name: 'Ride', peak: 0.42, voice: 'hat', synth: plate(CYMBALS.ride) },
-    rideBell: { name: 'Ride bell', peak: 0.46, voice: 'hat', synth: plate(CYMBALS.bell) },
-    china: { name: 'China', peak: 0.58, voice: 'hat', synth: plate(CYMBALS.china) },
-    shaker: { name: 'Shaker', peak: 0.32, voice: 'hat', synth: synthShaker },
-    handOpen: { name: 'Hand drum open', peak: 0.7, voice: 'tom', synth: synthHandOpen },
-    handSlap: { name: 'Hand drum slap', peak: 0.7, voice: 'tom', synth: synthHandSlap },
+    kick: { name: 'Kick', category: 'Kick', peak: 0.9, voice: 'kick', synth: synthKick },
+    snare: { name: 'Snare', category: 'Snare', peak: 0.86, voice: 'snare', synth: synthSnare },
+    rimshot: { name: 'Rimshot', category: 'Snare', peak: 0.92, voice: 'snare', synth: synthRimshot },
+    handClap: { name: 'Hand clap', category: 'Clap', peak: 0.84, voice: 'clap', synth: synthHandClap },
+    fingerSnap: { name: 'Finger snap', category: 'Clap', peak: 0.7, voice: 'clap', synth: synthFingerSnap },
+    hatClosed: { name: 'Hi-hat closed', category: 'HiHat', peak: 0.42, voice: 'hat', synth: hat('closed'), chokes: true },
+    hatHalf: { name: 'Hi-hat half-open', category: 'HiHat', peak: 0.48, voice: 'hat', synth: hat('half'), chokes: true, chokeable: true },
+    hatOpen: { name: 'Hi-hat open', category: 'HiHat', peak: 0.5, voice: 'hat', synth: hat('open'), chokes: true, chokeable: true },
+    hatPedal: { name: 'Hi-hat pedal', category: 'HiHat', peak: 0.3, voice: 'hat', synth: hat('pedal'), chokes: true },
+    crash: { name: 'Crash', category: 'Cymbal', peak: 0.62, voice: 'hat', synth: plate(CYMBALS.crash) },
+    ride: { name: 'Ride', category: 'Cymbal', peak: 0.42, voice: 'hat', synth: plate(CYMBALS.ride) },
+    rideBell: { name: 'Ride bell', category: 'Cymbal', peak: 0.46, voice: 'hat', synth: plate(CYMBALS.bell) },
+    china: { name: 'China', category: 'Cymbal', peak: 0.58, voice: 'hat', synth: plate(CYMBALS.china) },
+    tomHigh: { name: 'Tom high', category: 'Toms', peak: 0.82, voice: 'tom', synth: tom(0) },
+    tomMid: { name: 'Tom mid', category: 'Toms', peak: 0.84, voice: 'tom', synth: tom(1) },
+    tomFloor: { name: 'Floor tom', category: 'Toms', peak: 0.88, voice: 'tom', synth: tom(2) },
+    sideStick: { name: 'Side stick', category: 'Sticks', peak: 0.6, voice: 'snare', synth: synthSideStick },
+    stickClick: { name: 'Stick click', category: 'Sticks', peak: 0.5, voice: 'snare', synth: synthStickClick },
+    shaker: { name: 'Shaker', category: 'Percussions', peak: 0.32, voice: 'hat', synth: synthShaker },
+    tambourine: { name: 'Tambourine', category: 'Percussions', peak: 0.45, voice: 'perc', synth: synthTambourine },
+    cowbell: { name: 'Cowbell', category: 'Percussions', peak: 0.6, voice: 'perc', synth: synthCowbell },
+    claves: { name: 'Claves', category: 'Percussions', peak: 0.55, voice: 'perc', synth: synthClaves },
+    handOpen: { name: 'Hand drum open', category: 'Percussions', peak: 0.7, voice: 'tom', synth: synthHandOpen },
+    handSlap: { name: 'Hand drum slap', category: 'Percussions', peak: 0.7, voice: 'tom', synth: synthHandSlap },
+    bass808: { name: '808 bass', category: '808', peak: 0.88, voice: 'low', synth: synth808, tuned: true },
+    bass808Hard: { name: '808 distorted', category: '808', peak: 0.85, voice: 'low', synth: synth808Hard, tuned: true },
+    synthBass: { name: 'Synth bass', category: 'Bass', peak: 0.75, voice: 'low', synth: synthBass, tuned: true },
+    pluckedBass: { name: 'Plucked bass', category: 'Bass', peak: 0.8, voice: 'low', synth: synthPluckedBass, tuned: true },
+    bell: { name: 'Bell', category: 'Instruments', peak: 0.6, voice: 'tone', synth: synthBell, tuned: true },
+    pluck: { name: 'Pluck', category: 'Instruments', peak: 0.65, voice: 'tone', synth: synthPluck, tuned: true },
+    minorStab: { name: 'Minor chord stab', category: 'Instruments', peak: 0.65, voice: 'tone', synth: synthMinorStab, tuned: true },
   };
 
   const NEUTRAL = { tune: 0, decay: 1, attack: 1, brightness: 0, room: 1 };
@@ -329,6 +363,177 @@ function createDrumEngine() {
     return filter(x, 'low', p.top * hit.bright * (0.8 + 0.2 * v));
   }
 
+  const ringing = (tau) => samples(Math.min(tau * 9, LONGEST));
+  const settle = (x, tau) => (tau * 9 > LONGEST ? fadeHalf(x) : x);
+
+  function fadeHalf(x) {
+    const n = x.length;
+    for (let i = n >> 1; i < n; i++) x[i] *= Math.cos((Math.PI / 2) * ((2 * i) / n - 1)) ** 2;
+    return x;
+  }
+
+  // Several hands never land together: short bursts, of which the last one rings on.
+  function claps(n, hit, times, decay, tail) {
+    const x = new Float64Array(n);
+    times.forEach(([at, level], i) => {
+      const start = samples(at), last = i === times.length - 1;
+      mix(x.subarray(start), noise(n - start, hit.rng, (t) => (1 - Math.exp(-t / 0.0002)) * (last ? 0.6 * Math.exp(-t / decay) + 0.4 * Math.exp(-t / tail) : Math.exp(-t / decay))), level);
+    });
+    return x;
+  }
+
+  function synthHandClap(p, hit) {
+    const { rng, velocity: v, tweak } = hit;
+    const n = samples(0.6 * Math.max(1, tweak.decay));
+    const early = 0.75 * (0.4 + 0.6 * tweak.attack);
+    const times = [[0, early], [p.gap * vary(rng, 0.12), early * 0.85], [2 * p.gap * vary(rng, 0.08), early * 0.9], [3 * p.gap * vary(rng, 0.05), 1]];
+    const x = claps(n, hit, times, 0.0042, p.tail * tweak.decay);
+    const air = filter(Float64Array.from(x), 'band', 3900, 0.6);
+    filter(filter(x, 'band', p.center * hit.pitch * vary(rng, 0.05), 0.95), 'high', 480);
+    mix(unit(x), unit(air), p.air * (0.4 + 0.6 * v));
+    // Rounding off the tallest noise peaks lets the whole clap be louder.
+    saturate(unit(x), 2, 0);
+    return filter(x, 'low', p.top * hit.bright);
+  }
+
+  function synthFingerSnap(p, hit) {
+    const { rng, velocity: v, tweak } = hit;
+    const n = samples(0.4 * Math.max(1, tweak.decay));
+    const x = claps(n, hit, [[0, 0.15 + 0.35 * tweak.attack], [0.0065 * vary(rng, 0.15), 1]], 0.0045, 0.019 * tweak.decay);
+    const air = filter(Float64Array.from(x), 'band', 6000, 0.6);
+    filter(filter(x, 'band', p.snap * hit.pitch * vary(rng, 0.03), 1.9), 'high', 900);
+    mix(unit(x), unit(air), 1.3 * p.air * (0.4 + 0.6 * v));
+    return filter(x, 'low', p.top * hit.bright);
+  }
+
+  function synthCowbell(p, hit) {
+    const n = samples(1.1 * Math.max(1, hit.tweak.decay));
+    const [low, high] = p.cowbell, tau = 0.075 * p.tau, more = Math.pow(2, hit.tweak.brightness);
+    const plates = [[low, 0.75, tau], [high, 1, tau * 1.15], [low * 3, 0.16, tau * 0.5], [high * 3, 0.2, tau * 0.4], [low * 5, 0.08, tau * 0.3], [high * 5, 0.09, tau * 0.25]];
+    const shell = [[low * 2.71, 0.35, tau * 0.45], [high * 2.63, 0.3, tau * 0.35], [high * 4.17, 0.22, tau * 0.2], [high * 5.83, 0.16, tau * 0.14]].map(([f, amp, t]) => [f, amp * p.shell, t]);
+    const list = [...plates, ...shell].map(([f, amp, t], i) => [f, i < 2 ? amp : amp * more, t]);
+    const x = unit(partials(n, list, hit, 0.12));
+    for (let i = 0; i < n; i++) x[i] *= 0.3 + 0.7 * Math.exp(-i / SR / 0.014);
+    mix(x, burst(n, hit, 0.0016, 3400, 0.7), 0.3 * hit.tweak.attack * hit.velocity);
+    return filter(filter(x, 'high', 260), 'low', p.top * hit.bright);
+  }
+
+  function synthClaves(p, hit) {
+    const n = samples(0.4 * Math.max(1, hit.tweak.decay));
+    const x = unit(partials(n, [[p.claves, 1, 0.014 * p.tau], [p.claves * 1.021, 0.35, 0.011 * p.tau], [p.claves * 2.68, 0.16 * Math.pow(2, hit.tweak.brightness), 0.004]], hit, 0.12));
+    mix(x, burst(n, hit, 0.0012, 4200, 0.7), 0.4 * hit.tweak.attack * hit.velocity);
+    return filter(filter(x, 'high', 700), 'low', p.top * hit.bright);
+  }
+
+  // Pairs of small discs that meet again and again, a little later and weaker each time.
+  function synthTambourine(p, hit) {
+    const { rng, velocity: v, tweak } = hit;
+    const n = samples(0.9 * Math.max(1, tweak.decay));
+    const x = new Float64Array(n), ring = { tau: 0.022, tail: 0.06, tailAmp: 0.4, attack: 0.0002 };
+    const discs = random(hash('tambourine'));
+    for (let disc = 0; disc < 9; disc++) {
+      const f = p.jingle * hit.pitch * Math.pow(2, (disc / 8 - 0.5) * 0.9 + 0.1 * discs());
+      for (let meet = 0; meet < 5; meet++) {
+        const at = samples((meet + (meet ? rng() : disc && 0.3 * rng())) * 0.016);
+        const level = (meet ? 0.8 * Math.exp(-meet * 0.55) : 0.1 + 0.5 * tweak.attack) * vary(rng, 0.4);
+        for (const [ratio, amp] of [[1, 1], [1.37, 0.7], [1.83, 0.45]]) {
+          if (f * ratio < SR * 0.46) addMode(x.subarray(at), f * ratio, level * amp * Math.pow(v, 0.5 * ratio), rng() * TAU, ring, tweak.decay);
+        }
+      }
+    }
+    unit(x);
+    const hiss = filter(noise(n, rng, (t) => (1 - Math.exp(-t / 0.001)) * Math.exp(-t / (0.035 * tweak.decay))), 'high', p.jingle * 0.8);
+    mix(x, unit(hiss), 0.35);
+    return filter(filter(x, 'high', 2800), 'low', p.top * hit.bright);
+  }
+
+  // The brightness control and the velocity also decide how many overtones a tone has: a low-pass filter alone hardly reaches them.
+  const opened = (p, { velocity, tweak }) => p.open * Math.pow(2, tweak.brightness) * (0.35 + 0.65 * velocity);
+
+  // Overtones 1, 2, 3 and so on: `open` sets how many are heard, `damp` how much sooner the high ones fade.
+  const overtones = (count, open, tau, damp) => Array.from({ length: count }, (_, i) => ({ ratio: i + 1, amp: Math.exp(-i / open) / (i + 1), tau: tau / (1 + damp * i) }));
+
+  function glide808(p, hit, tau) {
+    return settle(membrane(ringing(tau), C1 * hit.pitch, p.glide * (0.6 + 0.4 * hit.velocity), p.glideT, [{ ratio: 1, amp: 1, tau }]), tau);
+  }
+
+  function saturate(x, drive, bias) {
+    const rest = Math.tanh(bias);
+    for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] * drive + bias) - rest;
+    return unit(x);
+  }
+
+  function synth808(p, hit) {
+    const { velocity: v, tweak } = hit;
+    const x = saturate(glide808(p, hit, p.tau * tweak.decay), p.drive * (0.5 + 0.5 * v), 0.12);
+    mix(x, burst(x.length, hit, 0.004, 1500, 0.7), p.click * tweak.attack * v);
+    return filter(filter(x, 'high', 18), 'low', p.top * hit.bright);
+  }
+
+  function synth808Hard(p, hit) {
+    const { velocity: v, tweak } = hit;
+    const x = saturate(glide808(p, hit, p.tau * 0.8 * tweak.decay), p.drive * (2 + 6 * v), 0.45);
+    filter(x, 'peak', 190, 0.6, 7);
+    mix(unit(x), burst(x.length, hit, 0.005, 1900, 0.7), 1.2 * p.click * tweak.attack * v);
+    return filter(filter(x, 'high', 18), 'low', 0.6 * p.top * hit.bright);
+  }
+
+  function synthBass(p, hit) {
+    const { velocity: v, tweak } = hit;
+    const tau = p.tau * 0.55 * tweak.decay, n = ringing(tau);
+    const modes = overtones(48, 2 * opened(p, hit), tau, 0.22);
+    const x = membrane(n, 2 * C1 * hit.pitch, 0, 1, modes.flatMap((m) => [{ ...m, ratio: m.ratio * 0.999 }, { ...m, ratio: m.ratio * 1.001, amp: m.amp * 0.6 }]));
+    for (let i = 0; i < n; i++) x[i] *= 1 - Math.exp(-i / SR / 0.0015);
+    mix(unit(settle(x, tau)), burst(n, hit, 0.003, 2400, 0.7), p.click * tweak.attack * v);
+    return filter(filter(x, 'high', 14), 'low', p.top * hit.bright);
+  }
+
+  function synthPluckedBass(p, hit) {
+    const { rng, velocity: v, tweak } = hit;
+    const tau = p.tau * 0.6 * tweak.decay, n = ringing(tau);
+    // Plucked at a seventh of the string, so every seventh overtone is missing.
+    const modes = overtones(24, opened(p, hit), tau, 0.35)
+      .map((m) => ({ ...m, amp: m.amp * Math.abs(Math.sin((Math.PI * m.ratio) / 7)) * 2 * vary(rng, 0.12) }));
+    const x = unit(settle(membrane(n, 2 * C1 * hit.pitch, 0.012 * v, 0.02, modes), tau));
+    mix(x, burst(n, hit, 0.007, 750, 0.7), p.pluck * tweak.attack * v);
+    return filter(filter(x, 'high', 14), 'low', p.top * hit.bright);
+  }
+
+  function synthBell(p, hit) {
+    const { velocity: v, tweak } = hit;
+    const longest = p.tau * 1.5 * tweak.decay, n = ringing(longest);
+    const list = [[1, 1, 1.5], [2, 0.75, 1.1], [3.01, 0.36, 0.7], [4.18, 0.5, 0.5], [5.43, 0.32, 0.32], [6.81, 0.16, 0.22], [9.6, 0.1, 0.1]]
+      .map(([ratio, amp, tau]) => [16 * C1 * ratio, amp * Math.exp((1 - ratio) / (1.2 * opened(p, hit))), p.tau * tau]);
+    const x = unit(settle(partials(n, list, hit, 0.08), longest));
+    mix(x, burst(n, hit, 0.0012, 5200, 0.8), p.strike * tweak.attack * v);
+    return filter(filter(x, 'high', 160), 'low', p.top * hit.bright);
+  }
+
+  // Three saw waves per note, darker the longer they ring. The detuned outer two stay quieter, or they would cancel the middle one.
+  function saws(n, p, hit, notes, tau, damp) {
+    const modes = overtones(28, 1.7 * opened(p, hit), tau * hit.tweak.decay, damp);
+    const x = new Float64Array(n);
+    for (const f of notes) for (const [side, level] of [[-1, 0.35], [0, 1], [1, 0.35]]) mix(x, membrane(n, f * hit.pitch * Math.pow(2, (side * p.detune) / 1200), 0, 1, modes), level);
+    for (let i = 0; i < n; i++) x[i] *= 1 - Math.exp(-i / SR / 0.001);
+    return unit(x);
+  }
+
+  function synthPluck(p, hit) {
+    const { velocity: v, tweak } = hit;
+    const n = samples(1.8 * Math.max(1, tweak.decay));
+    const x = saws(n, p, hit, [8 * C1], p.tau * 0.6, 0.3);
+    mix(x, burst(n, hit, 0.002, 3000, 0.7), p.strike * tweak.attack * v);
+    return filter(filter(x, 'high', 110), 'low', p.top * hit.bright);
+  }
+
+  function synthMinorStab(p, hit) {
+    const { velocity: v, tweak } = hit;
+    const n = samples(1.6 * Math.max(1, tweak.decay));
+    const x = saws(n, p, hit, [0, 3, 7, 12].map((step) => 8 * C1 * Math.pow(2, step / 12)), p.tau * 0.5, 0.14);
+    mix(x, burst(n, hit, 0.003, 2600, 0.7), 0.7 * p.strike * tweak.attack * v);
+    return filter(filter(x, 'high', 110), 'low', p.top * hit.bright);
+  }
+
   function hat(kind) {
     return plate({ ...HAT_MODES[kind], cymbal: 'hi-hat pair', center: 1, lowest: 330, count: 420, cut: kind === 'pedal' ? 380 : 480 });
   }
@@ -380,7 +585,7 @@ function createDrumEngine() {
         filter(tip, 'band', 4200 * vary(rng, 0.08), 0.8);
         mix(x, unit(tip), p.stick * h.stick * tweak.attack * v);
       }
-      if (wanted > LONGEST) for (let i = n >> 1; i < n; i++) x[i] *= Math.cos((Math.PI / 2) * ((2 * i) / n - 1)) ** 2;
+      if (wanted > LONGEST) fadeHalf(x);
       filter(x, 'high', h.cut);
       return filter(x, 'low', p.top * hit.bright);
     };
@@ -523,7 +728,7 @@ function createDrumEngine() {
     const rng = random(hash(instrumentId + ' hit ' + variation));
     const hit = {
       rng, velocity, tweak,
-      pitch: Math.pow(2, tweak.tune / 12) * vary(rng, 0.004),
+      pitch: Math.pow(2, tweak.tune / 12) * vary(rng, instrument.tuned ? 0.0005 : 0.004),
       bright: Math.pow(2, tweak.brightness) * (0.45 + 0.55 * velocity) * vary(rng, 0.04),
     };
     const params = style[instrument.voice];

@@ -422,6 +422,8 @@ dialog.browse h2 { margin: 0; }
 #menu { position: fixed; z-index: 10; min-width: 200px; max-height: 80vh; overflow-y: auto; display: flex; flex-direction: column; padding: 8px; background: #293136; border: 1px solid var(--hairline); border-radius: 10px; box-shadow: 0 12px 32px #00000080; }
 #menu .menu-top { flex: none; display: flex; gap: 4px; }
 #menu .menu-top > :first-child { flex: 1; }
+#menu h3 { flex: none; margin: 10px 12px 4px; font-size: var(--label); color: var(--dim); }
+#menu .menu-top h3 { margin-top: 4px; align-self: center; }
 #menu .close { width: var(--control); padding: 0; text-align: center; font-size: 18px; line-height: 1; color: var(--soft); }
 #menu button { border-radius: 6px; background: none; text-align: left; }
 #menu button:hover, #menu button:focus-visible { background: var(--hover); outline: none; }

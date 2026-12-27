@@ -20,7 +20,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 
 ## Features
 
-- **19 generated sounds:** kick, snare, rimshot, side stick, stick click, three toms, four hi-hats, crash, ride, ride bell, china, shaker and two hand drums
+- **31 generated sounds:** kick, snare, rimshot, hand clap, finger snap, four hi-hats, crash, ride, ride bell, china, three toms, side stick, stick click, shaker, tambourine, cowbell, claves, two hand drums, two 808s, two basses, bell, pluck and a minor chord stab. The 808s, basses, bell, pluck and chord are in C, and the tuning moves them in semitones
 - **Playback follows you:** switch between Beat, Melody and Song while playing, and the new workspace plays from its start
 - **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per sound and savable as your own
 - **Sample library:** 798 single drum, 808, bass and instrument sounds with preview and search, for beat rows and the song

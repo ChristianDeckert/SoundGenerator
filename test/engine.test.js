@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { STYLES, INSTRUMENTS, NEUTRAL, SR, render } = require('../js/engine.js');
 const { encodeWav24 } = require('../js/wav.js');
+const { GM } = require('../js/exports.js');
+const P = require('../js/project.js');
 
 const peak = (x) => x.reduce((p, y) => Math.max(p, Math.abs(y)), 0);
 const rms = (x) => Math.sqrt(x.reduce((e, y) => e + y * y, 0) / x.length);
@@ -49,6 +51,77 @@ test('toms and cymbals keep their natural order', () => {
 test('open hat rings longer than half-open, then closed', () => {
   const [open, half, closed] = ['hatOpen', 'hatHalf', 'hatClosed'].map((id) => render(id, 'punchy').left.length);
   assert.ok(open > half && half > closed);
+});
+
+// Frequency of the strongest partial near `expected`, from the phase it moves between two windows.
+function pitchNear(x, expected, from) {
+  const n = 16384, hop = 4096;
+  const spectrum = (start, f) => {
+    let re = 0, im = 0;
+    for (let i = 0; i < n; i++) {
+      const y = x[start + i] * (1 - Math.cos((2 * Math.PI * i) / n)), w = (2 * Math.PI * f * i) / SR;
+      re += y * Math.cos(w); im -= y * Math.sin(w);
+    }
+    return [Math.hypot(re, im), Math.atan2(im, re)];
+  };
+  const start = Math.round(from * SR), turn = (spectrum(start + hop, expected)[1] - spectrum(start, expected)[1]) / (2 * Math.PI) - (expected * hop) / SR;
+  return expected + ((turn - Math.round(turn)) * SR) / hop;
+}
+
+test('tuned sounds are in C and follow the tuning', () => {
+  const C1 = 440 * 2 ** (-45 / 12), notes = { bass808: [C1, 0.3], bass808Hard: [C1, 0.3], synthBass: [2 * C1, 0.02], pluckedBass: [2 * C1, 0.12], bell: [16 * C1, 0.02], pluck: [8 * C1, 0.02], minorStab: [8 * C1, 0.02] };
+  assert.deepEqual(Object.keys(INSTRUMENTS).filter((id) => INSTRUMENTS[id].tuned), Object.keys(notes));
+  for (const style of Object.keys(STYLES)) for (const [id, [base, from]] of Object.entries(notes)) for (const tune of [0, -7, 7]) {
+    const f = base * 2 ** (tune / 12), cents = 1200 * Math.log2(pitchNear(render(id, style, { tweak: { tune, room: 0 } }).left, f, from) / f);
+    assert.ok(Math.abs(cents) < 4, `${style} ${id} ${tune}: ${cents.toFixed(1)} cents`);
+  }
+});
+
+const NEW = ['handClap', 'fingerSnap', 'tambourine', 'cowbell', 'claves', 'bass808', 'bass808Hard', 'synthBass', 'pluckedBass', 'bell', 'pluck', 'minorStab'];
+
+test('claps, percussion, basses and tones start at once and follow every control', () => {
+  const energy = (x) => x.reduce((e, y) => e + y * y, 0);
+  for (const id of NEW) {
+    const shape = (tweak) => render(id, 'punchy', { tweak: { room: 0, ...tweak } }).left, x = shape();
+    assert.ok(x.findIndex((y) => Math.abs(y) > 0.05 * peak(x)) < 0.003 * SR, `${id} starts late`);
+    assert.ok(shape({ decay: 2 }).length > x.length * 1.2 && shape({ decay: 0.5 }).length < x.length, `${id} decay`);
+    assert.ok(brightness(shape({ brightness: 1 })) > 1.02 * brightness(x) && brightness(shape({ brightness: -1 })) < brightness(x), `${id} brightness`);
+    const bite = (y) => brightness(y.subarray(0, 220)) * Math.sqrt(energy(y.subarray(0, 220)) / energy(y));
+    assert.ok(bite(shape({ attack: 2 })) > 1.1 * bite(x) && bite(shape({ attack: 0 })) < bite(x), `${id} attack`);
+    assert.ok(shape({ attack: 0 }).findIndex((y) => Math.abs(y) > 0.05 * peak(x)) < 0.003 * SR, `${id} starts late without attack`);
+    const { left, right } = render(id, 'punchy', { tweak: { room: 3 } });
+    assert.ok(rms(left.map((y, i) => y - right[i])) > 0.02 * rms(left), `${id} room`);
+  }
+});
+
+test('every reference sound gives the new instruments its own character', () => {
+  for (const id of NEW) {
+    const all = Object.keys(STYLES).map((style) => { const { left } = render(id, style, { tweak: { room: 0 } }); return [brightness(left), left.length]; });
+    const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(Math.log(v / b[i])))) > 0.05;
+    for (const [i, a] of all.entries()) for (const b of all.slice(i + 1)) assert.ok(apart(a, b), `${id}: ${a} and ${b}`);
+  }
+});
+
+test('a hand clap is several bursts, and distortion thickens the 808', () => {
+  const clap = render('handClap', '80s', { tweak: { room: 0 } }).left, level = (ms) => rms(clap.subarray((ms / 1000) * SR, ((ms + 2) / 1000) * SR));
+  for (const at of [0, 10.5, 21]) assert.ok(level(at + 0.5) > 1.6 * level(at + 8), `burst at ${at} ms`);
+  for (const style of Object.keys(STYLES)) {
+    const [clean, hard] = ['bass808', 'bass808Hard'].map((id) => brightness(render(id, style).left.subarray(0.1 * SR)));
+    assert.ok(hard > 1.2 * clean, style);
+  }
+});
+
+test('every instrument has its own MIDI note, below those of samples', () => {
+  assert.deepEqual(Object.keys(GM).sort(), Object.keys(INSTRUMENTS).sort());
+  assert.equal(new Set(Object.values(GM)).size, Object.keys(GM).length);
+  assert.ok(Object.values(GM).every((note) => note >= 26 && note < 84));
+});
+
+test('new projects start with the same ten sounds, and rows of every instrument are valid', () => {
+  const p = P.newProject();
+  assert.deepEqual(p.rows.map((r) => r.instrument), ['kick', 'snare', 'hatClosed', 'hatOpen', 'tomHigh', 'tomMid', 'tomFloor', 'crash', 'ride', 'sideStick']);
+  for (const id of Object.keys(INSTRUMENTS)) if (!p.rows.some((r) => r.instrument === id)) p.rows.push(P.newRow(id, p));
+  P.validate(p);
 });
 
 test('WAV is 24-bit stereo and keeps sample values', () => {

@@ -21,6 +21,7 @@ test('every text used by the code has a German version', () => {
   assert.deepEqual(missing(texts), []);
   assert.deepEqual(missing(Object.values(BLOCK_EFFECTS).flatMap((e) => [e.name, e.hint])), []);
   assert.deepEqual(missing([...Object.values(INSTRUMENTS), ...Object.values(P.STEPS), ...P.STARTERS].map((x) => x.name)), []);
+  assert.deepEqual(missing(Object.values(INSTRUMENTS).map((i) => i.category)), []);
 });
 
 test('every melodic instrument, style, progression and loop has a German name', () => {

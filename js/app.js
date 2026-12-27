@@ -620,6 +620,7 @@
     opener = document.activeElement;
     $('menu').replaceChildren(...items.map((item) => {
       if (!item) return element('hr');
+      if (typeof item === 'string') return element('h3', { textContent: item });
       const [label, action, checked] = item;
       const b = element('button', { textContent: label, onclick: () => {
         const from = opener;
@@ -633,8 +634,8 @@
     }));
     // A window lies above the page, so its menus have to be inside it.
     (document.querySelector('dialog[open]') ?? document.body).append($('menu'));
-    $('menu').classList.toggle('checks', items.some((item) => item?.[2] !== undefined));
-    const close = element('button', { className: 'close', textContent: '×', title: t('Close'), onclick: dismissMenu }), first = $('menu').firstChild;
+    $('menu').classList.toggle('checks', items.some((item) => Array.isArray(item) && item[2] !== undefined));
+    const close = element('button', { className: 'close', textContent: '×', title: t('Close'), onclick: dismissMenu }), first = $('menu').firstChild, firstEntry = $('menu').querySelector('button');
     close.setAttribute('role', 'menuitem');
     close.setAttribute('aria-label', t('Close'));
     const top = element('div', { className: 'menu-top' });
@@ -645,7 +646,19 @@
     const box = $('menu').getBoundingClientRect();
     $('menu').style.left = `${Math.max(4, Math.min(x, innerWidth - box.width - 4))}px`;
     $('menu').style.top = `${Math.max(4, Math.min(y, innerHeight - box.height - 4))}px`;
-    first.focus();
+    firstEntry.focus();
+  }
+  $('menu').onkeydown = (e) => {
+    const entries = [...$('menu').querySelectorAll('button:not(.close)')], at = entries.indexOf(document.activeElement), last = entries.length - 1;
+    const to = { ArrowUp: at > 0 ? at - 1 : last, ArrowDown: at < last ? at + 1 : 0, Home: 0, End: last }[e.key];
+    if (to === undefined || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    e.preventDefault(); e.stopPropagation();
+    entries[to].focus();
+  };
+  // Entries for all generated sounds, under the categories of the sample library.
+  function generatedEntries(use) {
+    const all = Object.entries(INSTRUMENTS);
+    return [...new Set(all.map(([, i]) => i.category))].flatMap((category) => [t(category), ...all.filter(([, i]) => i.category === category).map(([id, i]) => [t(i.name), () => use(id)])]);
   }
   function closeMenu() { $('menu').hidden = true; }
   function dismissMenu() { if ($('menu').hidden) return; closeMenu(); opener.focus(); }
@@ -668,7 +681,7 @@
     const again = (items) => () => openMenu(items, x, y);
     openMenu([
       [t('Rename'), async () => { const name = await askName(t('Rename row'), nameOf(row)); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
-      [t('Replace sound'), again([[t('Sample library'), () => openLibrary((file) => useFiles([file], row.id), () => chooseAudio(row), true)], [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])])],
+      [t('Replace sound'), again([[t('Sample library'), () => openLibrary((file) => useFiles([file], row.id), () => chooseAudio(row), true)], [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...generatedEntries((id) => replaceRow(row, id))])],
       [t('Reset sound'), () => { delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); }],
       [t('Download WAV'), () => downloadRow(row)],
       null,
@@ -1110,7 +1123,7 @@
     report(retime ? t('{beat} added as pattern {name}, tempo set to {bpm} BPM', facts) : starter.bpm ? t('{beat} added as pattern {name}. It was made for {bpm} BPM', facts) : t('{beat} added as pattern {name}', facts));
   }
   // The same two buttons are below the last row and at the bottom of the grid.
-  for (const b of document.querySelectorAll('[data-add=generated]')) b.onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu(Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => addRow(id)]), x, y));
+  for (const b of document.querySelectorAll('[data-add=generated]')) b.onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu(generatedEntries(addRow), x, y));
   for (const b of document.querySelectorAll('[data-add=sample]')) b.onclick = () => openLibrary((file) => useFiles([file]), chooseAudio);
   $('pattern-to-song').onclick = () => songView.append(pattern());
   $('audio-file').onchange = importAudio;
