@@ -86,6 +86,7 @@
   // ---- Project state ----
 
   function store() {
+    projects.show();
     try { localStorage.setItem(STORAGE, savedState); } catch (error) {
       fail(new Error(t('the browser could not keep your changes ({problem}). Use Save as file', { problem: error.message })));
     }
@@ -170,7 +171,7 @@
     showPlaying();
   }
 
-  // While recording, another workspace first ends the take and keeps it.
+  // While recording, another workspace first ends the take and keeps it. While playing, playback moves on to what the other workspace plays.
   async function openTab(next) {
     if (recorder.active) {
       if (next === tab) return;
@@ -178,6 +179,8 @@
     }
     loopView.releaseAll(performance.now());
     loopView.closePicker();
+    const moves = next !== tab && (player.playing || starting);
+    if (moves) { starting = null; player.stop(); report(''); }
     tab = next;
     scope = SCOPES[tab];
     document.body.dataset.tab = tab;
@@ -185,6 +188,9 @@
     (tab === 'song' ? document.querySelector('.song .toolbar') : $('sound-anchor')).append($('sound-field'));
     document.querySelectorAll('[data-tab-button]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.tabButton === tab));
     showSettings(); renderTab(); showHint(); recorder.show();
+    if (!moves) return;
+    showPlaying();
+    if (scope === 'pattern' || (scope === 'jam' ? project.loops.length && P.jamOf(project).ticks : project.song.clips.length)) startPlaying();
   }
 
   function toggleMixer() {
@@ -630,6 +636,8 @@
       if (checked !== undefined) b.setAttribute('aria-checked', checked);
       return b;
     }));
+    // A window lies above the page, so its menus have to be inside it.
+    (document.querySelector('dialog[open]') ?? document.body).append($('menu'));
     $('menu').classList.toggle('checks', items.some((item) => item?.[2] !== undefined));
     const close = element('button', { className: 'close', textContent: '×', title: t('Close'), onclick: dismissMenu }), first = $('menu').firstChild;
     close.setAttribute('role', 'menuitem');
@@ -816,7 +824,21 @@
     $('play').setAttribute('aria-pressed', busy);
   }
 
-  let starting = false;
+  // The start that is still being prepared. A newer one, or null, calls it off.
+  let starting = null;
+  const startPlaying = guarded(async () => {
+    const mine = (starting = {}), wanted = () => starting === mine;
+    report(t('Preparing the sound'));
+    try { await player.play(scope, scope === 'song' && songView.cursor < P.songTicks(project) ? songView.cursor : 0, { wanted }); } catch (error) {
+      if (!wanted()) { console.warn(error); return; }
+      starting = null;
+      throw error;
+    }
+    if (!wanted()) return;
+    starting = null;
+    report('');
+    showPlaying();
+  });
   const togglePlay = guarded(async () => {
     if (starting) return;
     if (recorder.active) return recorder.finish();
@@ -824,10 +846,7 @@
     else {
       if (scope === 'song' && !project.song.clips.length) { report(t('The song is empty. Place a pattern on a track first')); return; }
       if (scope === 'jam' && !P.jamOf(project).ticks) { report(t('Nothing is switched on. Click a light in the list first')); return; }
-      starting = true;
-      report(t('Preparing the sound'));
-      try { await player.play(scope, scope === 'song' && songView.cursor < P.songTicks(project) ? songView.cursor : 0); } finally { starting = false; }
-      report('');
+      return startPlaying();
     }
     showPlaying();
   });
@@ -1007,6 +1026,7 @@
       unsaved = true;
     }
     if (!(await projects.leave())) return;
+    projects.close();
     adopt(next);
     report([t('Opened {name}. Undo returns to your previous project', { name: file.name }), ...(unsaved ? [t('The browser could not store its imported audio, so keep the project file')] : [])].join('. '), unsaved);
   });
@@ -1135,7 +1155,6 @@
   });
 
   const saveAsFile = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], 'drum-project.json', 'application/json'));
-  $('project').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu(projects.menu(), x, y));
   $('file').onchange = openFile;
   $('export').onclick = () => {
     $('export-scope').options[0].textContent = t('Pattern {name}', { name: pattern().name });
@@ -1166,7 +1185,7 @@
   const SHORTCUTS = [
     [t('Everywhere'), [
       [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
-      [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('Close a menu or window'), 'Esc'], [t('This list'), '?'],
+      [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('Close a menu or window'), 'Esc'], [t('This list'), '?'],
     ]],
     [t('Melody'), [
       [t('Play notes'), 'A – L', 'W E', 'T Y U'], [t('Add a note'), t('Click')], [t('Move a note'), t('Drag')], [t('Change its length'), t('Drag its right edge')], [t('Delete notes'), t('Right-click')],
@@ -1207,9 +1226,10 @@
     else document.querySelector('dialog[open]')?.close();
   }, true);
   window.addEventListener('keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 's') {
+    const file = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && { s: projects.save, o: projects.browse }[e.key.toLowerCase()];
+    if (file) {
       e.preventDefault();
-      if (!e.repeat && !recorder.active && !document.querySelector('dialog[open]')) projects.save();
+      if (!e.repeat && !recorder.active && !document.querySelector('dialog[open]')) file();
       return;
     }
     if (typing(e.target) || document.querySelector('dialog[open]')) return;
@@ -1252,9 +1272,9 @@
   window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); else if (tab === 'melody') loopView.renderRoll(); });
 
   const openLibrary = self.createLibrary({ element, guarded });
-  const shelf = self.createShelf({ samples, onChange: () => loopView.refreshPicker() });
+  const shelf = self.createShelf({ samples, onChange: () => { loopView.refreshPicker(); if (project) projects.show(); } });
   const favorites = self.createFavorites({ element, shelf, preferences, savePreferences, askName });
-  const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, getProject: () => project, adopt, become, saveAsFile, chooseFile: () => $('file').click() });
+  const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, openMenu, openBelow, getProject: () => project, adopt, become, saveAsFile, chooseFile: () => $('file').click() });
   const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: addBeat });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {

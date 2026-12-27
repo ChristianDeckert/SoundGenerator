@@ -45,16 +45,27 @@
     };
   }
 
-  function createProjects({ element, guarded, report, shelf, favorites, samples, recorder, askName, getProject, adopt, become, saveAsFile, chooseFile }) {
-    const dialog = $('projects-dialog');
-    let chosen = null;
+  function createProjects({ element, guarded, report, shelf, favorites, samples, recorder, askName, openMenu, openBelow, getProject, adopt, become, saveAsFile, chooseFile }) {
+    const dialog = $('projects-dialog'), contents = new WeakMap();
 
     const current = () => shelf.get(getProject().id);
     const say = (text) => { $('projects-hint').textContent = text; };
 
+    function contentOf(item) {
+      if (!contents.has(item)) contents.set(item, P.contentOf(item.project));
+      return contents.get(item);
+    }
     function changed() {
       const saved = current();
-      return saved ? P.contentOf(getProject()) !== P.contentOf(saved.project) : !P.isUntouched(getProject());
+      return saved ? P.contentOf(getProject()) !== contentOf(saved) : !P.isUntouched(getProject());
+    }
+
+    // The name in the header, and whether there is something to save.
+    function show() {
+      const unsaved = changed();
+      $('project-name').textContent = current()?.name ?? t('Untitled');
+      $('project-changed').hidden = !unsaved;
+      $('save').classList.toggle('idle', !unsaved);
     }
 
     // Returns the saved item, or null when no name was given.
@@ -69,14 +80,18 @@
       if (item) report(t('Saved {name} in this browser', { name: item.name }));
     });
 
-    const saveCopy = guarded(async () => {
+    const saveCopy = async () => {
       await recorder().finish();
       const wanted = await askName(t('Save a copy'), t('{name} copy', { name: current().name }).slice(0, 40));
       if (!wanted) return;
       const id = P.newId('j'), { name } = await shelf.put({ id, kind: 'project', name: P.uniqueName(wanted, shelf.list('project')), project: { ...getProject(), id } });
       become(id);
       report(t('Saved {name}. You are working on the copy now', { name }));
-    });
+    };
+    const duplicate = (item) => {
+      const id = P.newId('j');
+      return shelf.put({ id, kind: 'project', name: P.uniqueName(t('{name} copy', { name: item.name }).slice(0, 40), shelf.list('project')), project: { ...item.project, id } });
+    };
 
     // Asks what to do with unsaved changes. Returns false when the user wants to stay.
     async function leave() {
@@ -87,11 +102,12 @@
       return choice === 'drop' || (choice === 'save' && Boolean(await store()));
     }
 
-    const start = guarded(async () => {
+    const start = async () => {
       if (!(await leave())) return;
+      dialog.close();
       adopt(P.newProject(getProject().kits));
       report(t('Started a new project. Undo returns to the previous one'));
-    });
+    };
 
     const open = async (item) => {
       if (!(await leave())) return;
@@ -102,55 +118,65 @@
       else report(t('Opened {name}. Undo returns to your previous project', { name: item.name }));
     };
 
-    // ---- The list of projects ----
+    // ---- The drawer ----
 
     const when = (time) => new Date(time).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
-    function card(item) {
-      const { project } = item, { patterns, loops } = project, bars = Math.ceil(P.songTicks(project) / P.songBarTicks(project));
-      const facts = [item.id === getProject().id && t('Open now'), patterns.length === 1 ? t('1 pattern') : t('{n} patterns', { n: patterns.length }),
-        loops.length && (loops.length === 1 ? t('1 loop') : t('{n} loops', { n: loops.length })), project.song.clips.length && (bars === 1 ? t('Song: 1 bar') : t('Song: {n} bars', { n: bars }))].filter(Boolean);
-      const el = element('button', { onclick: () => { chosen = item.id; render(); $('projects-list').querySelector('[aria-pressed="true"]').focus(); } },
-        element('strong', { textContent: item.name }), element('span', { className: 'bpm', textContent: `${project.bpm} BPM` }),
-        element('span', { className: 'by', textContent: when(item.saved) }), element('span', { className: 'tags' }, ...facts.map((textContent) => element('i', { textContent }))));
-      el.setAttribute('aria-pressed', item.id === chosen);
-      return el;
+    function facts(project) {
+      const { patterns, loops } = project, bars = Math.ceil(P.songTicks(project) / P.songBarTicks(project));
+      const all = [patterns.length === 1 ? t('1 pattern') : t('{n} patterns', { n: patterns.length }),
+        loops.length && (loops.length === 1 ? t('1 loop') : t('{n} loops', { n: loops.length })), project.song.clips.length && (bars === 1 ? t('Song: 1 bar') : t('Song: {n} bars', { n: bars }))];
+      return element('span', { className: 'tags' }, ...all.filter(Boolean).map((textContent) => element('i', { textContent })));
+    }
+
+    // The page is covered, so problems are shown in the drawer as well.
+    const act = (action) => guarded(async () => {
+      try { await action(); } catch (error) { say(error.message); throw error; }
+      if (dialog.open) render();
+    });
+
+    function more(item) {
+      const mine = item === current(), b = element('button', { className: 'quiet icon', textContent: '⋯', title: t('Options') });
+      b.setAttribute('aria-haspopup', 'menu');
+      b.setAttribute('aria-label', t('Options for {name}', { name: item.name }));
+      b.onclick = () => openBelow(b, (x, y) => openMenu([[t('Rename'), act(() => favorites.rename(item))],
+        mine ? [t('Save a copy'), act(saveCopy)] : [t('Duplicate'), act(() => duplicate(item))], null, [t('Delete'), act(() => favorites.remove(item))]], x, y));
+      return b;
+    }
+
+    function row(item) {
+      const { project } = item;
+      return element('div', { className: 'project' }, element('button', { onclick: act(() => open(item)) },
+        element('strong', { textContent: item.name }), element('span', { className: 'bpm', textContent: `${project.bpm} BPM` }), element('span', { className: 'by', textContent: when(item.saved) }), facts(project)), more(item));
     }
 
     function render() {
-      const all = shelf.list('project');
-      if (!all.some((item) => item.id === chosen)) chosen = null;
-      $('projects-list').replaceChildren(...all.map(card));
-      $('projects-empty').hidden = all.length > 0;
-      $('projects-name').textContent = chosen ? shelf.get(chosen).name : '';
+      const item = current(), unsaved = changed(), others = shelf.list('project').filter((x) => x !== item);
+      const box = element('div', { className: 'open-project' }, element('strong', { textContent: item?.name ?? t('Untitled') }),
+        element('span', { className: 'by', textContent: !item ? t('Not saved yet') : unsaved ? t('Unsaved changes') : when(item.saved) }), facts(getProject()));
+      if (!item || unsaved) box.append(element('button', { className: 'primary', textContent: t('Save'), onclick: act(store) }));
+      $('projects-current').replaceChildren(box, ...(item ? [more(item)] : []));
+      $('projects-list').replaceChildren(...others.map(row));
+      $('projects-empty').hidden = others.length > 0;
       say(t('Saved in this browser only. Use Save as file for a backup'));
-      for (const id of ['projects-open', 'projects-rename', 'projects-delete']) $(id).disabled = !chosen;
     }
 
-    // The page behind the dialog is covered, so problems are shown in it as well.
-    const act = (action) => guarded(async () => {
-      try { await action(shelf.get(chosen)); } catch (error) { say(error.message); throw error; }
-    });
-    $('projects-open').onclick = act(open);
-    // The first click redraws the cards, so a dblclick is only seen by the list.
-    $('projects-list').ondblclick = (e) => { if (chosen && e.target.closest('button')) $('projects-open').click(); };
-    $('projects-rename').onclick = act(async (item) => { await favorites.rename(item); render(); });
-    $('projects-delete').onclick = act(async (item) => { if (await favorites.remove(item)) render(); });
+    $('projects-new').onclick = act(start);
+    $('projects-open-file').onclick = chooseFile;
+    $('projects-save-file').onclick = saveAsFile;
     $('projects-close').onclick = () => dialog.close();
+    // Only a press outside hits the dialog itself.
+    dialog.onclick = (e) => { if (e.target === dialog && e.offsetX > dialog.clientWidth) dialog.close(); };
+    $('save').onclick = save;
 
     const browse = guarded(async () => {
       await recorder().finish();
       await shelf.refresh();
-      chosen = current()?.id ?? null;
       render();
       dialog.showModal();
     });
+    $('project').onclick = browse;
 
-    return {
-      save, leave,
-      menu: () => [[t('New project'), start], [t('My projects'), browse], null,
-        [current() ? t('Save {name}', { name: current().name }) : t('Save project'), save], ...(current() ? [[t('Save a copy'), saveCopy]] : []), null,
-        [t('Open file'), chooseFile], [t('Save as file'), saveAsFile]],
-    };
+    return { save, leave, show, browse, close: () => dialog.close() };
   }
 
   root.createFavorites = createFavorites;
