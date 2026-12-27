@@ -13,6 +13,9 @@ body[data-tab="song"] { --accent: #7cc7f2; --on-accent: #082231; }
 [hidden] { display: none !important; }
 /* Dragging knobs, steps and blocks must not select the text around them. Safari needs the prefix, and fields stay editable. */
 body { -webkit-user-select: none; user-select: none; }
+/* No bouncing at the end of a scroll area. Areas inside the page still pass vertical scrolling on, or a phone could not scroll past them. */
+* { overscroll-behavior-x: none; }
+html, body, dialog, dialog *, #menu { overscroll-behavior-y: none; }
 input { -webkit-user-select: text; user-select: text; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--page); color: var(--text); font: 13px/1.4 var(--font); }
 h1 { font-size: 16px; font-weight: 700; margin: 0 8px 0 0; white-space: nowrap; }
@@ -220,6 +223,10 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 .audition { position: sticky; bottom: 0; display: flex; align-items: center; gap: 16px; padding: 12px 0 0; background: var(--panel); }
 .chosen { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .chosen span { min-height: 18px; color: var(--soft); font-size: 12px; }
+.star[aria-pressed="true"], .star[aria-pressed="true"]:hover { background: none; color: #ffd34d; }
+button.star.icon { font-size: 22px; line-height: 1; }
+.starters .favorite::before { content: "★ "; color: #ffd34d; }
+.starters .favorite[aria-pressed="true"]::before { color: inherit; }
 .mini-keys { display: flex; gap: 2px; touch-action: none; }
 .mini-keys button { width: 28px; height: 52px; padding: 0 0 6px; display: grid; align-items: end; justify-items: center; border-radius: 0 0 5px 5px; background: #dfe5e7; color: #22282b; font-size: 11px; font-weight: 600; }
 .mini-keys .black { height: 36px; background: #0c0f10; color: var(--soft); }
@@ -230,21 +237,21 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 #loop-dialog-close { position: absolute; top: 16px; right: 16px; }
 #loop-dialog .audition { bottom: -24px; margin-bottom: -24px; padding-bottom: 24px; }
 #loop-dialog { width: min(900px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; }
-#beat-dialog { width: min(860px, calc(100vw - 24px)); }
-#beat-dialog[open] { display: flex; flex-direction: column; gap: 10px; height: min(680px, calc(100vh - 24px)); }
-#beat-dialog h2 { margin: 0; }
-#beat-close { position: absolute; top: 16px; right: 16px; }
+dialog.browse { width: min(860px, calc(100vw - 24px)); }
+dialog.browse[open] { display: flex; flex-direction: column; gap: 10px; height: min(680px, calc(100vh - 24px)); }
+dialog.browse h2 { margin: 0; }
+:is(#beat-close, #projects-close) { position: absolute; top: 16px; right: 16px; }
 #beat-search { flex: none; padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: 8px; }
 .crumbs { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
 .crumbs button { height: 28px; padding: 0 12px; border-radius: 14px; }
-#beat-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 6px; padding: 2px; }
-#beat-list button { height: auto; min-height: 62px; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; text-align: left; }
-#beat-list :is(strong, .by) { overflow: hidden; text-overflow: ellipsis; }
-#beat-list strong { font-weight: 600; }
-#beat-list :is(.by, .bpm) { font-size: 12px; opacity: .7; }
-#beat-list .tags { grid-column: 1 / -1; display: flex; gap: 4px; margin-top: 3px; }
-#beat-list .tags i { padding: 1px 7px; border-radius: 9px; background: #00000038; font-size: 11px; font-style: normal; font-weight: 500; }
-#beat-list .tags i[data-style] { background: color-mix(in srgb, var(--tag) 14%, #14181a); color: var(--tag); }
+.cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 6px; padding: 2px; }
+.cards button { height: auto; min-height: 62px; padding: 8px 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; text-align: left; }
+.cards :is(strong, .by) { overflow: hidden; text-overflow: ellipsis; }
+.cards strong { font-weight: 600; }
+.cards :is(.by, .bpm) { font-size: 12px; opacity: .7; }
+.cards .tags { grid-column: 1 / -1; display: flex; gap: 4px; margin-top: 3px; }
+.cards .tags i { padding: 1px 7px; border-radius: 9px; background: #00000038; font-size: 11px; font-style: normal; font-weight: 500; }
+.cards .tags i[data-style] { background: color-mix(in srgb, var(--tag) 14%, #14181a); color: var(--tag); }
 .crumbs [data-style][aria-pressed="false"] { background: color-mix(in srgb, var(--tag) 14%, #1d2225); color: var(--tag); }
 .crumbs [data-style][aria-pressed="false"]:hover:enabled { background: color-mix(in srgb, var(--tag) 26%, #1d2225); }
 .crumbs [data-style][aria-pressed="true"], .crumbs [data-style][aria-pressed="true"]:hover { background: var(--tag); color: #15191b; }
@@ -259,7 +266,7 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 [data-style="Hip-hop"] { --tag: #ffe066; }
 [data-style="Electronic"] { --tag: #5fdcf0; }
 [data-style="Shuffle"] { --tag: #7ee0a1; }
-#beat-list .playing .bpm::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 2px; background: currentColor; }
+.cards .playing .bpm::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 2px; background: currentColor; }
 #roll-scroller { flex: 1; min-width: 0; overflow: auto; }
 .roll-sheet { position: relative; width: max-content; }
 .roll-sheet canvas { flex: none; border-radius: 0; background: none; }
@@ -341,6 +348,7 @@ dialog { width: min(600px, calc(100vw - 24px)); padding: 24px; border: 0; border
 dialog::backdrop { background: #0b0d0ecc; }
 dialog h2 { font-size: 20px; margin-bottom: 16px; }
 dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; }
+#confirm-dialog { width: min(440px, calc(100vw - 24px)); }
 #name-dialog { width: min(400px, calc(100vw - 24px)); }
 #name-input { width: 100%; padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: 8px; }
 .dialog-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
@@ -408,6 +416,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
 /* On a big enough screen the page is a fixed frame: the grid or timeline scrolls inside it, the settings stay in view. */
 @media (min-width: 761px) and (min-height: 640px) {
   body { height: 100vh; }
+  * { overscroll-behavior-y: none; }
   main { min-height: 0; }
   .rack, .song, .melody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .rack .scroller { flex: 1; min-height: 0; overflow: auto; }
@@ -440,6 +449,8 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   /* Unlike hidden, clip lets the keys below the list stay in view while the page scrolls. */
   .melody { overflow: clip; }
   #loop-empty { overflow: visible; }
+  .audition .chosen { flex: 1 0 60%; }
+  .audition .primary { flex: 1; }
   .audition { z-index: 2; flex-wrap: wrap; gap: 8px 12px; padding-bottom: 12px; }
   .mini-keys { order: 1; flex: 1 0 100%; }
   .mini-keys button { flex: 1; width: auto; min-width: 0; }

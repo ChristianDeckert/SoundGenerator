@@ -150,6 +150,11 @@
   <a href="https://github.com/ChristianDeckert/SoundGenerator/blob/main/LICENSE.md" title="Free for noncommercial use">© 2026 Christian Deckert</a>
 </footer>
 <div id="menu" role="menu" hidden></div>
+<dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+  <h2 id="confirm-title"></h2>
+  <p id="confirm-text"></p>
+  <div class="dialog-end" id="confirm-choices"></div>
+</dialog>
 <dialog id="name-dialog" aria-labelledby="name-title"><form method="dialog">
   <h2 id="name-title"></h2>
   <input id="name-input" maxlength="40" required aria-labelledby="name-title">
@@ -169,16 +174,31 @@
   <p id="library-empty" hidden>No sound matches this search.</p>
   <div class="dialog-end"><p id="library-status" role="status"></p><button id="library-close">Close</button><button id="library-use" class="primary"></button></div>
 </dialog>
-<dialog id="beat-dialog" aria-labelledby="beat-dialog-title">
+<dialog id="projects-dialog" class="browse" aria-labelledby="projects-title">
+  <h2 id="projects-title">My projects</h2>
+  <button id="projects-close" class="quiet icon" title="Close" aria-label="Close">×</button>
+  <div id="projects-list" class="cards"></div>
+  <p id="projects-empty" hidden>No saved projects yet. Choose Project, Save project to keep the one you are working on.</p>
+  <div class="audition">
+    <div class="chosen"><strong id="projects-name"></strong><span id="projects-hint" role="status"></span></div>
+    <button id="projects-delete" class="quiet">Delete</button>
+    <button id="projects-rename">Rename</button>
+    <button id="projects-open" class="primary">Open</button>
+  </div>
+</dialog>
+<dialog id="beat-dialog" class="browse" aria-labelledby="beat-dialog-title">
   <h2 id="beat-dialog-title">Starter beats</h2>
   <button id="beat-close" class="quiet icon" title="Close" aria-label="Close">×</button>
   <input type="search" id="beat-search" placeholder="Search for a band, song or style" aria-label="Search">
   <div class="crumbs" id="beat-eras" role="group" aria-label="Decade"></div>
   <div class="crumbs" id="beat-tags" role="group" aria-label="Style"></div>
-  <div id="beat-list"></div>
-  <p id="beat-empty" hidden>No beat matches. Remove a filter or change the search.</p>
+  <div id="beat-list" class="cards"></div>
+  <p id="beat-empty" hidden></p>
   <div class="audition">
     <div class="chosen"><strong id="beat-name"></strong><span id="beat-hint" role="status"></span></div>
+    <button id="beat-star" class="star quiet icon" title="Favorite" aria-label="Favorite" hidden></button>
+    <button id="beat-delete" class="quiet" hidden>Delete</button>
+    <button id="beat-rename" hidden>Rename</button>
     <button id="beat-add" class="primary" disabled>Add beat</button>
   </div>
 </dialog>
@@ -188,9 +208,13 @@
   <div id="loop-picker">
     <div class="families" id="loop-families" data-hint="Choose an instrument to see its loops" role="group" aria-label="Instruments"></div>
     <div class="starters" id="loop-starters"></div>
+    <p id="loops-none" hidden>No favorites yet. Mark a loop with the star, or save your own in the loop options.</p>
     <div class="audition">
       <div class="chosen"><strong id="picked-name"></strong><span id="picked-hint" role="status"></span></div>
       <div class="mini-keys" id="mini-keys" data-hint="Try the chosen loop by playing its instrument here" aria-hidden="true"></div>
+    <button id="loop-star" class="star quiet icon" title="Favorite" aria-label="Favorite" hidden></button>
+    <button id="loop-delete" class="quiet" hidden>Delete</button>
+    <button id="loop-rename" hidden>Rename</button>
       <button id="loop-pick" data-hint="Add the chosen loop. It plays together with your beat" class="primary" disabled>Add loop</button>
     </div>
   </div>
@@ -240,6 +264,8 @@
 <script src="js/player.js"></script>
 <script src="library/index.js"></script>
 <script src="js/library.js"></script>
+<script src="js/shelf.js"></script>
+<script src="js/projects.js"></script>
 <script src="js/beatpicker.js"></script>
 <script src="js/song.js"></script>
 <script src="js/picker.js"></script>

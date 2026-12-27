@@ -194,22 +194,23 @@
     }
 
     // The first loop of a new project sets the tempo it feels right at.
-    function setsTempo(starter) { const { loops, song, patterns } = project(); return starter.style !== 'own' && !loops.length && !song.clips.length && patterns.length === 1; }
+    function setsTempo(starter) { const { loops, song, patterns } = project(); return (starter.style !== 'own' || starter.item) && !loops.length && !song.clips.length && patterns.length === 1; }
 
     // Always the same id, so of several quick clicks only the newest is rendered.
-    const draft = (starter) => ({ loop: { ...P.newLoop(project(), starter, loop()), id: 'preview' }, bpm: setsTempo(starter) ? starter.bpm : project().bpm });
+    const make = (starter) => (starter.item ? P.keptLoop(project(), starter.item.project, starter.name) : P.newLoop(project(), starter, loop()));
+    const draft = (starter) => ({ loop: { ...make(starter), id: 'preview' }, bpm: setsTempo(starter) ? starter.bpm : project().bpm });
 
     function add(starter) {
-      const { loops } = project(), like = loop(), empty = starter.style === 'own', retime = setsTempo(starter);
-      const made = P.newLoop(project(), starter, like), alike = (l) => family(l) === family(made) && (family(l) !== 'synth' || l.instrument === made.instrument);
-      const same = empty ? [] : loops.filter((l) => !l.muted && l.style !== 'own' && alike(l));
+      const { loops } = project(), like = loop(), kept = Boolean(starter.item), empty = starter.style === 'own' && !kept, retime = setsTempo(starter);
+      const made = make(starter), alike = (l) => family(l) === family(made) && (family(l) !== 'synth' || l.instrument === made.instrument);
+      const same = empty || kept ? [] : loops.filter((l) => !l.muted && l.style !== 'own' && alike(l));
       // Two generated pianos at once rarely help, so the new loop takes the place of its own kind. A melody written by hand plays on top.
       // Synths are made for layering, a lead over a pad, so only the same synth is replaced.
       for (const l of same) l.muted = true;
       if (retime) project().bpm = starter.bpm;
       loops.push(made);
       project().loop = made.id;
-      const note = empty ? t('Empty loop added. Click in the grid to add notes') : like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
+      const note = empty ? t('Empty loop added. Click in the grid to add notes')  : kept && like ? [t('{name} added', { name: made.name }), clash()].filter(Boolean).join('. ') : like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
         : retime ? t('{name} added, tempo set to {bpm} BPM', { name: made.name, bpm: starter.bpm }) : t('{name} added', { name: made.name });
       // First in the line, because a narrow footer cuts off the end.
       changed(same.length ? `${t('Switched off: {names}', { names: same.map((l) => l.name).join(', ') })}. ${note}` : note);
@@ -316,6 +317,13 @@
       changed();
     }
 
+    const keep = app.guarded(async () => {
+      const l = loop();
+      if (!l.notes.length) { report(t('This loop is still empty'), true); return; }
+      const item = await app.favorites.save('loop', l.name, P.loopAlone(project(), l));
+      if (item) report(t('Saved {name}. You find it in Add loop, Favorites', { name: item.name }));
+    });
+
     function remove() {
       const l = loop(), { loops, song } = project(), at = loops.indexOf(l), blocks = song.clips.length;
       loops.splice(at, 1);
@@ -326,7 +334,7 @@
     }
 
     function openOptions(x, y) {
-      app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], null,
+      app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save to favorites'), keep], null,
         [t('Use these chords in all loops'), shareChords], [t('Reset sound'), () => { loop().tone = M.toneOf(loop().instrument); changed(); }], null, [t('Delete'), remove]], x, y);
     }
 
@@ -502,7 +510,7 @@
     }
 
     return {
-      render, renderRoll, renderList, prepareKeys, keydown, type, release, releaseAll, add, closePicker: () => picker.close(),
+      render, renderRoll, renderList, prepareKeys, keydown, type, release, releaseAll, add, closePicker: () => picker.close(), refreshPicker: () => picker.refresh(),
       current: loop,
       changeMeter(meter) { const l = loop(); if (l) { l.meter = meter; rewrite(); } },
       showPlayhead(tick) {

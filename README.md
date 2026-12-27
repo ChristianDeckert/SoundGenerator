@@ -32,7 +32,8 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Mixer:** the selected drum's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
 - **Reverb and delay:** shared by all channels, with a knob on each for how much goes in. The delay follows the tempo
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
-- **Saving:** your work is kept in the browser, and **Project**, **Save project** writes it to a file, including imported audio
+- **Saving:** save projects in the browser and manage them under **Project**, **My projects**, including imported audio. **Save as file** writes a backup or takes a project to another computer
+- **Favorites:** mark ready-made beats and loops with a star, or save your own to use them in later projects
 - **Explanations:** point at any knob, slider or menu, and the line at the bottom left says in plain words what it does
 - **English and German:** follows your browser's language; add `?lang=de` or `?lang=en` to the address to choose
 
@@ -96,6 +97,7 @@ node tools/build-library.js
 | `js/player.js` | Playback |
 | `js/take.js` | Timing of recorded notes and microphone sound |
 | `js/picker.js` | List of ready-made loops with preview |
+| `js/shelf.js`, `js/projects.js` | Stores and manages saved projects and favorites |
 | `js/beatpicker.js` | List of starter beats with filters and preview |
 | `js/recorder.js`, `js/mic.js` | Record button, microphone and its settings |
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |

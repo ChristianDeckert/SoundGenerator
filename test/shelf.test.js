@@ -1,0 +1,63 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const P = require('../js/project.js');
+const { BEATS } = require('../js/beats.js');
+const M = require('../js/melody.js');
+
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const hits = (project, pattern) => project.rows.flatMap((r) => Object.entries(pattern.notes[r.id] ?? {}).map(([tick, v]) => `${r.instrument} ${r.sample ?? ''} ${tick} ${v}`)).sort();
+
+test('every project has an id, also an old one', () => {
+  const old = copy(P.newProject());
+  delete old.id;
+  assert.equal(typeof P.validate(old).id, 'string');
+  assert.notEqual(P.newProject().id, P.newProject().id);
+});
+
+test('a kept beat is a valid project and plays the same steps in another one', () => {
+  for (const beat of BEATS) {
+    const from = P.newProject(), pattern = P.addStarter(from, beat), kept = P.validate(copy(P.beatAlone(from, pattern)));
+    const to = P.newProject();
+    to.rows = to.rows.slice(0, 2);
+    to.patterns[0].notes = {};
+    const added = P.addKeptBeat(to, kept, 'Mine');
+    P.validate(copy(to));
+    assert.deepEqual(hits(to, added), hits(from, pattern), beat.name);
+    assert.equal(added.name, 'Mine');
+    assert.equal(P.addKeptBeat(to, kept, 'Mine').name, 'Mine 2');
+  }
+});
+
+test('a kept beat keeps two rows of the same drum and imported audio apart', () => {
+  const from = P.newProject(), pattern = from.patterns[0];
+  from.rows.push(P.newRow('kick', from), P.newSampleRow('sA', 'Clap', from), P.newSampleRow('sB', 'Snap', from));
+  from.rows.slice(-3).forEach((r, i) => { pattern.notes[r.id] = { [i * 24]: 100 }; });
+  const kept = P.beatAlone(from, pattern), to = P.newProject(), before = to.rows.length, added = P.addKeptBeat(to, kept, 'B');
+  assert.deepEqual([...P.samplesIn(kept)], ['sA', 'sB']);
+  assert.equal(to.rows.length, before + 3);
+  assert.deepEqual(hits(to, added), hits(from, pattern));
+  assert.equal(new Set(to.rows.map((r) => r.mixer)).size, to.rows.length);
+});
+
+test('a kept loop keeps its notes and sound', () => {
+  const from = P.newProject(), loop = P.newLoop(from, M.STARTERS[0]);
+  loop.muted = true; loop.tone.drive = 0.7;
+  from.loops.push(loop); from.loop = loop.id;
+  const kept = P.validate(copy(P.loopAlone(from, loop))), to = P.newProject(), added = P.keptLoop(to, kept, 'Mine');
+  to.loops.push(added); to.loop = added.id;
+  P.validate(copy(to));
+  assert.deepEqual([added.notes, added.tone, added.muted, added.name], [loop.notes, loop.tone, false, 'Mine']);
+  assert.notEqual(added.id, loop.id);
+});
+
+test('unsaved changes are noticed, but choosing something is none', () => {
+  const p = P.newProject();
+  assert.ok(P.isUntouched(copy(p)));
+  const before = P.contentOf(p);
+  p.metronome = true; p.solo = p.rows[0].id;
+  assert.equal(P.contentOf(p), before);
+  assert.ok(P.isUntouched(p));
+  p.bpm = 99;
+  assert.notEqual(P.contentOf(p), before);
+  assert.ok(!P.isUntouched(p));
+});

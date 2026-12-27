@@ -74,7 +74,10 @@
     }
 
     async function keep(id) {
-      await settled((await files('readwrite')).put({ ...loaded.get(id).file, added: Date.now() }));
+      const store = await files('readwrite'), { transaction } = store;
+      store.put({ ...loaded.get(id).file, added: Date.now() });
+      // A full disk can fail the transaction after the request has succeeded.
+      await new Promise((resolve, reject) => { transaction.oncomplete = resolve; transaction.onabort = transaction.onerror = () => reject(transaction.error); });
     }
 
     async function load(ids) {

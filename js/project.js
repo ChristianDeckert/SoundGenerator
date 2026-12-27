@@ -103,16 +103,67 @@
     return pattern;
   }
 
-  // Loops for piano, guitar, strings, bass and synths. They take over the key and chords of `like`, so they fit together.
-  function newLoop(project, starter, like = null) {
-    const used = new Set([...project.rows, ...project.loops, ...project.song.tracks].map((x) => x.mixer)), { mode, chords } = M.PROGRESSIONS[starter.progression];
+  function uniqueName(name, others) {
+    const used = new Set(others.map((x) => x.name));
+    let out = name;
+    for (let n = 2; used.has(out); n++) out = `${name} ${n}`;
+    return out;
+  }
+
+  // A single beat or loop to keep for later, as a small project of its own.
+  function excerpt(project, parts) {
+    return structuredClone({ ...project, id: newId('j'), kits: project.kits.filter((k) => k.id === project.sound), solo: null, metronome: false, mixer: newMixer(), song: newSong(), rows: [], loops: [], loop: null, withBeat: true, ...parts });
+  }
+  const rowsWithSteps = (project, pattern) => project.rows.filter((r) => Object.keys(pattern.notes[r.id] ?? {}).length);
+  function beatAlone(project, pattern) {
+    const rows = rowsWithSteps(project, pattern);
+    return excerpt(project, { rows: rows.map((r) => ({ ...r, muted: false })), patterns: [{ ...pattern, notes: Object.fromEntries(rows.map((r) => [r.id, pattern.notes[r.id]])) }], current: pattern.id });
+  }
+  function loopAlone(project, loop) {
+    const pattern = newPattern({ patterns: [] });
+    return excerpt(project, { patterns: [pattern], current: pattern.id, loops: [{ ...loop, muted: false }], loop: loop.id });
+  }
+
+  // Like a starter beat, a kept beat is played by the drums of the project. Only drums it does not have are added.
+  function addKeptBeat(project, kept, name) {
+    const [{ notes, meter, steps, bars }] = kept.patterns, pattern = newPattern(project, { meter, steps, bars }), taken = new Set();
+    for (const row of kept.rows) {
+      let own = project.rows.find((r) => !taken.has(r) && r.instrument === row.instrument && r.sample === row.sample);
+      if (!own) project.rows.push((own = { ...structuredClone(row), id: newId('r'), mixer: newRow('kick', project).mixer }));
+      taken.add(own);
+      pattern.notes[own.id] = { ...notes[row.id] };
+    }
+    pattern.name = uniqueName(name, project.patterns);
+    project.patterns.push(pattern);
+    project.current = pattern.id;
+    return pattern;
+  }
+
+  const freeLoopMixer = (project) => {
+    const used = new Set([...project.rows, ...project.loops, ...project.song.tracks].map((x) => x.mixer));
     let mixer = FIRST_LOOP_MIXER;
     while (used.has(mixer)) mixer++;
+    return Math.min(99, mixer);
+  };
+  const keptLoop = (project, kept, name) => ({ ...structuredClone(kept.loops[0]), id: newId('l'), name, mixer: freeLoopMixer(project) });
+
+  // For comparing: what was made, without what is only selected or switched on for listening.
+  const contentOf = ({ id, current, loop, solo, metronome, ...content }) => JSON.stringify(content);
+  function isUntouched(project) {
+    const plain = (p) => { const ids = new Map(); return contentOf(p).replace(/"[a-z][0-9a-z]{9,}"/g, (id) => ids.get(id) ?? (ids.set(id, `"#${ids.size}"`), ids.get(id))); };
+    return plain(project) === plain(newProject(project.kits));
+  }
+
+  const namesOfAudio = (project, ids) => [...new Set([...project.rows.filter((r) => ids.includes(r.sample)), ...project.song.audio.filter((a) => ids.includes(a.id))].map((x) => x.name))];
+
+  // Loops for piano, guitar, strings, bass and synths. They take over the key and chords of `like`, so they fit together.
+  function newLoop(project, starter, like = null) {
+    const { mode, chords } = M.PROGRESSIONS[starter.progression];
     const { key, bars, progression } = like ?? starter;
     const loop = {
       id: newId('l'), name: t(starter.name), instrument: starter.instrument, style: starter.style, key, mode: like?.mode ?? mode, progression, bars,
       chords: like ? [...like.chords] : M.fitChords(chords, bars), meter: like?.meter ?? '4/4', energy: 0.5, octave: 0, seed: 1, edited: false,
-      tone: M.toneOf(starter.instrument), pan: 0, volume: 1, mixer: Math.min(99, mixer), muted: false, notes: [],
+      tone: M.toneOf(starter.instrument), pan: 0, volume: 1, mixer: freeLoopMixer(project), muted: false, notes: [],
     };
     writeLoop(loop);
     return loop;
@@ -142,7 +193,7 @@
   }
 
   function newProject(kits = []) {
-    const project = { version: VERSION, mixer: newMixer(), song: newSong(), bpm: 120, swing: 0, humanize: 15, metronome: false, sound: '80s', kits, solo: null, rows: [], patterns: [], current: null, loops: [], loop: null, withBeat: true };
+    const project = { version: VERSION, id: newId('j'), mixer: newMixer(), song: newSong(), bpm: 120, swing: 0, humanize: 15, metronome: false, sound: '80s', kits, solo: null, rows: [], patterns: [], current: null, loops: [], loop: null, withBeat: true };
     for (const id of ['kick', 'snare', 'hatClosed', 'hatOpen', 'tomHigh', 'tomMid', 'tomFloor', 'crash', 'ride', 'sideStick']) project.rows.push(newRow(id, project));
     addStarter(project, STARTERS[0]);
     return project;
@@ -332,10 +383,13 @@
   function validate(p) {
     const check = (ok, what) => { if (!ok) throw new Error(t('This is not a valid drum project ({what})', { what })); };
     upgrade(p);
+    // Projects from before they could be saved in the browser have no id.
+    if (p && typeof p === 'object') p.id ??= newId('j');
     const within = (v, low, high) => Number.isFinite(v) && v >= low && v <= high;
     const tweakOk = (t) => t && Object.entries(t).every(([k, v]) => k in NEUTRAL && within(v, -12, 12));
     check(p && typeof p === 'object', 'no project data');
     check(p.version === VERSION, `unsupported version ${p.version}`);
+    check(typeof p.id === 'string', 'project id');
     check(within(p.bpm, 40, 240) && within(p.swing, 0, 100) && within(p.humanize, 0, 100) && typeof p.metronome === 'boolean', 'tempo settings');
     check(Array.isArray(p.kits) && p.kits.every((k) => typeof k.id === 'string' && typeof k.name === 'string' && Object.hasOwn(STYLES, k.base) && k.tweaks && Object.values(k.tweaks).every(tweakOk)), 'saved sounds');
     check(Object.hasOwn(STYLES, p.sound) || p.kits.some((k) => k.id === p.sound), 'reference sound');
@@ -374,7 +428,7 @@
     return p;
   }
 
-  const api = { PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

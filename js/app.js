@@ -52,11 +52,11 @@
   const problemOf = (error) => (error.plain ? error.message : t("That didn't work: {problem}", { problem: t(error.message) }));
   const guarded = (action) => async (...args) => { try { return await action(...args); } catch (error) { fail(error); } };
 
-  // Settings of this browser, not of the project. mic: the chosen microphone. shift: milliseconds by which recordings are moved earlier.
-  const preferences = { countIn: true, overwrite: true, snap: true, mic: { id: '', label: '' }, shift: 0 };
+  // Settings of this browser, not of the project. stars: ready-made beats and loops marked as favorites. mic: the chosen microphone. shift: milliseconds by which recordings are moved earlier.
+  const preferences = { countIn: true, overwrite: true, snap: true, mic: { id: '', label: '' }, shift: 0, stars: [] };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFERENCES)) ?? {};
-    for (const [key, ok] of Object.entries({ countIn: (v) => typeof v === 'boolean', overwrite: (v) => typeof v === 'boolean', snap: (v) => typeof v === 'boolean', mic: (v) => typeof v?.id === 'string' && typeof v.label === 'string', shift: (v) => Math.abs(v) <= 200 })) {
+    for (const [key, ok] of Object.entries({ countIn: (v) => typeof v === 'boolean', overwrite: (v) => typeof v === 'boolean', snap: (v) => typeof v === 'boolean', mic: (v) => typeof v?.id === 'string' && typeof v.label === 'string', shift: (v) => Math.abs(v) <= 200, stars: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })) {
       if (key in saved) { if (ok(saved[key])) preferences[key] = saved[key]; else console.error(`Ignored the stored setting ${key}`, saved[key]); }
     }
   } catch (error) { console.error(error); }
@@ -87,7 +87,7 @@
 
   function store() {
     try { localStorage.setItem(STORAGE, savedState); } catch (error) {
-      fail(new Error(t('the browser could not keep your changes ({problem}). Use Save project', { problem: error.message })));
+      fail(new Error(t('the browser could not keep your changes ({problem}). Use Save as file', { problem: error.message })));
     }
   }
 
@@ -127,6 +127,14 @@
     if (!selection.size && active) selection.add(active);
     renderAll();
     prepare();
+  }
+
+  // The project continues as a saved copy. The steps to undo belong to it from now on, or undoing would lead back to the original.
+  function become(id) {
+    const rename = (state) => state.replaceAll(`"id":"${project.id}"`, `"id":"${id}"`);
+    past = past.map(rename); future = future.map(rename); savedState = rename(savedState);
+    project.id = id;
+    store();
   }
 
   function travel(from, to) {
@@ -219,7 +227,7 @@
 
   function openPatternMenu(x, y) {
     const p = pattern();
-    openMenu([[t('Rename'), () => renamePattern(p)], [t('Duplicate'), () => addPattern(p)], [t('Add to song'), () => songView.append(p)],
+    openMenu([[t('Rename'), () => renamePattern(p)], [t('Duplicate'), () => addPattern(p)], [t('Add to song'), () => songView.append(p)], [t('Save to favorites'), () => saveBeat(p)],
       ...(project.patterns.length > 1 ? [null, [t('Delete'), deletePattern]] : [])], x, y);
   }
 
@@ -538,7 +546,7 @@
     try { await samples.add(id, file.name, await file.arrayBuffer(), whole); } catch (error) { console.error(error); problems.push(error.message); return false; }
     try { await samples.keep(id); } catch (error) {
       console.error(error);
-      problems.push(t('{name} works until you close this page, because the browser could not store it. Use Save project to keep it', { name: file.name }));
+      problems.push(t('{name} works until you close this page, because the browser could not store it. Use Save as file to keep it', { name: file.name }));
     }
     return true;
   }
@@ -988,6 +996,8 @@
     let data;
     try { data = JSON.parse(await file.text()); } catch { throw new Error(t('{name} is not a drum project file', { name: file.name })); }
     const { audio = {}, ...next } = P.validate(data);
+    // A file may be older than the project saved in the browser, so it never replaces that one.
+    next.id = P.newId('j');
     const ids = P.samplesIn(next);
     await samples.unpack(audio);
     if ([...ids].some((id) => !samples.has(id))) throw new Error(t('{name} does not contain all of its imported audio', { name: file.name }));
@@ -996,10 +1006,16 @@
       console.error(error);
       unsaved = true;
     }
-    await recorder.finish();
+    if (!(await projects.leave())) return;
     adopt(next);
     report([t('Opened {name}. Undo returns to your previous project', { name: file.name }), ...(unsaved ? [t('The browser could not store its imported audio, so keep the project file')] : [])].join('. '), unsaved);
   });
+
+  // For a kept beat, which must not be added with silent drums.
+  async function loadAudio(kept) {
+    const names = P.namesOfAudio(kept, await samples.load(P.samplesIn(kept)));
+    if (names.length) throw new Error(t('the browser no longer has the audio of {names}', { names: names.join(', ') }));
+  }
 
   function restore() {
     let text = null;
@@ -1064,13 +1080,18 @@
     commit(); renderAll();
     report(removed ? t('Deleted pattern {name} and its {n} blocks in the song. Undo brings them back', { name: gone.name, n: removed }) : t('Deleted pattern {name}. Undo brings it back', { name: gone.name }));
   }
+  const saveBeat = guarded(async (p) => {
+    if (!P.rowsWithSteps(project, p).length) { report(t('This beat is still empty'), true); return; }
+    const item = await favorites.save('beat', p.name.length > 2 ? p.name : t('My beat'), P.beatAlone(project, p));
+    if (item) report(t('Saved {name}. You find it in Starter beats, Favorites', { name: item.name }));
+  });
   function addBeat(starter) {
-    const added = P.addStarter(project, starter);
+    const added = starter.item ? P.addKeptBeat(project, starter.item.project, starter.name) : P.addStarter(project, starter);
     // The tempo belongs to the whole project, so an arranged song keeps its own.
     const retime = starter.bpm && !project.song.clips.length && !project.loops.length;
     if (retime) project.bpm = starter.bpm;
     commit(); renderAll();
-    const facts = { beat: starter.artist ? t('Like {artist}: {track}', starter) : t(starter.name), name: added.name, bpm: starter.bpm };
+    const facts = { beat: starter.artist ? t('Like {artist}: {track}', starter) : starter.item ? starter.name : t(starter.name), name: added.name, bpm: starter.bpm };
     report(retime ? t('{beat} added as pattern {name}, tempo set to {bpm} BPM', facts) : starter.bpm ? t('{beat} added as pattern {name}. It was made for {bpm} BPM', facts) : t('{beat} added as pattern {name}', facts));
   }
   // Safari opens a file window only from a click, so importing cannot be an entry of a select.
@@ -1113,9 +1134,8 @@
     saveFile([wavOf(buffer)], P.isSample(row) ? `${safe(nameOf(row))}_v${auditionVelocity}.wav` : `${safe(nameOf(row))}_${safe(soundName())}_v${auditionVelocity}_rr${variation + 1}.wav`, 'audio/wav');
   });
 
-  const newProject = () => { adopt(P.newProject(project.kits)); report(t('Started a new project. Undo returns to the previous one')); };
-  const saveProject = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], 'drum-project.json', 'application/json'));
-  $('project').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu([[t('New project'), newProject], [t('Open project'), () => $('file').click()], [t('Save project'), saveProject]], x, y));
+  const saveAsFile = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], 'drum-project.json', 'application/json'));
+  $('project').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu(projects.menu(), x, y));
   $('file').onchange = openFile;
   $('export').onclick = () => {
     $('export-scope').options[0].textContent = t('Pattern {name}', { name: pattern().name });
@@ -1146,7 +1166,7 @@
   const SHORTCUTS = [
     [t('Everywhere'), [
       [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
-      [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('This list'), '?'],
+      [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('Close a menu or window'), 'Esc'], [t('This list'), '?'],
     ]],
     [t('Melody'), [
       [t('Play notes'), 'A – L', 'W E', 'T Y U'], [t('Add a note'), t('Click')], [t('Move a note'), t('Drag')], [t('Change its length'), t('Drag its right edge')], [t('Delete notes'), t('Right-click')],
@@ -1177,8 +1197,21 @@
   document.addEventListener('focusin', (e) => showHint(e.target));
 
   const typing = (el) => el.matches('input:not([type=range]):not([type=checkbox]), select, textarea');
+  // Escape closes the topmost menu or window, one per press. The browser never gets it: it would also leave full screen or empty a search field.
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') dismissMenu();
+    if (e.key !== 'Escape' || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    if (!$('menu').hidden) dismissMenu();
+    else document.querySelector('dialog[open]')?.close();
+  }, true);
+  window.addEventListener('keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 's') {
+      e.preventDefault();
+      if (!e.repeat && !recorder.active && !document.querySelector('dialog[open]')) projects.save();
+      return;
+    }
     if (typing(e.target) || document.querySelector('dialog[open]')) return;
     const key = e.key.toLowerCase(), held = e.metaKey || e.ctrlKey || e.altKey, row = AUDITION_KEYS.includes(key) && project.rows[AUDITION_KEYS.indexOf(key)];
     if (key === 'r' && !held) { if (!e.repeat) toggleRecord(); return; }
@@ -1219,7 +1252,10 @@
   window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); else if (tab === 'melody') loopView.renderRoll(); });
 
   const openLibrary = self.createLibrary({ element, guarded });
-  const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, getProject: () => project, add: addBeat });
+  const shelf = self.createShelf({ samples, onChange: () => loopView.refreshPicker() });
+  const favorites = self.createFavorites({ element, shelf, preferences, savePreferences, askName });
+  const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, getProject: () => project, adopt, become, saveAsFile, chooseFile: () => $('file').click() });
+  const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: addBeat });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
     project: () => project, commit, report, guarded, element, explain, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
@@ -1227,7 +1263,7 @@
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     editLoop(id) { project.loop = id; commit(); openTab('melody'); },
     get songView() { return songView; }, get loopView() { return loopView; }, get mic() { return mic; }, get recorder() { return recorder; },
-    preferences, savePreferences, hold, phone, hasAudio, missing, pattern, toggleRecord, showPlaying, showHistory, closeMenu,
+    preferences, savePreferences, favorites, hold, phone, hasAudio, missing, pattern, toggleRecord, showPlaying, showHistory, closeMenu,
     tab: () => tab, scope: () => scope, loop: () => loopView.current(), velocity: () => auditionVelocity,
     paint(row, tick) { paintStep(stepAt(row, tick), row); if (row.id === active) renderGraph(); },
     // Unlike a full redraw, this keeps the keyboard focus.
@@ -1250,13 +1286,20 @@
     const { next, problem } = restore();
     let trouble = problem;
     try {
-      const missing = await samples.load(P.samplesIn(next));
-      const names = [...new Set([...next.rows.filter((r) => missing.includes(r.sample)), ...next.song.audio.filter((a) => missing.includes(a.id))].map((x) => x.name))];
+      const names = P.namesOfAudio(next, await samples.load(P.samplesIn(next)));
       if (names.length) trouble = t('The browser no longer has the audio of {names}. Import it again or open a saved project', { names: names.join(', ') });
-      if (!problem) await samples.tidy(P.samplesIn(next));
     } catch (error) {
       console.error(error);
       if (P.samplesIn(next).size) trouble = t('Your imported audio could not be loaded: {problem}', { problem: error.message });
+    }
+    try {
+      const unreadable = await shelf.refresh();
+      if (unreadable.length) trouble ??= t('These could not be read and are not shown: {names}', { names: unreadable.join(', ') });
+      // Audio of saved projects stays. If they cannot be read, nothing is deleted.
+      if (!problem) await samples.tidy(new Set([...P.samplesIn(next), ...shelf.audio()]));
+    } catch (error) {
+      console.error(error);
+      trouble ??= t('Your saved projects could not be loaded: {problem}', { problem: error.message });
     }
     adopt(next, { remember: false });
     if (trouble) report(trouble, true);
