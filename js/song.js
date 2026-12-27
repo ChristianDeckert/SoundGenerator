@@ -11,7 +11,7 @@
   function createSongView(app) {
     const { element, report, commit, player, samples } = app;
     const song = () => app.project().song;
-    let zoom = 24, brush = null, cursor = 0, clipboard = [], drag = null, selected = new Set();
+    let zoom = 24, brush = null, cursor = 0, clipboard = [], drag = null, selected = new Set(), taking = null;
 
     const px = (ticks) => (ticks / BEAT) * zoom;
     const length = (clip) => P.clipTicks(app.project(), clip);
@@ -70,7 +70,7 @@
 
     function renderTimeline() {
       const project = app.project(), bar = P.songBarTicks(project), end = P.songTicks(project);
-      const bars = Math.max(MIN_BARS, Math.ceil(Math.max(end, cursor) / bar) + EXTRA_BARS), width = px(bars * bar);
+      const bars = Math.max(MIN_BARS, Math.ceil(Math.max(end, cursor, taking ? taking.start + taking.ticks : 0) / bar) + EXTRA_BARS), width = px(bars * bar);
       const sheet = $('song-sheet'), every = [1, 2, 4, 8, 16, 32].find((n) => px(bar) * n >= 34) ?? 32;
       sheet.style.setProperty('--time', `${width}px`);
       sheet.style.setProperty('--bar', `${px(bar)}px`);
@@ -85,6 +85,7 @@
       drawMarkers();
       $('tracks').replaceChildren(...project.song.tracks.map(trackRow));
       for (const clip of project.song.clips) laneOf(clip.track).append(clipElement(clip));
+      sheetEnd = bars * bar;
       $('song-hint').hidden = project.song.clips.length > 0;
       $('song-loop').setAttribute('aria-pressed', project.song.loop.on);
       showSelection();
@@ -95,6 +96,43 @@
       Object.assign($('loop-region').style, { left: `${px(loop.start)}px`, width: `${px(loop.end - loop.start)}px` });
       $('loop-region').classList.toggle('on', loop.on);
       $('song-cursor').style.left = `${px(cursor)}px`;
+    }
+
+    let sheetEnd = 0;
+    // The growing block of a microphone recording. Without a `track` it gets a new one, which is only drawn until the take is stored.
+    function showTake(next) {
+      const block = $('song-take'), fresh = !block || block.parentElement.parentElement.dataset.track !== (next?.track?.id ?? 'new');
+      taking = next;
+      if (!next) { if (block) renderTimeline(); return; }
+      if (next.start + next.ticks > sheetEnd - P.songBarTicks(app.project())) { renderTimeline(); return showTake(next); }
+      if (fresh) {
+        block?.remove();
+        $('tracks').querySelector('[data-track=new]')?.remove();
+        if (!next.track) $('tracks').append(trackRow({ ...P.newTrack(song()), id: 'new', name: t('Track {n}', { n: song().tracks.length + 1 }) }));
+        const lane = laneOf(next.track?.id ?? 'new'), el = element('div', { id: 'song-take', className: 'clip' }, element('span', { textContent: t('Recording') }));
+        lane.append(el);
+        el.style.left = `${px(next.start)}px`;
+        reveal(el, lane);
+      }
+      $('song-take').style.width = `${Math.max(4, px(next.ticks))}px`;
+    }
+
+    // Scrolls only the timeline, so the Record button stays on the screen of a phone.
+    function reveal(el, lane) {
+      const scroller = $('song-scroller'), box = scroller.getBoundingClientRect(), row = lane.getBoundingClientRect(), left = el.getBoundingClientRect().left, head = lane.parentElement.firstElementChild.offsetWidth;
+      if (row.bottom > box.bottom) scroller.scrollTop += row.bottom - box.bottom + 8;
+      else if (row.top < box.top + 28) scroller.scrollTop -= box.top + 28 - row.top;
+      if (left < box.left + head || left > box.right - 80) scroller.scrollLeft += left - box.left - head - 40;
+    }
+
+    // A finished microphone recording: its audio, its block and the change to the project in one step.
+    function addTake({ id, name, start, from, seconds, track }) {
+      const clip = { id: P.newId('c'), track, start, audio: id, from, seconds };
+      song().audio.push({ id, name });
+      song().clips.push(clip);
+      selected = new Set([clip.id]);
+      commit();
+      if (app.tab() === 'song') render();
     }
 
     const laneOf = (id) => $('tracks').querySelector(`[data-track="${id}"] .song-lane`);
@@ -522,6 +560,7 @@
         const id = P.newId('s'), name = app.titleOf(file);
         report(t('Importing {name}', { name }));
         if (!(await app.importFile(id, file, true, problems))) continue;
+        await app.recorder.finish();
         song().audio.push({ id, name });
         brush = { kind: 'audio', id };
         added.push(name);
@@ -540,7 +579,7 @@
     });
 
     return {
-      render, keydown, append, appendLoop, appendJam,
+      render, keydown, append, appendLoop, appendJam, showTake, addTake,
       get cursor() { return cursor; },
       showPlayhead(tick) {
         const head = $('song-playhead');

@@ -1,4 +1,4 @@
-// Piano, guitar and bass sounds. Self-contained, because its source text is also run inside a worker.
+// Piano, guitar, bass and synth sounds. Self-contained, because its source text is also run inside a worker.
 function createInstruments(SR) {
   'use strict';
 
@@ -139,6 +139,115 @@ function createInstruments(SR) {
     return [x, x];
   }
 
+  const WAVE = 2048, SINE = Float64Array.from({ length: WAVE }, (_, i) => Math.sin((TAU * i) / WAVE)), waves = new Map();
+
+  // One period of a saw that stops at 16 kHz. Overtones above half the sample rate would come back as wrong notes.
+  function sawWave(f) {
+    const top = clamp(Math.floor(16000 / f), 1, 500);
+    let wave = waves.get(top);
+    if (!wave) {
+      wave = new Float32Array(WAVE + 1);
+      for (let k = 1; k <= top; k++) for (let i = 0; i <= WAVE; i++) wave[i] += (0.6 / k) * SINE[(k * i) & (WAVE - 1)];
+      waves.set(top, wave);
+    }
+    return wave;
+  }
+
+  // Each voice is [cents, left, right, octave]. `bend` moves the pitch in cents; `width` turns the saws into pulses of that width.
+  function voices({ f, n, rng }, list, { bend, width } = {}) {
+    const L = new Float32Array(n), R = new Float32Array(n);
+    for (const [cents, l, r, ratio = 1] of list) {
+      const fv = f * ratio * 2 ** (cents / 1200), wave = sawWave(fv), read = (p) => { const k = Math.floor(p), x = p - k; return wave[k] * (1 - x) + wave[k + 1] * x; };
+      let at = rng() * WAVE, step = (fv / SR) * WAVE, apart = 0;
+      for (let i = 0; i < n; i++) {
+        if ((i & 31) === 0) { if (bend) step = (fv / SR) * WAVE * 2 ** (bend(i / SR) / 1200); if (width) apart = width(i / SR) * WAVE; }
+        const y = width ? read(at) - read((at + apart) % WAVE) : read(at);
+        L[i] += y * l; R[i] += y * r;
+        at += step;
+        while (at >= WAVE) at -= WAVE;
+      }
+    }
+    return [L, R];
+  }
+
+  const shaped = (channels, level) => { for (const x of channels) for (let i = 0; i < x.length; i++) x[i] *= level(i / SR); return channels; };
+  const vibrato = (cents) => (t) => clamp((t - 0.25) / 0.4, 0, 1) * cents * Math.sin(TAU * 5.3 * t);
+  // Falls from full level to the part that keeps sounding.
+  const settle = (keep, seconds) => (t) => keep + (1 - keep) * Math.exp(-t / seconds);
+
+  function sawLead(note) {
+    const open = (1500 + 4500 * note.v) * 2 ** ((note.bright - 0.5) * 3), fall = settle(0.45, 0.22), level = settle(0.35 + 0.6 * note.ring, 0.5);
+    const out = voices(note, [[0, 0.9, 0.9], [-9, 0.9, 0.3], [8, 0.3, 0.9]], { bend: vibrato(9) });
+    for (const x of out) { sweep(x, (t) => note.f * 1.5 + open * fall(t), 0.8); filter(x, 'high', note.f * 0.6); }
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.004)) * level(t));
+  }
+
+  function squareLead(note) {
+    const open = (1300 + 3600 * note.v) * 2 ** ((note.bright - 0.5) * 3), fall = settle(0.55, 0.15), level = settle(0.35 + 0.6 * note.ring, 0.4);
+    const out = voices(note, [[-3, 1, 0.45], [4, 0.45, 1]], { bend: vibrato(7), width: (t) => 0.44 + 0.06 * Math.cos(TAU * 0.6 * t) });
+    for (const x of out) sweep(x, (t) => note.f * 1.5 + open * fall(t), 1);
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.003)) * level(t));
+  }
+
+  // Seven saws side by side, the outer ones further apart in pitch and in stereo.
+  function supersaw(note) {
+    const open = (3000 + 6500 * note.v) * 2 ** ((note.bright - 0.5) * 3), fall = settle(0.6, 0.3), level = settle(0.3 + 0.65 * note.ring, 0.6);
+    const out = voices(note, [[0, 0.8, 0.8], [-4, 0.75, 0.45], [4, 0.45, 0.75], [-12, 0.3, 0.8], [12, 0.8, 0.3], [-21, 0.75, 0.15], [20, 0.15, 0.75]]);
+    for (const x of out) { filter(x, 'high', note.f * 0.8); sweep(x, (t) => note.f * 2 + open * fall(t), 1.2); }
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.006)) * level(t));
+  }
+
+  function warmPad(note) {
+    const open = (850 + 1100 * note.v) * 2 ** ((note.bright - 0.5) * 3), level = settle(0.5 + 0.5 * note.ring, 1.5);
+    const out = voices(note, [[-13, 1, 0.3], [-5, 0.35, 0.9], [6, 0.9, 0.35], [12, 0.3, 1], [2, 0.5, 0.5, 0.5]]);
+    // The filter drifts differently left and right, so a held chord keeps moving.
+    out.forEach((x, side) => { sweep(x, (t) => note.f * 1.2 + open * (1 - 0.5 * Math.exp(-t / 0.7)) * (1 + 0.3 * Math.sin(TAU * 0.21 * t + side * 1.9)), 1.2); filter(x, 'high', 60); });
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.16)) * level(t));
+  }
+
+  function synthPluck(note) {
+    const open = (2000 + 5500 * note.v) * 2 ** ((note.bright - 0.5) * 3), close = 0.12 * 2 ** ((note.ring - 0.5) * 2.5), long = 0.55 * 2 ** ((note.ring - 0.5) * 2.5);
+    const out = voices(note, [[-4, 0.9, 0.6], [4, 0.6, 0.9], [1, 0.3, 0.3, 2]]);
+    for (const x of out) sweep(x, (t) => note.f * 1.1 + open * Math.exp(-t / close), 0.6);
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.003)) * Math.exp(-t / long));
+  }
+
+  // The overtones of a struck bar: not whole multiples of the note, and the high ones fade first.
+  const BELL = [[1, 1, 1], [2, 0.5, 0.75], [3, 0.22, 0.6], [4.2, 0.4, 0.42], [5.43, 0.24, 0.3], [6.8, 0.2, 0.2], [8.6, 0.13, 0.13], [11.2, 0.1, 0.07]];
+  function synthBell({ f, pitch, v, n, bright, ring, rng }) {
+    const L = new Float32Array(n), R = new Float32Array(n), long = 2.4 * Math.exp(-(pitch - 60) * 0.018) * 2 ** ((ring - 0.5) * 2);
+    for (const [ratio, amp, last] of BELL) {
+      if (ratio * f > 16000) break;
+      const loud = amp * ratio ** ((bright - 0.5) * 2 + (v - 0.8) * 0.8), slow = long * last;
+      for (const [cents, l, r] of [[-1.6, 1, 0.5], [1.6, 0.5, 1]]) addPartial([L, R], [l, r], ratio * f * 2 ** (cents / 1200), loud, rng() * TAU, slow * 0.25, slow, 0.7);
+    }
+    return shaped([L, R], (t) => 1 - Math.exp(-t / 0.001));
+  }
+
+  // A long sine that drops into its note like a kick drum. Bending it adds the overtones that small speakers need.
+  function bass808({ f, v, n, bright, ring }) {
+    const x = new Float32Array(n), gain = (0.9 + 2 * v) * 2 ** ((bright - 0.5) * 3), long = 1.1 * 2 ** ((ring - 0.5) * 2.4), full = Math.tanh(gain);
+    let phase = 0;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR;
+      x[i] = (Math.tanh(gain * Math.sin(phase)) / full) * (1 - Math.exp(-t / 0.0015)) * Math.exp(-t / long);
+      phase += (TAU * (f + 170 * Math.exp(-t / 0.018))) / SR;
+    }
+    filter(x, 'low', 3500 + f * 2);
+    return [x, x];
+  }
+
+  // Detuned saws beat against each other above a steady, centered sine.
+  function reese(note) {
+    const { f, v, bright, ring } = note, open = (320 + 1100 * v) * 2 ** ((bright - 0.5) * 3), level = settle(0.4 + 0.6 * ring, 0.6);
+    const out = voices(note, [[-17, 1, 0.3], [16, 0.3, 1], [3, 0.6, 0.6]]);
+    for (const x of out) {
+      filter(x, 'high', f * 1.2); sweep(x, (t) => f * 1.5 + open * (1 + 0.45 * Math.sin(TAU * 0.4 * t + 0.6)), 0.75);
+      for (let i = 0; i < x.length; i++) x[i] += 0.95 * Math.sin((TAU * f * i) / SR);
+    }
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.004)) * level(t));
+  }
+
   // A plucked string as a delay loop: every trip loses a little level and, faster, its high frequencies.
   function pluck({ f, v, n, bright, ring, mute, rng }, s) {
     const period = SR / f, t60 = (mute ? s.muted : s.sustain * (110 / f) ** 0.45) * 2 ** ((ring - 0.5) * 2), t4k = (mute ? 0.05 : s.shine) * 2 ** ((bright - 0.5) * 2.4);
@@ -188,7 +297,7 @@ function createInstruments(SR) {
     return both(filter(filter(x, 'peak', 500, 0.9, -6), 'peak', 3200, 0.9, 5));
   }
 
-  // release: how fast a note stops. level: loudness in the mix. amp: which amplifier the loop runs through.
+  // release: how fast a note stops. level: loudness in the mix. late: seconds until a slow note is at its strongest. centered: removes the offset that Drive adds to lopsided waves. amp: which amplifier the loop runs through.
   const SOUNDS = {
     piano: { play: piano, release: 0.09, level: 0.095 }, epiano: { play: epiano, release: 0.11, level: 0.105 }, organ: { play: organ, release: 0.012, level: 0.13, sustained: true, leslie: true },
     strings: { play: strings, release: 0.22, level: 0.075, sustained: true }, brass: { play: brass, release: 0.07, level: 0.12, sustained: true },
@@ -199,6 +308,9 @@ function createInstruments(SR) {
     rock: { play: guitar(ROCK, (x) => filter(filter(x, 'high', 90), 'low', 5000)), release: 0.02, level: 0.2, amp: 'rock' },
     finger: { play: guitar(FINGER, lowEnd), release: 0.035, level: 0.19 }, pick: { play: guitar(PICK, (x) => filter(lowEnd(x), 'peak', 1500, 0.8, 4)), release: 0.03, level: 0.18 },
     slap: { play: slap, release: 0.02, level: 0.18 }, synth: { play: synthBass, release: 0.02, level: 0.17, sustained: true },
+    bass808: { play: bass808, release: 0.05, level: 0.19, sustained: true }, reese: { play: reese, release: 0.04, level: 0.17, sustained: true, centered: true },
+    sawLead: { play: sawLead, release: 0.07, level: 0.085, sustained: true, centered: true }, squareLead: { play: squareLead, release: 0.06, level: 0.09, sustained: true }, supersaw: { play: supersaw, release: 0.12, level: 0.087, sustained: true },
+    warmPad: { play: warmPad, release: 0.4, level: 0.089, sustained: true, late: 0.25 }, synthPluck: { play: synthPluck, release: 0.12, level: 0.105, sustained: true }, synthBell: { play: synthBell, release: 0.3, level: 0.1, sustained: true },
   };
 
   const cache = new Map();
@@ -213,9 +325,9 @@ function createInstruments(SR) {
       const f = hz(pitch) * 2 ** (((rng() - 0.5) * (SOUNDS[id].sustained ? 0 : 3)) / 1200);
       const channels = SOUNDS[id].play({ f, pitch, v: layer / 5, n: Math.round(length * SR), bright: tone.brightness, ring: tone.ring, mute, rng });
       // Even loudness over the keyboard: measured while the note is at its strongest.
-      const window = Math.min(channels[0].length, Math.round(0.25 * SR));
+      const from = Math.round((SOUNDS[id].late ?? 0) * SR), window = Math.min(channels[0].length - from, Math.round(0.25 * SR));
       let energy = 0;
-      for (let i = 0; i < window; i++) energy += channels[0][i] ** 2;
+      for (let i = from; i < from + window; i++) energy += channels[0][i] ** 2;
       found = { seconds: length, channels, gain: 1 / Math.sqrt(energy / window) * (mute ? 0.6 : 1) };
     }
     cache.set(key, found);
@@ -305,7 +417,7 @@ function createInstruments(SR) {
       R = b.map((y, i) => y * 0.95 + a[i] * 0.22);
     } else {
       [L, R] = sides[0];
-      if (tone.drive > 0) { warm(L, tone.drive ** 2); warm(R, tone.drive ** 2); }
+      if (tone.drive > 0) { warm(L, tone.drive ** 2); warm(R, tone.drive ** 2); if (sound.centered) for (const x of [L, R]) filter(x, 'high', 25); }
     }
     if (tone.chorus > 0) chorus([L, R], tone.chorus, sound.leslie);
     if (tone.space > 0) space([L, R], tone.space);

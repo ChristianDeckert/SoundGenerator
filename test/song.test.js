@@ -17,7 +17,7 @@ const project = () => {
 test('version 1 projects are upgraded', () => {
   const old = P.newProject();
   old.version = 1; delete old.song; delete old.mixer;
-  assert.equal(P.validate(old).version, 3);
+  assert.equal(P.validate(old).version, 4);
   assert.equal(old.song.tracks.length, 8);
 });
 

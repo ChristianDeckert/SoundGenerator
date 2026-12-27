@@ -2,7 +2,7 @@
 
 **Eat your beats.** A beat and loop generator for your browser.
 
-Create drum beats and piano, guitar and bass loops in your browser, then export them as WAV or MIDI for FL Studio and other music software. All instruments are synthesized on your computer, and a library of drum machine samples is included: no account, no uploads.
+Create drum beats and piano, guitar, bass and synth loops in your browser, then export them as WAV or MIDI for FL Studio and other music software. All instruments are synthesized on your computer, and a library of drum machine samples is included: no account, no uploads.
 
 ## Getting started
 
@@ -16,7 +16,7 @@ Or run it on your own computer:
    ```
 2. Open `index.html` in your browser. There is nothing to install or build, and it works offline.
 
-So far it has been tested in Chrome only.
+So far it has been tested in Chrome only. In some browsers, such as Firefox, recording a microphone may not work.
 
 ## Features
 
@@ -26,9 +26,11 @@ So far it has been tested in Chrome only.
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as drum rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists
-- **Melody loops:** 35 ready-made loops for keys, guitar (rock, bachata, acoustic and more) and bass, with 14 instruments and 35 playing styles. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
+- **Melody loops:** 49 ready-made loops for keys, guitar (rock, bachata, acoustic and more), bass and synth (trance, house, synthwave, trap, ambient), with 22 instruments and 48 playing styles. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
 - **Song timeline:** arrange patterns, loops and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, and loop a section
+- **Recording:** one button (R) for everything. In Beat you play drums into the pattern, in Melody notes into the open loop, and in Song your microphone onto the timeline (up to 10 minutes). It counts in one bar and repeats what you played, and one undo removes the whole take. The arrow next to the button has the options, including a level test and a timing correction for the microphone. Recordings stay on your computer
 - **Mixer:** the selected drum's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
+- **Reverb and delay:** shared by all channels, with a knob on each for how much goes in. The delay follows the tempo
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
 - **Saving:** your work is kept in the browser, and **Project**, **Save project** writes it to a file, including imported audio
 - **English and German:** follows your browser's language; add `?lang=de` or `?lang=en` to the address to choose
@@ -39,6 +41,7 @@ So far it has been tested in Chrome only.
 | --- | --- |
 | Show all shortcuts | ? |
 | Start or stop | Space |
+| Start or stop recording | R |
 | Switch between Beat, Melody and Song | 1, 2, 3 |
 | Show or hide the mixer | M |
 | Play one of the first nine rows | A S D F G H J K L |
@@ -51,7 +54,8 @@ So far it has been tested in Chrome only.
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
 | Choose which loops play along | Click the light next to their name (Melody) |
-| Play the open loop's instrument | A to L, with W E T Y U O P as black keys (Melody) |
+| Play the open loop's instrument | A to L, with W E T Y U O P as black keys, or the keys on the left; notes sound as long as you hold them (Melody) |
+| Add reverb or delay to a channel | Turn its knob in the mixer |
 | Add, move, lengthen or delete a note | Click, drag, drag its right edge, right-click |
 | Place a pattern, loop or audio in the song | Pick it on the left, then click a track, or drag it there |
 | Move or copy a block | Drag it, or Alt-drag for a copy |
@@ -86,13 +90,15 @@ node tools/build-library.js
 | `js/sounds.js` | Renders sounds in background workers |
 | `js/samples.js` | Reads and stores imported audio |
 | `js/project.js` | Rows, patterns, timing and project files |
-| `js/effects.js` | EQ, drive, compressor and limiter |
+| `js/effects.js` | EQ, drive, compressor, limiter, reverb and delay |
 | `js/player.js` | Playback |
+| `js/take.js` | Timing of recorded notes and microphone sound |
+| `js/recorder.js`, `js/mic.js` | Record button, microphone and its settings |
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |
 | `js/app.js` | Interface and the Beat workspace |
 | `js/beats.js` | Starter beats from three decades |
 | `js/melody.js` | Chords, playing styles and ready-made loops |
-| `js/instruments.js`, `js/loops.js` | Synthesizes piano, guitar and bass, in a background worker |
+| `js/instruments.js`, `js/loops.js` | Synthesizes piano, guitar, bass and synths, in a background worker |
 | `js/loopview.js` | Melody workspace with piano roll |
 | `js/song.js`, `js/mixer.js` | Song timeline and mixer |
 | `js/i18n.js` | German translation |

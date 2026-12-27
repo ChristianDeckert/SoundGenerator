@@ -9,6 +9,7 @@
   const LOOKAHEAD = 0.2;
   const SONG_SLICE = 24;
   const EDGE = 0.005;
+  const HISTORY = 3;
 
   const PROCESSOR = `const effects = (${root.createEffects})(sampleRate);
     registerProcessor('drum-strip', class extends AudioWorkletProcessor {
@@ -26,22 +27,65 @@
         if (++this.blocks === 16) { this.port.postMessage(this.peak); this.peak = 0; this.blocks = 0; }
         return true;
       }
+    });
+    registerProcessor('drum-shared', class extends AudioWorkletProcessor {
+      constructor({ processorOptions }) {
+        super();
+        this.shared = effects.createShared(processorOptions);
+        this.port.onmessage = ({ data }) => { if (data === 'clear') this.shared.clear(); else this.shared.set(data); };
+      }
+      process([reverb, delay], [[left, right]]) {
+        this.shared.process(reverb.length ? reverb : null, delay.length ? delay : null, left, right, left.length);
+        return true;
+      }
     });`;
 
-  function createPlayer({ sounds, samples, loops, getProject, getPattern, hasAudio, onError, onMissing, onEnd }) {
-    let audio = null, starting = null, master = null, input = null, timer = null, mode = null, tick = 0, nextTime = 0;
+  function createPlayer({ sounds, samples, loops, getProject, getPattern, hasAudio, onError, onMissing, onEnd, onBegin, onBroken, onInterrupted }) {
+    let audio = null, starting = null, master = null, input = null, shared = null, sends = null, sendsOpen = true, timer = null, mode = null, tick = 0, nextTime = 0;
     let steps = [], revision = 0, plan = null, resync = false;
+    // passed: ticks of all finished rounds of the pattern. origin: when and where playback began. extra: options of `play`. overdub: the take being recorded.
+    let passed = 0, origin = null, extra = {}, overdub = null;
     const channels = new Map(), strips = new Map(), trackGains = new Map(), levels = new Map();
-    const ringing = new Set(), clipVoices = new Set(), takes = new Map(), lastHeard = new Map();
+    const ringing = new Set(), clipVoices = new Set(), takes = new Map(), lastHeard = new Map(), clicks = new Set(), live = new Set();
 
     async function open() {
       const context = new AudioContext({ sampleRate: SR, latencyHint: 'interactive' });
       // Not a blob URL: Chrome refuses those here when the page is opened from disk.
       await context.audioWorklet.addModule(`data:text/javascript;charset=utf-8,${encodeURIComponent(PROCESSOR)}`);
       audio = context;
+      audio.onstatechange = () => { if (audio.state !== 'running' && timer) onInterrupted(); };
       master = createStripNode('master', true, getProject().mixer.master);
       input = new GainNode(audio, { gain: FX.HEADROOM });
       input.connect(master.node).connect(audio.destination);
+      const params = sharedSettings(), node = new AudioWorkletNode(audio, 'drum-shared', {
+        numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: params,
+      });
+      node.onprocessorerror = () => onError(new Error('The mixer effects stopped working. Reload the page'));
+      node.connect(master.node);
+      shared = { node, params: JSON.stringify(params) };
+      sends = ['reverb', 'delay'].map((effect, i) => { const gain = new GainNode(audio); gain.connect(node, 0, i); return { effect, gain }; });
+    }
+
+    function sharedSettings() {
+      const project = getProject(), { reverb, delay } = project.mixer;
+      return { reverb, delay, secondsPerTick: P.secondsPerTick(project) };
+    }
+
+    // Hits that still ring after a stop must not start new echoes, so the way into the effects stays shut until the next sound.
+    function clearEffects() {
+      if (!audio) return;
+      shared.node.port.postMessage('clear');
+      for (const { gain } of sends) { gain.gain.cancelScheduledValues(audio.currentTime); gain.gain.setTargetAtTime(0, audio.currentTime, 0.003); }
+      sendsOpen = false;
+    }
+
+    // Every sound starts here.
+    function begin(source, at, offset, seconds) {
+      // Slightly early, because the next sound can be scheduled a little before this one.
+      const open = Math.max(audio.currentTime, at - 0.02);
+      if (!sendsOpen) for (const { gain } of sends) { gain.gain.cancelScheduledValues(open); gain.gain.setValueAtTime(1, open); }
+      sendsOpen = true;
+      source.start(at, offset, seconds);
     }
 
     async function start() {
@@ -65,9 +109,10 @@
     function strip(number) {
       if (!strips.has(number)) {
         // The headroom gain sits before the effects, as in exports, so thresholds react to the same levels.
-        const s = createStripNode(number, false, P.stripOf(getProject(), number)), gain = new GainNode(audio, { gain: FX.HEADROOM });
+        const params = P.stripOf(getProject(), number), s = createStripNode(number, false, params), gain = new GainNode(audio, { gain: FX.HEADROOM });
         gain.connect(s.node).connect(master.node);
-        strips.set(number, { ...s, input: gain });
+        const out = sends.map(({ effect, gain: way }) => { const amount = new GainNode(audio, { gain: params[effect] }); s.node.connect(amount).connect(way); return [effect, amount.gain]; });
+        strips.set(number, { ...s, input: gain, sends: out });
       }
       return strips.get(number);
     }
@@ -115,7 +160,12 @@
       }
       for (const track of project.song.tracks) if (trackGains.has(track.id)) trackChannel(track).gain.gain.setTargetAtTime(track.volume, now, 0.01);
       update(master, project.mixer.master);
-      for (const [number, s] of strips) update(s, P.stripOf(project, number));
+      update(shared, sharedSettings());
+      for (const [number, s] of strips) {
+        const params = P.stripOf(project, number);
+        update(s, params);
+        for (const [effect, amount] of s.sends) amount.setTargetAtTime(params[effect], now, 0.01);
+      }
     }
 
     const spec = (row, layer, variation) => ({
@@ -124,8 +174,8 @@
     });
 
     // What a scope contains: 'pattern', 'loop' (the current loop alone), 'jam' (loops and beat together) or 'song'.
-    const eventsOf = (scope) => ({ pattern: () => P.events(getProject(), getPattern()), loop: () => [], jam: () => P.jamEvents(getProject()), song: () => P.songEvents(getProject()) })[scope]();
-    const passesOf = (scope) => ({ pattern: () => [], loop: () => P.loopPasses(getProject()), jam: () => P.jamPasses(getProject()), song: () => P.songLoops(getProject()) })[scope]();
+    const eventsOf = (scope) => ({ pattern: () => P.events(getProject(), getPattern()), loop: () => [], jam: () => P.jamEvents(getProject(), extra.include), song: () => P.songEvents(getProject()) })[scope]();
+    const passesOf = (scope) => ({ pattern: () => [], loop: () => P.loopPasses(getProject()), jam: () => P.jamPasses(getProject(), extra.include), song: () => P.songLoops(getProject()) })[scope]();
 
     // First takes of everything come before second takes, so playback can start early.
     function warm(scope = 'pattern') {
@@ -152,7 +202,7 @@
       if (chokes) for (const voice of ringing) voice.gain.setTargetAtTime(0, at, CHOKE_SECONDS);
       const source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio, { gain: level });
       source.connect(gain).connect(channel(row).gain);
-      source.start(at);
+      begin(source, at);
       if (chokeable) {
         ringing.add(gain);
         source.addEventListener('ended', () => ringing.delete(gain));
@@ -186,6 +236,14 @@
       gain.gain.exponentialRampToValueAtTime(0.001, at + 0.05);
       tone.connect(gain).connect(input);
       tone.start(at); tone.stop(at + 0.06);
+      clicks.add(tone);
+      tone.onended = () => clicks.delete(tone);
+    }
+
+    // Remembers when each tick was scheduled, so a key press can be placed even after its moment has passed.
+    function mark(step) {
+      while (steps.length > 1 && steps[1].time < audio.currentTime - HISTORY) steps.shift();
+      steps.push(step);
     }
 
     function schedulePattern() {
@@ -193,14 +251,22 @@
       const spt = P.secondsPerTick(project), step = P.stepTicks(pattern), end = P.patternTicks(pattern);
       if (nextTime < audio.currentTime - 0.1) nextTime = audio.currentTime + 0.05;
       const events = P.events(project, pattern), grid = P.gridOf(pattern);
+      // After a switch to a pattern of another length, the rounds still have to line up with its start.
+      passed = Math.ceil(passed / end) * end;
       while (nextTime < audio.currentTime + LOOKAHEAD) {
         // A pattern switch can leave the position off this pattern's grid.
         tick = (Math.ceil(tick / step) * step) % end;
-        for (const e of events) if (e.tick === tick) playNote(e, nextTime, spt);
+        const now = passed + tick;
+        for (const e of events) if (e.tick === tick && !overdub?.replaces(tick, e.row.id, now)) playNote(e, nextTime, spt);
+        for (const { note } of overdub?.due(now, now + step) ?? []) {
+          const row = project.rows.find((r) => r.id === note.id);
+          if (row && P.audible(project, row)) playNote({ row, tick, at: tick + P.swingTicks(project, pattern, tick), velocity: note.v }, nextTime, spt);
+        }
         const cell = grid[tick / step];
         if (project.metronome && cell.beat) click(nextTime, cell.bar);
-        steps.push({ time: nextTime, index: tick / step, pattern: pattern.id });
-        tick = (tick + step) % end;
+        mark({ time: nextTime, index: tick / step, pattern: pattern.id, at: now, spt });
+        tick += step;
+        if (tick >= end) { tick -= end; passed += end; }
         nextTime += step * spt;
       }
     }
@@ -231,7 +297,7 @@
         gain.gain.linearRampToValueAtTime(0, at + seconds);
       }
       source.connect(gain).connect((loop ? channel(loop) : trackChannel(track)).gain);
-      source.start(at, offset, seconds);
+      begin(source, at, offset, seconds);
       const voice = { source, gain };
       clipVoices.add(voice);
       source.onended = () => clipVoices.delete(voice);
@@ -251,7 +317,7 @@
       const items = itemsOf(project), events = P.songEvents(project), { loop, meter } = project.song;
       return {
         signature: items.map((x) => [x.clip, x.track?.id, x.loop?.id, x.start, x.from, x.length, x.level]), meter,
-        range: loop.on ? loop : null, end: P.songTicks(project),
+        range: loop.on && !extra.straight ? loop : null, end: extra.straight ? Infinity : P.songTicks(project),
         events: (from, to) => within(events, from, to),
         starts: (from, to) => items.filter((x) => x.start >= from && x.start < to),
         running: (tick) => items.filter((x) => x.start < tick),
@@ -260,7 +326,7 @@
 
     // The loops and the current pattern together, each repeating at its own length.
     function jamPlan(project) {
-      const { loops: playing, pattern } = P.jamOf(project), size = pattern && P.patternTicks(pattern), events = pattern ? P.events(project, pattern) : [];
+      const { loops: playing, pattern } = P.jamOf(project, extra.include), size = pattern && P.patternTicks(pattern), events = pattern ? P.events(project, pattern) : [];
       const pass = (loop, start) => ({ loop, start, from: 0, length: null, level: 1 });
       return {
         signature: playing.map((l) => [l.id, P.loopTicks(l)]), meter: playing[0]?.meter ?? pattern?.meter, range: null, end: Infinity,
@@ -291,11 +357,16 @@
       const project = getProject(), spt = P.secondsPerTick(project);
       refreshPlan(project);
       const { range } = plan;
-      if (nextTime < audio.currentTime - 0.1) { nextTime = audio.currentTime + 0.05; resync = true; }
+      if (nextTime < audio.currentTime - 0.1) {
+        const next = audio.currentTime + 0.05;
+        // The microphone kept recording while playback was held up, so the song skips ahead to stay in line with it.
+        if (extra.straight) tick += (next - nextTime) / spt;
+        nextTime = next; resync = true;
+      }
       while (nextTime < audio.currentTime + LOOKAHEAD) {
         if (range && tick >= range.end) { tick = range.start; resync = true; }
         if (!range && tick >= plan.end) {
-          if (audio.currentTime >= nextTime - 0.02) { stop(); onEnd(); }
+          if (audio.currentTime >= nextTime - 0.02) { halt(); onEnd(); }
           return;
         }
         const next = range ? Math.min(tick + SONG_SLICE, range.end) : tick + SONG_SLICE;
@@ -307,42 +378,136 @@
         }
         for (const e of plan.events(tick, next)) playNote(e, timeOf(e.tick), spt);
         for (const item of plan.starts(tick, next)) startItem(item, 0, timeOf(item.start));
+        for (const { note, at } of overdub?.due(tick, next) ?? []) repeatNote(note, timeOf(at + P.loopSwing(project, note.tick)), note.l * spt);
         if (project.metronome && plan.meter) for (const beat of P.beatsIn(plan.meter, tick, next)) click(timeOf(beat.tick), beat.bar);
-        steps.push({ time: nextTime, tick });
+        mark({ time: nextTime, tick, at: tick, spt });
         nextTime = timeOf(next);
         tick = next;
       }
     }
 
-    async function play(scope, from = 0) {
+    // countIn: a time signature to click one bar of first. lead: seconds of silence before the start. include: a loop that plays even when switched off.
+    // straight: play on past sections and the end. wanted: asked once everything is loaded, because the user may have stopped by then.
+    // Returns when the first tick sounds, or null when no longer wanted.
+    async function play(scope, from = 0, { countIn = null, lead = 0.08, wanted = () => true, ...options } = {}) {
       await start();
+      if (!wanted()) return null;
+      extra = options;
       sync();
       await warm(scope);
+      if (!wanted()) return null;
       stop();
-      mode = scope; tick = from; plan = null; resync = true; nextTime = audio.currentTime + 0.08;
+      extra = options;
+      mode = scope; tick = from; passed = 0; plan = null; resync = true; nextTime = audio.currentTime + lead;
+      const spt = P.secondsPerTick(getProject()), beats = [];
+      if (countIn) {
+        for (const beat of P.beatsIn(countIn, 0, P.meterTicks(countIn))) { beats.push(nextTime + beat.tick * spt); click(beats.at(-1), beat.bar); }
+        nextTime += P.meterTicks(countIn) * spt;
+      }
+      origin = { time: nextTime, at: from, spt, beats, begun: false };
       timer = setInterval(() => {
-        try { if (mode === 'pattern') schedulePattern(); else schedulePlan(); } catch (error) { stop(); onError(error); }
+        try {
+          if (!origin.begun && audio.currentTime >= origin.time) { origin.begun = true; onBegin(); }
+          if (mode === 'pattern') schedulePattern(); else schedulePlan();
+        } catch (error) { onBroken(error); stop(); }
       }, 25);
+      return nextTime;
     }
 
-    function stop() {
+    // Beats left of the count-in, or 0.
+    const countdown = () => (timer && !origin.begun && origin.beats.length ? Math.min(origin.beats.length, origin.beats.filter((time) => time > audio.currentTime).length + 1) : 0);
+
+    // What someone hears at the moment of an input event was scheduled this much earlier.
+    const outputDelay = () => (audio.baseLatency ?? 0) + (audio.outputLatency ?? 0);
+    const heardAt = (stamp) => audio.currentTime + (stamp - performance.now()) / 1000 - outputDelay();
+    // Absolute tick at a time of the audio clock. It keeps counting while a pattern or loop repeats.
+    function tickAt(time) {
+      const s = steps.findLast((x) => x.time <= time) ?? steps[0] ?? origin;
+      return s.at + (time - s.time) / s.spt;
+    }
+
+    // From now on, finished notes of the take sound again every time their place comes up.
+    function record(take, include = null) { overdub = take; if (extra.include !== include) { extra = { ...extra, include }; revision++; } }
+
+    // A note is finished when its key is released. After a long hold its next place may already be scheduled or just over, so it starts late there.
+    // If that place is further back, the held key itself has filled it.
+    function catchUp(notes, stamp) {
+      const project = getProject(), spt = P.secondsPerTick(project);
+      for (const { note, at } of overdub.due(tickAt(heardAt(stamp)) - LOOKAHEAD / spt, tick, notes)) {
+        const start = nextTime + (at + P.loopSwing(project, note.tick) - tick) * spt, seconds = note.l * spt;
+        if (start + seconds > audio.currentTime) repeatNote(note, start, seconds);
+      }
+    }
+
+    function repeatNote(note, at, seconds) {
+      const loop = getProject().loops.find((l) => l.id === overdub.id), { buffer } = note.sound;
+      if (!buffer) return onMissing(null, null, loop);
+      // The rendered loop already contains an equal note.
+      if (!loop.notes.some((n) => n.t === note.tick && n.p === note.id)) startVoice(loop, buffer, at).stop(at + seconds);
+    }
+
+    function startVoice(loop, buffer, when) {
+      const at = Math.max(when, audio.currentTime), source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio), release = loops.releaseOf(loop);
+      source.connect(gain).connect(channel(loop).gain);
+      begin(source, at);
+      let until = Infinity;
+      const voice = {
+        stop(time) {
+          const end = Math.max(time, at);
+          // A note that already fades must not jump back to full level.
+          if (end >= until) return;
+          until = end;
+          gain.gain.cancelScheduledValues(0);
+          gain.gain.setValueAtTime(1, at);
+          gain.gain.setTargetAtTime(0, end, release);
+          source.stop(end + release * 8);
+        },
+      };
+      live.add(voice);
+      source.onended = () => live.delete(voice);
+      return voice;
+    }
+
+    // Sounds for as long as a key is held. The start of the sound never decides where a recorded note goes.
+    function press(loop, pitches, v) {
+      const pressed = performance.now(), key = { stop() { key.seconds ??= (performance.now() - pressed) / 1000; } };
+      live.add(key);
+      const sound = loops.note(loop, { pitches, v }, true);
+      (async () => {
+        await start();
+        sync();
+        const buffer = sound.buffer ?? await sound.ready, at = audio.currentTime, voice = startVoice(loop, buffer, at);
+        live.delete(key);
+        if (key.seconds !== undefined) voice.stop(at + key.seconds); else key.stop = () => voice.stop(audio.currentTime);
+      })().catch((error) => { live.delete(key); onError(error); });
+      return { release: () => key.stop() };
+    }
+
+    // At the end of a song the effects ring out; a stop cuts them off.
+    function stop() { halt(); clearEffects(); }
+
+    function halt() {
       clearInterval(timer);
-      timer = null; steps = []; mode = null;
-      if (audio) stopClips(audio.currentTime);
+      timer = null; steps = []; mode = null; overdub = null; extra = {};
+      if (!audio) return;
+      stopClips(audio.currentTime);
+      for (const tone of clicks) tone.stop();
+      for (const voice of live) voice.stop(audio.currentTime);
     }
 
-    function refreshLoops() { if (timer && mode !== 'pattern') resync = true; }
+    // A loop that finishes rendering during a recording waits for its next round, or the notes being played would be cut off.
+    function refreshLoops() { if (timer && mode !== 'pattern' && !overdub) resync = true; }
 
     function seek(to) {
       if (mode !== 'song') return;
+      clearEffects();
       tick = to; steps = []; resync = true; nextTime = audio.currentTime + 0.05;
     }
 
     function position() {
       if (!timer) return null;
-      while (steps.length > 1 && steps[1].time <= audio.currentTime) steps.shift();
-      const step = steps[0];
-      if (!step || step.time > audio.currentTime) return null;
+      const step = steps.findLast((s) => s.time <= audio.currentTime);
+      if (!step) return null;
       if (mode === 'pattern') return { mode, ...step };
       return { mode, tick: step.tick + Math.min(SONG_SLICE, (audio.currentTime - step.time) / P.secondsPerTick(getProject())) };
     }
@@ -356,9 +521,22 @@
       else {
         // Bypasses the row's mute, so a muted row can still be previewed.
         const source = new AudioBufferSourceNode(audio, { buffer }), level = new GainNode(audio, { gain: gain * row.volume });
-        source.connect(level).connect(strip(row.mixer).input); source.start();
+        source.connect(level).connect(strip(row.mixer).input); begin(source, audio.currentTime);
       }
       return { buffer, variation };
+    }
+
+    // One pitch as a note of a take needs it for its repeats.
+    function noteOf(loop, p, v) {
+      const sound = loops.note(loop, { pitches: [p], v }, true);
+      sound.ready.catch(onError);
+      return sound;
+    }
+
+    // Every take of every drum at the preview level, so the first press does not have to wait.
+    function prepareRows(velocity) {
+      const { layer } = layerOf(velocity);
+      for (const row of getProject().rows) if (hasAudio(row)) for (let v = 0; v < VARIATIONS; v++) sounds.get(spec(row, layer, v)).catch(onError);
     }
 
     async function hits(scope, nameOf) {
@@ -383,15 +561,20 @@
       })];
     }
 
-    async function auditionNote(loop, note, shape) {
+    async function auditionNote(loop, note) {
       await start();
       sync();
-      const buffer = await loops.note(loop, note, shape), source = new AudioBufferSourceNode(audio, { buffer });
+      const buffer = await loops.note(loop, { ...note, pitches: [note.p] }).ready, source = new AudioBufferSourceNode(audio, { buffer });
       source.connect(channel(loop).gain);
-      source.start();
+      begin(source, audio.currentTime);
     }
 
-    return { play, stop, seek, warm, sync, audition, auditionNote, refreshLoops, position, hits, spec, level: (key) => (timer || audio?.state === 'running' ? levels.get(key) ?? 0 : 0), get playing() { return timer !== null; }, get mode() { return mode; } };
+    return {
+      play, stop, seek, warm, sync, audition, auditionNote, press, noteOf, prepareRows, prepareNotes: loops.prepare, pitchesOf: loops.pitchesOf, record, catchUp, countdown, outputDelay, refreshLoops, position,
+      context: async () => { await start(); return audio; }, now: () => audio.currentTime, masterDelay: () => FX.createStrip({ limiter: true }).latency / SR,
+      tickAtEvent: (stamp) => (timer ? tickAt(heardAt(stamp)) : null),
+      hits, spec, level: (key) => (timer || audio?.state === 'running' ? levels.get(key) ?? 0 : 0), get playing() { return timer !== null; }, get mode() { return mode; },
+    };
   }
 
   root.createDrumPlayer = createPlayer;

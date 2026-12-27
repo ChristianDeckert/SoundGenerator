@@ -5,20 +5,25 @@
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
   const STEP = P.PPQ / 4, EDGE = 7;
-  const TYPED = 'awsedftgyhujkolp';
+  const TYPED = 'awsedftgyhujkolp', KEY_VELOCITY = 110;
   const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
   const noteName = (p) => `${M.KEYS[p % 12]}${Math.floor(p / 12) - 1}`;
 
-  // The Melody workspace: loops for piano, guitar and bass, with a generator and a piano roll.
+  // The Melody workspace: loops for piano, guitar, bass and synths, with a generator and a piano roll.
   function createLoopView(app) {
     const { element, report, commit, player } = app;
-    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null;
+    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '';
+    const keys = new Map();
 
     const project = () => app.project();
     const loop = () => project().loops.find((l) => l.id === project().loop) ?? null;
     const family = (l) => M.INSTRUMENTS[l.instrument].family;
     const hear = (note) => player.auditionNote(loop(), note).catch(app.fail);
-    const playKey = (p) => player.auditionNote(loop(), { p, v: 110 }, M.STYLES[loop().style].shape).catch(app.fail);
+    const chordOf = (p) => player.pitchesOf(p, M.STYLES[loop().style].shape);
+    const firstTyped = (l) => M.RANGES[family(l)].typed + l.octave * 12;
+    const plays = (l) => !l.muted || app.recorder.includes(l);
+    // With the notes that are being recorded right now.
+    const shown = (l) => [...visible(l), ...app.recorder.notesOf(l)];
     const option = (value, textContent) => element('option', { value, textContent });
     const group = (label, options) => { const g = element('optgroup', { label }); g.append(...options); return g; };
     const majorMinor = (mode) => t(mode === 'minor' ? 'Minor' : 'Major');
@@ -35,7 +40,10 @@
       renderTools(l);
       renderRoll();
       renderSound(l);
+      prepareKeys();
     }
+
+    function prepareKeys() { const l = loop(); player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(firstTyped(l) + i)), KEY_VELOCITY); }
 
     function led(on, label, toggle) {
       const b = element('button', { className: 'led', title: t('Plays along: on or off') });
@@ -56,7 +64,7 @@
           // The first click redraws the list, so a dblclick event would never reach this button.
           b.onclick = (e) => { if (e.detail === 2) rename(l); else open(l); };
           b.oncontextmenu = (e) => { e.preventDefault(); open(l); openOptions(e.clientX, e.clientY); };
-          return element('div', { className: 'loop-item' }, led(!l.muted, l.name, () => { l.muted = !l.muted; }), b);
+          return element('div', { className: 'loop-item' }, led(plays(l), l.name, () => { l.muted = !l.muted; }), b);
         }));
     }
 
@@ -74,8 +82,8 @@
     }
 
     function layout(l) {
-      const box = $('roll-scroller').getBoundingClientRect(), steps = P.loopTicks(l) / STEP, keys = $('roll-keys').offsetWidth;
-      const pitches = visible(l).map((n) => n.p), middle = pitches.length ? 0 : { keys: 60, guitar: 55, bass: 36 }[family(l)];
+      const box = $('roll-scroller').getBoundingClientRect(), steps = P.loopTicks(l) / STEP, side = $('roll-keys').offsetWidth;
+      const pitches = shown(l).map((n) => n.p), middle = pitches.length ? 0 : M.RANGES[family(l)].middle;
       let low = pitches.length ? Math.min(...pitches) - 5 : middle - 12, high = pitches.length ? Math.max(...pitches) + 5 : middle + 12;
       while (high - low < 24) { low--; high++; }
       // The rows stay where they are while notes are drawn, and only grow when a note comes close to the edge.
@@ -85,7 +93,7 @@
       }
       low = Math.max(12, low); high = Math.min(120, high);
       const rows = high - low + 1, room = box.height - $('roll-chords').offsetHeight - $('roll-velocity').offsetHeight - 14;
-      return { loop: l.id, low, high, rows, row: Math.max(8, Math.floor(room / rows)), step: Math.max(9, (box.width - keys - 14) / steps), steps };
+      return { loop: l.id, low, high, rows, row: Math.max(8, Math.floor(room / rows)), step: Math.max(9, (box.width - side - 14) / steps), steps };
     }
     const visible = (l) => l.notes.filter((n) => n.t < P.loopTicks(l));
 
@@ -116,11 +124,12 @@
     }
 
     function drawKeys(l) {
-      const g = canvas($('roll-keys'), $('roll-keys').offsetWidth, view.rows * view.row), w = $('roll-keys').offsetWidth;
+      const g = canvas($('roll-keys'), $('roll-keys').offsetWidth, view.rows * view.row), w = $('roll-keys').offsetWidth, pressed = new Set([...keys.values()].flatMap((k) => k.pitches));
       for (let p = view.low; p <= view.high; p++) {
         const y = (view.high - p) * view.row;
         g.fillStyle = isBlack(p) ? '#23282b' : '#d9dee0';
         g.fillRect(0, y, w, view.row - 1);
+        if (pressed.has(p)) { g.fillStyle = getComputedStyle(document.body).getPropertyValue('--accent'); g.fillRect(w / 3, y, w, view.row - 1); }
         if (p % 12 === l.key || p % 12 === 0) {
           g.fillStyle = isBlack(p) ? '#fff' : '#23282b';
           g.font = `600 ${Math.min(11, view.row)}px system-ui`;
@@ -143,7 +152,7 @@
       });
       for (let i = 0; i <= steps; i++) { g.fillStyle = '#ffffff0a'; g.fillRect(i * step, 0, 1, rows * row); }
       for (const b of beats) { g.fillStyle = b.bar ? '#0b0d0e' : '#ffffff1c'; g.fillRect((b.tick / STEP) * step - (b.bar ? 1 : 0), 0, b.bar ? 2 : 1, rows * row); }
-      for (const n of visible(l)) {
+      for (const n of shown(l)) {
         const x = (n.t / STEP) * step, y = (high - n.p) * row, w = Math.max(4, (n.l / STEP) * step - 1);
         g.globalAlpha = (n.m ? 0.35 : 0.55) + (0.45 * n.v) / 127;
         g.fillStyle = n === selected ? '#fff' : accent;
@@ -152,7 +161,7 @@
       g.globalAlpha = 1;
       const v = canvas($('roll-velocity'), width, 56);
       v.fillStyle = '#14171a'; v.fillRect(0, 0, width, 56);
-      for (const n of visible(l)) { v.fillStyle = n === selected ? '#fff' : accent; const h = (n.v / 127) * 52; v.globalAlpha = 0.75; v.fillRect((n.t / STEP) * step + 1, 56 - h, Math.max(3, step * 0.6), h); }
+      for (const n of shown(l)) { v.fillStyle = n === selected ? '#fff' : accent; const h = (n.v / 127) * 52; v.globalAlpha = 0.75; v.fillRect((n.t / STEP) * step + 1, 56 - h, Math.max(3, step * 0.6), h); }
     }
 
     const TONE = [['brightness', 'Brightness'], ['ring', 'Sustain'], ['drive', 'Drive'], ['chorus', 'Chorus'], ['space', 'Room']];
@@ -177,14 +186,18 @@
 
     function add(starter) {
       const { loops, song, patterns } = project(), like = loop(), empty = starter.style === 'own', retime = !empty && !loops.length && !song.clips.length && patterns.length === 1;
-      const made = P.newLoop(project(), starter, like), same = empty ? [] : loops.filter((l) => !l.muted && l.style !== 'own' && family(l) === family(made));
+      const made = P.newLoop(project(), starter, like), alike = (l) => family(l) === family(made) && (family(l) !== 'synth' || l.instrument === made.instrument);
+      const same = empty ? [] : loops.filter((l) => !l.muted && l.style !== 'own' && alike(l));
       // Two generated pianos at once rarely help, so the new loop takes the place of its own kind. A melody written by hand plays on top.
+      // Synths are made for layering, a lead over a pad, so only the same synth is replaced.
       for (const l of same) l.muted = true;
       if (retime) project().bpm = starter.bpm;
       loops.push(made);
       project().loop = made.id;
-      changed(empty ? t('Empty loop added. Click in the grid to add notes') : like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
-        : retime ? t('{name} added, tempo set to {bpm} BPM', { name: made.name, bpm: starter.bpm }) : t('{name} added', { name: made.name }));
+      const note = empty ? t('Empty loop added. Click in the grid to add notes') : like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
+        : retime ? t('{name} added, tempo set to {bpm} BPM', { name: made.name, bpm: starter.bpm }) : t('{name} added', { name: made.name });
+      // First in the line, because a narrow footer cuts off the end.
+      changed(same.length ? `${t('Switched off: {names}', { names: same.map((l) => l.name).join(', ') })}. ${note}` : note);
     }
 
     // Whether generating new notes would replace some that were edited by hand.
@@ -376,7 +389,40 @@
     $('roll-velocity').onpointerdown = (e) => { if (e.button !== 0) return; $('roll-velocity').setPointerCapture(e.pointerId); $('roll-velocity').onpointermove = setVelocity; setVelocity(e); };
     $('roll-velocity').onpointerup = () => { $('roll-velocity').onpointermove = null; commit(); };
     $('roll-velocity').onpointercancel = () => { $('roll-velocity').onpointermove = null; app.revert(); };
-    $('roll-keys').onpointerdown = (e) => playKey(view.high - Math.floor((e.clientY - $('roll-keys').getBoundingClientRect().top) / view.row));
+
+    // ---- Playing ----
+
+    // `id` is the key code or the pointer, because a letter can change while it is held down.
+    function press(id, p, e) {
+      if (keys.has(id)) return;
+      const pitches = chordOf(p), sound = player.press(loop(), pitches, KEY_VELOCITY);
+      keys.set(id, { pitches, sound, lift: app.recorder.press(pitches, KEY_VELOCITY, e) });
+      drawKeys(loop());
+    }
+    function release(id, stamp) {
+      const key = keys.get(id);
+      if (!key) return;
+      keys.delete(id);
+      key.sound.release();
+      key.lift(stamp);
+      if (loop() && view && $('roll-scroller').offsetWidth) drawKeys(loop());
+    }
+    const releaseAll = (stamp) => { for (const id of [...keys.keys()]) release(id, stamp); };
+
+    $('roll-keys').onpointerdown = (e) => {
+      if (e.button !== 0) return;
+      $('roll-keys').setPointerCapture(e.pointerId);
+      press(e.pointerId, view.high - Math.floor((e.clientY - $('roll-keys').getBoundingClientRect().top) / view.row), e);
+    };
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('roll-keys').addEventListener(type, (e) => release(e.pointerId, e.timeStamp));
+
+    // Returns whether the key plays a note.
+    function type(e) {
+      const at = e.key.length === 1 ? TYPED.indexOf(e.key.toLowerCase()) : -1;
+      if (at < 0 || !loop()) return false;
+      if (!e.repeat) press(e.code, firstTyped(loop()) + at, e);
+      return true;
+    }
 
     // ---- Keyboard ----
 
@@ -399,9 +445,7 @@
         return true;
       }
       if ((key === 'delete' || key === 'backspace') && selected) { erase(selected); commit(); renderRoll(); return true; }
-      if (e.altKey || !TYPED.includes(key) || key.length !== 1) return false;
-      if (!e.repeat) playKey({ keys: 60, guitar: 48, bass: 36 }[family(l)] + l.octave * 12 + TYPED.indexOf(key));
-      return true;
+      return !e.altKey && type(e);
     }
 
     // ---- Wiring ----
@@ -446,13 +490,18 @@
     }
 
     return {
-      render, renderRoll, keydown, add,
+      render, renderRoll, renderList, prepareKeys, keydown, type, release, releaseAll, add,
       current: loop,
       changeMeter(meter) { const l = loop(); if (l) { l.meter = meter; rewrite(); } },
       showPlayhead(tick) {
         const head = $('roll-playhead'), l = loop();
-        head.hidden = tick === null || !l || !view || l.muted;
+        head.hidden = tick === null || !l || !view || !plays(l);
         if (!head.hidden) head.style.transform = `translateX(${((tick % P.loopTicks(l)) / STEP) * view.step}px)`;
+        if (!l || !app.recorder.includes(l)) return;
+        const notes = app.recorder.notesOf(l), text = notes.map((n) => `${n.t}/${n.l}/${n.p}`).join();
+        if (text === drawn) return;
+        drawn = text;
+        if (notes.some((n) => n.p <= view.low || n.p >= view.high)) renderRoll(); else draw();
       },
     };
   }

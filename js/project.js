@@ -3,7 +3,7 @@
 
   const node = typeof module !== 'undefined' && module.exports;
   const { INSTRUMENTS, STYLES, NEUTRAL, SR } = node ? require('./engine.js') : root.DrumEngine;
-  const { NEUTRAL_STRIP } = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
+  const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
   const M = node ? require('./melody.js') : root.DrumMelody;
   const { t } = node ? require('./i18n.js') : root.DrumText;
 
@@ -15,7 +15,7 @@
   };
   const STEPS = { 8: { name: '8th notes', ticks: 48 }, 16: { name: '16th notes', ticks: 24 }, triplet: { name: 'Triplets', ticks: 32 } };
   const DEFAULT_VELOCITY = 100;
-  const VERSION = 3;
+  const VERSION = 4;
   const TRACK_COLORS = ['#7d4a6b', '#4f6f86', '#4d7a58', '#86683f', '#5d5a92', '#3f7a78', '#8a5548', '#6b7440'];
   const FIRST_AUDIO_MIXER = 21;
   const FIRST_LOOP_MIXER = 41;
@@ -103,7 +103,7 @@
     return pattern;
   }
 
-  // Loops for piano, guitar and bass. They take over the key and chords of `like`, so they fit together.
+  // Loops for piano, guitar, bass and synths. They take over the key and chords of `like`, so they fit together.
   function newLoop(project, starter, like = null) {
     const used = new Set([...project.rows, ...project.loops, ...project.song.tracks].map((x) => x.mixer)), { mode, chords } = M.PROGRESSIONS[starter.progression];
     let mixer = FIRST_LOOP_MIXER;
@@ -124,8 +124,8 @@
     loop.edited = false;
   }
 
-  const newMixer = () => ({ master: { ...NEUTRAL_STRIP, limiter: true }, strips: {} });
-  const stripOf = (project, number) => project.mixer.strips[number] ?? NEUTRAL_STRIP;
+  const newMixer = () => ({ master: { ...NEUTRAL_STRIP, limiter: true }, strips: {}, ...structuredClone(SHARED) });
+  const stripOf = (project, number) => project.mixer.strips[number] ?? NEUTRAL_CHANNEL;
 
   function newTrack(song) {
     const used = new Set(song.tracks.map((k) => k.mixer));
@@ -242,8 +242,9 @@
     });
   }
   // What plays together outside a song: every loop that is switched on, and the current pattern if it joins in.
-  function jamOf(project) {
-    const loops = project.loops.filter((l) => !l.muted), pattern = project.withBeat ? project.patterns.find((p) => p.id === project.current) : null;
+  // `include` is a loop that plays along even while it is switched off, because it is being recorded into.
+  function jamOf(project, include = null) {
+    const loops = project.loops.filter((l) => !l.muted || l.id === include), pattern = project.withBeat ? project.patterns.find((p) => p.id === project.current) : null;
     return { loops, pattern, ticks: Math.max(0, ...loops.map(loopTicks), pattern ? patternTicks(pattern) : 0) };
   }
   function passesUntil(loop, ticks) {
@@ -251,10 +252,10 @@
     for (let start = 0; start < ticks; start += size) out.push({ loop, start, from: 0, length: start + size > ticks ? ticks - start : null, level: 1 });
     return out;
   }
-  const jamPasses = (project) => { const { loops, ticks } = jamOf(project); return loops.flatMap((l) => passesUntil(l, ticks)); };
+  const jamPasses = (project, include) => { const { loops, ticks } = jamOf(project, include); return loops.flatMap((l) => passesUntil(l, ticks)); };
   const loopPasses = (project) => project.loops.filter((l) => l.id === project.loop).flatMap((l) => passesUntil(l, loopTicks(l)));
-  function jamEvents(project) {
-    const { pattern, ticks } = jamOf(project), out = [];
+  function jamEvents(project, include) {
+    const { pattern, ticks } = jamOf(project, include), out = [];
     if (pattern) for (const e of events(project, pattern)) for (let shift = 0; e.tick + shift < ticks; shift += patternTicks(pattern)) out.push({ ...e, tick: e.tick + shift, at: e.at + shift });
     return out;
   }
@@ -291,6 +292,11 @@
   function upgrade(p) {
     if (p?.version === 1) Object.assign(p, { version: 2, mixer: newMixer(), song: newSong() });
     if (p?.version === 2) Object.assign(p, { version: 3, loops: [], loop: null, withBeat: true });
+    if (p?.version === 3) {
+      p.version = 4;
+      Object.assign(p.mixer ?? {}, structuredClone(SHARED));
+      for (const s of Object.values(p.mixer?.strips ?? {})) if (s) Object.assign(s, { reverb: 0, delay: 0 });
+    }
     return p;
   }
 
@@ -320,7 +326,11 @@
     }
     check(p.patterns.some((t) => t.id === p.current), 'current pattern');
     const stripOk = (s) => s && within(s.low, -18, 18) && within(s.mid, -18, 18) && within(s.high, -18, 18) && within(s.midFreq, 100, 8000) && within(s.drive, 0, 1) && within(s.comp, 0, 1) && within(s.volume, 0, 2);
-    check(stripOk(p.mixer?.master) && typeof p.mixer.master.limiter === 'boolean' && p.mixer.strips && Object.entries(p.mixer.strips).every(([n, s]) => within(Number(n), 1, 99) && stripOk(s)), 'mixer');
+    const channelOk = (s) => stripOk(s) && within(s.reverb, 0, 1) && within(s.delay, 0, 1);
+    check(stripOk(p.mixer?.master) && typeof p.mixer.master.limiter === 'boolean' && p.mixer.strips && Object.entries(p.mixer.strips).every(([n, s]) => within(Number(n), 1, 99) && channelOk(s)), 'mixer');
+    const { reverb, delay } = p.mixer;
+    check(reverb && within(reverb.size, 0, 1) && within(reverb.tone, 0, 1), 'reverb');
+    check(delay && Object.hasOwn(DELAY_TICKS, delay.time) && within(delay.repeats, 0, 1) && within(delay.tone, 0, 1), 'delay');
     check(Array.isArray(p.loops) && p.loops.every((l) => typeof l.id === 'string' && Object.hasOwn(METERS, l.meter) && M.validLoop(l, within)) && new Set(p.loops.map((l) => l.id)).size === p.loops.length, 'loops');
     check(typeof p.withBeat === 'boolean' && (p.loops.length ? p.loops.some((l) => l.id === p.loop) : p.loop === null), 'current loop');
     const { song } = p, texts = (list, ...keys) => Array.isArray(list) && list.every((x) => keys.every((k) => typeof x[k] === 'string'));
@@ -335,7 +345,7 @@
     return p;
   }
 
-  const api = { PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

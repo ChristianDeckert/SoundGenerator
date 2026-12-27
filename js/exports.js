@@ -12,6 +12,7 @@
   const FIRST_FREE_NOTE = 84;
   const MAX_SECONDS = 15 * 60;
   const FADE = 220;
+  const BLOCK = 4096;
   const CHOKE_SECONDS = 0.012;
 
   const CRC = Uint32Array.from({ length: 256 }, (_, n) => {
@@ -119,16 +120,44 @@
     };
   }
 
+  // Adds the shared effects to L and R. sends: { reverb, delay }, each { left, right, amount } or null, and may be L and R themselves.
+  // Without a loop, L and R already have room for the tail. In a loop, the tail goes around until it has faded.
+  function addShared(L, R, sends, settings, loop) {
+    const used = { reverb: sends.reverb && settings.reverb, delay: sends.delay && settings.delay, secondsPerTick: settings.secondsPerTick };
+    const shared = FX.createShared(settings), length = L.length, end = loop ? length + Math.ceil(FX.decaySeconds(used, 100) * SR) : length;
+    const fade = !loop && FX.decaySeconds(used) > FX.TAIL_LIMIT ? SR / 2 : 0, wet = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+    const inputs = [sends.reverb, sends.delay].map((send) => send && { send, block: [new Float32Array(BLOCK), new Float32Array(BLOCK)] });
+    for (let start = 0; start < end;) {
+      const from = start % length, n = Math.min(BLOCK, length - from, end - start);
+      if (start < length) for (const input of inputs) if (input) {
+        const { send: { left, right, amount }, block: [l, r] } = input;
+        for (let i = 0; i < n; i++) { l[i] = left[from + i] * amount; r[i] = right[from + i] * amount; }
+      }
+      const [toReverb, toDelay] = inputs.map((input) => (start < length ? input?.block : null));
+      shared.process(toReverb, toDelay, wet[0], wet[1], n);
+      for (let i = 0; i < n; i++) {
+        const g = fade ? Math.min(1, (end - start - i) / fade) : 1;
+        L[from + i] += wet[0][i] * g; R[from + i] += wet[1][i] * g;
+      }
+      start += n;
+    }
+  }
+
   // hits: [{ mixer, name, seconds, gain, pan, left, right, from?, count?, fadeIn?, fadeOut?, chokes?, chokeable? }]
   // One mixer number is rendered at a time, because a whole song of separate tracks would not fit in memory.
-  async function mixdown({ hits, seconds, loop, mixer, scale = 1, onTrack = null, onProgress = null }) {
+  async function mixdown({ hits, seconds, loop, mixer, secondsPerTick, scale = 1, onTrack = null, onProgress = null }) {
     const length = Math.round(seconds * SR);
     const placed = hits.map((h) => {
       const at = Math.round(h.seconds * SR), from = h.from ?? 0;
       return { ...h, from, count: Math.min(h.count ?? Infinity, h.left.length - from), at: loop ? ((at % length) + length) % length : Math.max(0, at) };
     });
-    const total = loop ? length : placed.reduce((m, h) => Math.max(m, h.at + h.count), length);
-    if (total > MAX_SECONDS * SR) throw new Error(t('the song is longer than {n} minutes', { n: MAX_SECONDS / 60 }));
+    const dry = loop ? length : placed.reduce((m, h) => Math.max(m, h.at + h.count), length);
+    if (dry > MAX_SECONDS * SR) throw new Error(t('the song is longer than {n} minutes', { n: MAX_SECONDS / 60 }));
+    const numbers = [...new Set(placed.map((h) => h.mixer))].sort((a, b) => a - b);
+    const sent = (effect) => numbers.some((n) => mixer.strips[n]?.[effect] > 0);
+    const shared = (sent('reverb') || sent('delay')) && { reverb: mixer.reverb, delay: mixer.delay, secondsPerTick };
+    if (shared && !(secondsPerTick > 0)) throw new Error('mixdown needs secondsPerTick for the delay');
+    const total = shared && !loop ? dry + Math.ceil(FX.tailSeconds({ ...shared, reverb: sent('reverb') && mixer.reverb, delay: sent('delay') && mixer.delay }) * SR) : dry;
     const cutOf = chokeFinder(placed, length, loop);
     const run = (strip, L, R) => {
       // The first pass only fills the effects with the end of the loop, so the start continues from it.
@@ -136,7 +165,8 @@
       strip.process(L, R);
     };
     const mix = { left: new Float32Array(total), right: new Float32Array(total), sampleRate: SR };
-    const numbers = [...new Set(placed.map((h) => h.mixer))].sort((a, b) => a - b);
+    const bus = (effect) => (!onTrack && sent(effect) ? { left: new Float32Array(total), right: new Float32Array(total), amount: 1 } : null);
+    const buses = { reverb: bus('reverb'), delay: bus('delay') };
     let peak = 0, done = 0;
     for (const number of numbers) {
       const left = new Float32Array(total), right = new Float32Array(total), names = new Set();
@@ -158,6 +188,12 @@
       const strip = FX.createStrip();
       strip.set(mixer.strips[number]);
       run(strip, left, right);
+      const sends = shared && Object.fromEntries(['reverb', 'delay'].map((effect) => [effect, mixer.strips[number]?.[effect] > 0 ? { left, right, amount: mixer.strips[number][effect] } : null]));
+      if (sends && onTrack) { if (sends.reverb || sends.delay) addShared(left, right, sends, shared, loop); }
+      else if (sends) for (const [effect, send] of Object.entries(sends)) if (send) {
+        const { left: l, right: r } = buses[effect];
+        for (let i = 0; i < total; i++) { l[i] += left[i] * send.amount; r[i] += right[i] * send.amount; }
+      }
       for (let i = 0; i < total; i++) {
         peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
         mix.left[i] += left[i]; mix.right[i] += right[i];
@@ -170,6 +206,7 @@
       await new Promise((next) => setTimeout(next));
     }
     if (onTrack) return { peak };
+    if (shared) addShared(mix.left, mix.right, buses, shared, loop);
     const master = FX.createStrip({ limiter: true }), late = master.latency;
     master.set(mixer.master);
     const pad = (x) => { const y = new Float32Array(total + late); y.set(x); if (loop) for (let i = 0; i < late; i++) y[total + i] = x[i % total]; return y; };

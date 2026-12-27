@@ -2,7 +2,7 @@
   'use strict';
 
   const P = root.DrumProject;
-  const { NEUTRAL_STRIP } = root.createEffects(root.DrumEngine.SR);
+  const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = root.createEffects(root.DrumEngine.SR);
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
   const decibels = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 10) / 10} dB`;
@@ -21,6 +21,19 @@
       ['comp', t('Compress'), { min: 0, max: 1, neutral: 0, show: app.percent }],
     ];
 
+    const SENDS = () => [
+      ['reverb', t('Reverb'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('How much of this channel goes into the shared reverb') }],
+      ['delay', t('Delay'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('How much of this channel is repeated as an echo') }],
+    ];
+    const knobs = (target, owner, list) => element('div', { className: 'knobs' }, ...list.map(([field, label, options]) => element('label', {}, app.knob(target, field, label, { ...options, owner }), element('span', { textContent: label }))));
+
+    function resetButton(title, act) {
+      const reset = element('button', { className: 'quiet icon', textContent: '↺', title });
+      reset.setAttribute('aria-label', t('Reset'));
+      reset.onclick = act;
+      return reset;
+    }
+
     function strip(key, title, names, target, redraw) {
       const box = element('section', { className: `strip${key === 'master' ? ' master' : ''}` });
       box.setAttribute('aria-label', title);
@@ -33,9 +46,7 @@
       fader.onchange = commit;
       fader.ondblclick = () => { set(1); commit(); };
       const level = element('i');
-      const reset = element('button', { className: 'quiet icon', textContent: '↺', title: t('Remove all effects from this channel') });
-      reset.setAttribute('aria-label', t('Reset'));
-      reset.onclick = () => { Object.assign(target, NEUTRAL_STRIP); commit(); redraw(); };
+      const reset = resetButton(t('Remove all effects from this channel'), () => { Object.assign(target, key === 'master' ? NEUTRAL_STRIP : NEUTRAL_CHANNEL); commit(); redraw(); });
       const header = element('header', { className: 'title' }, element('strong', { textContent: title }), element('small', { textContent: names, title: names }), reset);
       if (key === 'master') {
         const limiter = element('button', { textContent: t('Limiter'), title: t('Keeps loud moments from distorting') });
@@ -44,9 +55,36 @@
         reset.before(limiter);
       }
       box.append(header,
-        element('div', { className: 'knobs' }, ...KNOBS().map(([field, label, options]) => element('label', {}, app.knob(target, field, label, { ...options, owner: title }), element('span', { textContent: label })))),
+        knobs(target, title, key === 'master' ? KNOBS() : [...KNOBS(), ...SENDS()]),
         element('div', { className: 'level-area' }, element('span', { textContent: t('Volume') }), fader, element('div', { className: 'meter' }, level)));
       return { box, meter: [key, level, 0] };
+    }
+
+    // Reverb and delay exist once; every channel sends into them.
+    function sharedBox() {
+      const { mixer } = app.project(), { reverb, delay } = mixer, title = t('Reverb and delay');
+      const box = element('section', { className: 'strip shared', title: t('Shared by all channels. Turn up Reverb or Delay on a channel to hear it') });
+      box.setAttribute('aria-label', title);
+      const share = (label, field, of) => [field, label, { min: 0, max: 1, neutral: SHARED[of][field], show: app.percent }];
+      const names = { '1/4': '1/4', '1/8.': t('1/8 dotted'), '1/8': '1/8', '1/16': '1/16' }, rare = { '1/2': '1/2', '1/4.': t('1/4 dotted'), '1/8T': t('1/8 triplet') };
+      const time = element('select', { title: t('Time between two echoes. It follows the tempo') });
+      for (const id of Object.keys(DELAY_TICKS).reverse()) if (names[id] || id === delay.time) time.append(element('option', { value: id, textContent: names[id] ?? rare[id] }));
+      time.value = delay.time;
+      time.setAttribute('aria-label', `${t('Delay')}, ${t('Time |delay')}`);
+      time.onchange = () => { delay.time = time.value; commit(); app.report(`${t('Delay')}, ${t('Time |delay')}: ${time.selectedOptions[0].textContent}`); };
+      const reset = resetButton(t('Set reverb and delay back to the standard settings'), () => { Object.assign(mixer, structuredClone(SHARED)); commit(); renderPanel(); });
+      box.append(element('header', { className: 'title' }, element('strong', { textContent: title }), reset),
+        element('h3', { textContent: t('Reverb') }), knobs(reverb, t('Reverb'), [share(t('Size'), 'size', 'reverb'), share(t('Tone'), 'tone', 'reverb')]),
+        element('h3', { textContent: t('Delay') }), element('label', { className: 'field' }, element('span', { textContent: t('Time |delay') }), time),
+        knobs(delay, t('Delay'), [share(t('Repeats'), 'repeats', 'delay'), share(t('Tone'), 'tone', 'delay')]));
+      return box;
+    }
+
+    // Keeps the keyboard focus on the control that caused the redraw.
+    function replace(place, ...boxes) {
+      const controls = () => [...place.querySelectorAll('button, input, select, .knob')], before = controls(), at = before.indexOf(document.activeElement);
+      place.replaceChildren(...boxes);
+      if (at >= 0 && controls().length === before.length) controls()[at].focus();
     }
 
     function channels() {
@@ -63,8 +101,8 @@
     function targetOf(n) {
       const { strips } = app.project().mixer;
       return new Proxy({}, {
-        get: (_, key) => (strips[n] ?? NEUTRAL_STRIP)[key],
-        set(_, key, v) { (strips[n] ??= { ...NEUTRAL_STRIP })[key] = v; return true; },
+        get: (_, key) => (strips[n] ?? NEUTRAL_CHANNEL)[key],
+        set(_, key, v) { (strips[n] ??= { ...NEUTRAL_CHANNEL })[key] = v; return true; },
       });
     }
 
@@ -74,18 +112,18 @@
       const names = channels(), numbers = [...names.keys()].sort((a, b) => a - b);
       const all = [strip('master', t('Master'), '', app.project().mixer.master, renderPanel),
         ...numbers.map((n) => strip(n, String(n), names.get(n).join(', '), targetOf(n), renderPanel))];
-      $('strips').replaceChildren(...all.map((s) => s.box));
+      const [master, ...rest] = all.map((s) => s.box);
+      replace($('strips'), master, sharedBox(), ...rest);
       meters.panel = all.map((s) => s.meter);
     }
 
     function renderRow() {
       const row = app.activeRow(), place = app.stripPlace();
       meters.row = [];
-      place.replaceChildren();
-      if (!row) return;
+      if (!row) { place.replaceChildren(); return; }
       const names = t('Mixer {n}: {names}', { n: row.mixer, names: channels().get(row.mixer).join(', ') });
       const { box, meter } = strip(row.mixer, t('Effects'), names, targetOf(row.mixer), renderRow);
-      place.append(box);
+      replace(place, box);
       meters.row = [meter];
     }
 

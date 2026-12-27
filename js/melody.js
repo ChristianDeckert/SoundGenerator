@@ -12,8 +12,13 @@
     steel: { name: 'Acoustic guitar', family: 'guitar', gm: 25 }, nylon: { name: 'Nylon guitar', family: 'guitar', gm: 24 }, bachata: { name: 'Bachata guitar', family: 'guitar', gm: 25 },
     clean: { name: 'Clean electric guitar', family: 'guitar', gm: 27 }, rock: { name: 'Distorted guitar', family: 'guitar', gm: 30 },
     finger: { name: 'Finger bass', family: 'bass', gm: 33 }, pick: { name: 'Pick bass', family: 'bass', gm: 34 }, slap: { name: 'Slap bass', family: 'bass', gm: 36 }, synth: { name: 'Synth bass', family: 'bass', gm: 38 },
+    bass808: { name: '808 bass', family: 'bass', gm: 39 }, reese: { name: 'Reese bass', family: 'bass', gm: 38 },
+    sawLead: { name: 'Saw lead', family: 'synth', gm: 81 }, squareLead: { name: 'Square lead', family: 'synth', gm: 80 }, supersaw: { name: 'Supersaw', family: 'synth', gm: 90 },
+    warmPad: { name: 'Warm pad', family: 'synth', gm: 89 }, synthPluck: { name: 'Pluck', family: 'synth', gm: 84 }, synthBell: { name: 'Bell', family: 'synth', gm: 98 },
   };
-  const FAMILIES = { keys: 'Keys', guitar: 'Guitar', bass: 'Bass' };
+  const FAMILIES = { keys: 'Keys', guitar: 'Guitar', bass: 'Bass', synth: 'Synth' };
+  // `middle`: the center of an empty piano roll. `typed`: the note of the A key.
+  const RANGES = { keys: { middle: 60, typed: 60 }, guitar: { middle: 55, typed: 48 }, bass: { middle: 36, typed: 36 }, synth: { middle: 60, typed: 60 } };
 
   const PROGRESSIONS = {
     pop: { name: 'Pop anthem', mode: 'major', chords: ['I', 'V', 'vi', 'IV'] },
@@ -95,6 +100,8 @@
   // Each style writes one bar. `c` holds the chord, helpers to add notes, the energy (0..1) and a random source.
   const hits = (line) => [...line].flatMap((ch, i) => (ch === '.' ? [] : [[i, ch]]));
   const LOUD = { X: 112, x: 88, o: 62 };
+  // Hits that last until the next one.
+  const held = (line) => hits(line).map(([s, ch], i, all) => [s, (all[i + 1]?.[0] ?? 16) - s, ch]);
   const choose = (c, ...list) => list[Math.floor(c.idea * list.length) % list.length];
 
   // `shape`: the intervals a style stacks on every note. Keys played by hand use it too, or they would sound thin next to the loop.
@@ -273,6 +280,81 @@
       const third = c.minor ? 3 : 4, line = choose(c, [0, 0, third, third, 7, 7, 9, 9], [0, 0, third, third, 7, 9, 10, 9], [0, 0, 7, 7, 9, 9, 7, 7]);
       for (let i = 0; i < c.steps / 2; i++) c.swung(i, c.bass + line[i % 8], i % 2 ? 84 : 104);
     } },
+    trapBass: { family: 'bass', name: 'Trap bass', write(c) {
+      const line = c.energy < 0.35 ? 'X.........x.....' : choose(c, 'X.....x...X.....', 'X..x......X..x..', 'X......xX...x...', 'X.....X..x..x.x.');
+      held(line).forEach(([s, l, ch], i, all) => c.add(s, l - 0.4, c.bass + (c.energy > 0.6 && c.bar % 2 && i === all.length - 1 ? 12 : 0), LOUD[ch]));
+    } },
+    rolling: { family: 'bass', name: 'Rolling bass', write(c) {
+      const [, third, fifth] = c.tones, all = held(c.energy < 0.35 ? 'X.........x.....' : choose(c, 'X.....x.x.X.....', 'X..x..X.....x.x.', 'X.........X.xx..'));
+      all.forEach(([s, l, ch], i) => c.add(s, l - (c.energy > 0.7 && s + l > 15 ? 1.2 : 0.2), c.bass + (i && i === all.length - 1 ? choose(c, fifth, third, 12) : 0), LOUD[ch]));
+      if (c.energy > 0.7) c.add(15, 0.9, c.approach(), 88);
+    } },
+    offbeatBass: { family: 'bass', name: 'Offbeat bass', write(c) {
+      const busy = c.energy > 0.45, line = choose(c, [0, 0, 0], [0, 0, 12], [0, 12, 0]);
+      for (let s = 0; s < c.steps; s += 4) for (const [i, by] of (busy ? [1, 2, 3] : [2]).entries()) c.add(s + by, busy ? 0.8 : 1.6, c.bass + (busy ? line[i] : 0), by === 2 ? 110 : 90);
+    } },
+
+    // Synth
+    anthem: { family: 'synth', name: 'Anthem chords', write(c) {
+      const line = c.energy < 0.3 ? 'X.......X.......' : choose(c, 'X..X..X...X..X..', 'X..X..X.X..X..X.', 'X.....X..X..X...', 'X...X..X..X...X.');
+      for (const [s, l] of held(line)) { c.chord(s, l * 0.9, s % 8 ? 90 : 102); c.low(s, l * 0.9, 84, 12); if (c.energy > 0.65) c.add(s, l * 0.9, c.keys[0] + 12, 84); }
+    } },
+    gate: { family: 'synth', name: 'Chopped chords', write(c) {
+      const line = choose(c, 'X.xxX.xxX.xxX.xx', 'X.xX.xX.X.xX.xX.', 'XxX.xxX.XxX.xxXx');
+      for (const [s, ch] of hits(line)) if (ch === 'X' || c.energy > 0.35) { c.chord(s, 0.7, LOUD[ch] - 8); if (c.energy > 0.55) c.low(s, 0.7, LOUD[ch] - 14, 12); }
+    } },
+    stabs: { family: 'synth', name: 'Offbeat stabs', write(c) {
+      for (const s of c.energy < 0.35 ? [2, 10] : [2, 6, 10, 14]) c.chord(s, 0.95, 104);
+      if (c.energy > 0.4) for (const s of choose(c, [5, 13], [9, 15], [0, 7])) c.chord(s, 0.8, 80);
+    } },
+    wide: { family: 'synth', name: 'Wide chords', write(c) {
+      c.chord(0, 16, 82); c.low(0, 16, 84);
+      if (c.energy > 0.35) c.low(0, 16, 68, 7);
+      if (c.energy > 0.4) c.add(choose(c, 8, 4, 6), 16, c.keys[choose(c, 1, 2, 0)] + 12, 70);
+    } },
+    tranceArp: { family: 'synth', name: 'Trance arpeggio', write(c) {
+      const [a, b, d] = c.keys, tones = [a, b, d, a + 12, b + 12, d + 12], size = c.energy < 0.35 ? 2 : 1;
+      const order = choose(c, [0, 3, 2, 3, 1, 3, 2, 4], [5, 3, 2, 4, 3, 1, 3, 2], [0, 2, 3, 2, 4, 2, 3, 5], [3, 0, 4, 0, 5, 0, 4, 2]);
+      for (let i = 0; i * size < c.steps; i++) c.add(i * size, size * 0.8, tones[order[i % 8]], i * size % 4 ? 80 : 104);
+    } },
+    retroArp: { family: 'synth', name: 'Retro arpeggio', write(c) {
+      const [, third, fifth] = c.tones, root = c.riffRoot + 12, size = c.energy < 0.4 ? 2 : 1;
+      const order = choose(c, [0, fifth, 12, fifth, 12 + third, 12, fifth, 12], [0, 12, fifth, 12, 0, 12, 12 + third, 12], [0, third, fifth, 12, 12 + third, 12, fifth, third]);
+      for (let i = 0; i * size < c.steps; i++) c.add(i * size, size * 0.85, root + order[i % 8], i * size % 4 ? 82 : 102);
+      if (c.energy > 0.75) for (let s = 0; s < c.steps; s += 8) c.add(s, 2, root + 24, 76);
+    } },
+    // One short figure repeated over every chord, with a calmer end in each fourth bar, so it stays in the ear.
+    lead: { family: 'synth', name: 'Catchy lead', write(c) {
+      const [a, b, d] = c.keys.map((p) => p + 12), tones = [a, b, d, a + 12, b + 12], last = c.bar % 4 === 3;
+      const [line, steps] = choose(c, ['X..x..x.X...x.x.', [2, 1, 2, 3, 2, 1]], ['X...x.x.X..x..x.', [2, 2, 3, 1, 2, 0]], ['X.x.X..x..x.X...', [0, 1, 2, 3, 2, 1]], ['X.....x.x.x.X...', [3, 2, 1, 2, 0]]);
+      held(last ? `${line.slice(0, 8)}X.......` : line).forEach(([s, l, ch], i, all) => {
+        if (c.energy < 0.35 && ch === 'x' && s % 4) return;
+        c.add(s, l * 0.92, last && i === all.length - 1 ? tones[choose(c, 0, 2, 1)] : tones[steps[i]], LOUD[ch] - 6);
+        if (c.energy > 0.6 && l > 2) c.replace(s + l - 1, 0.9, c.scaleTone(tones[steps[i]] + 2), 78);
+      });
+    } },
+    hook: { family: 'synth', name: 'Bouncy hook', write(c) {
+      const [a, b, d] = c.keys.map((p) => p + 12), [line, tones] = choose(c, ['X..x..x.X..x..x.', [d, b, a, d, b, a + 12]], ['x.xX..x.x.xX..x.', [a, b, d, b, a, b, d, a + 12]], ['X..X..X..X..X.x.', [a, d, b, d, a + 12, d]]);
+      hits(line).forEach(([s, ch], i) => { if (c.energy > 0.3 || i % 2 === 0) c.add(s, 1, tones[i], LOUD[ch] - 4); });
+      if (c.energy > 0.55) for (const s of [0, 8]) c.chord(s, 2.5, 78);
+      if (c.energy > 0.8) c.add(15, 0.9, d, 76);
+    } },
+    trap: { family: 'synth', name: 'Dark trap melody', write(c) {
+      const [a, b, d] = c.keys.map((p) => p + 12), [line, tones] = choose(c, ['X..x..x...x.x...', [d, a, b, a, d - 12]], ['X.x...x..x....x.', [a, b, d, b, a]], ['X.....X.x.x.....', [b, d, b, a]]);
+      const roll = c.energy > 0.6 && c.bar % 2;
+      held(line).forEach(([s, l, ch], i) => { if (ch === 'X' || c.energy > 0.3) c.add(s, Math.min(3, l, roll && s < 13 ? 13 - s : 3), tones[i], LOUD[ch] - 4); });
+      if (roll) for (const s of [13, 14, 15]) c.replace(s, 1, c.scaleTone(a + (s === 14 ? 2 : 0)), 72);
+    } },
+    drops: { family: 'synth', name: 'Slow drops', write(c) {
+      const rng = random(c.seed * 31 + c.bar), tones = [...c.keys, ...c.keys.map((p) => p + 12)];
+      let recent = [];
+      for (let s = 0; s < c.steps; s += c.energy > 0.6 ? 2 : 4) {
+        if (s && rng() > 0.35 + c.energy * 0.4) continue;
+        const free = tones.filter((p) => !recent.includes(p)), p = free[Math.floor(rng() * free.length)];
+        recent = [p, ...recent.slice(0, 2)];
+        c.add(s, Math.min(8, 16 - s), p, 66 + rng() * 26);
+      }
+    } },
   };
 
   // Ready-made loops. `bpm` is the tempo they feel right at.
@@ -285,16 +367,22 @@
     ['Campfire guitar', 'steel', 'strum', 'pop', 7, 4, 104], ['Acoustic pop', 'steel', 'popStrum', 'emotional', 7, 4, 98], ['Folk fingerpicking', 'steel', 'picking', 'fifties', 0, 4, 100], ['Nylon ballad', 'nylon', 'guitarArp', 'minorBallad', 9, 4, 78], ['Funk guitar', 'clean', 'funk', 'groove', 4, 4, 106], ['Reggae guitar', 'clean', 'guitarSkank', 'three', 7, 4, 76],
     ['Rock bass', 'pick', 'eighths', 'classicRock', 4, 4, 120], ['Pocket bass', 'finger', 'pocket', 'pop', 0, 4, 100], ['Bachata bass', 'finger', 'bachataBass', 'bachataRomantic', 9, 4, 126], ['Walking bass', 'finger', 'walking', 'jazz', 5, 4, 120], ['Disco bass', 'finger', 'disco', 'minorPop', 9, 4, 118],
     ['Slap funk bass', 'slap', 'funkBass', 'groove', 4, 4, 104], ['Reggae bass', 'finger', 'reggaeBass', 'three', 7, 4, 76], ['Synth bass', 'synth', 'pulse', 'minorPop', 9, 4, 118], ['Blues bass', 'finger', 'bluesBass', 'blues', 9, 12, 112],
+    ['Trap 808', 'bass808', 'trapBass', 'darkRock', 0, 4, 140], ['Drum and bass', 'reese', 'rolling', 'minorPop', 5, 4, 174], ['Trance bass', 'synth', 'offbeatBass', 'minorPop', 9, 4, 138],
+    ['Trance chords', 'supersaw', 'anthem', 'minorPop', 9, 4, 138], ['Chopped trance', 'supersaw', 'gate', 'emotional', 0, 4, 138], ['Trance arpeggio', 'synthPluck', 'tranceArp', 'minorPop', 9, 4, 138], ['Festival lead', 'sawLead', 'lead', 'emotional', 7, 4, 128],
+    ['House stabs', 'synthPluck', 'stabs', 'groove', 5, 4, 124], ['Beach house', 'synthPluck', 'hook', 'pop', 7, 4, 106], ['Synthwave arpeggio', 'sawLead', 'retroArp', 'minorPop', 9, 4, 100], ['Video game lead', 'squareLead', 'lead', 'pop', 0, 4, 132],
+    ['Trap bells', 'synthBell', 'trap', 'darkRock', 0, 4, 140], ['Ambient pad', 'warmPad', 'wide', 'emotional', 2, 4, 72], ['Ambient bells', 'synthBell', 'drops', 'emotional', 2, 4, 72],
   ].map(([name, instrument, style, progression, key, bars, bpm]) => ({ name, instrument, style, progression, key, bars, bpm }));
-  const EMPTY = ['piano', 'steel', 'finger'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
+  const EMPTY = ['piano', 'steel', 'finger', 'sawLead'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
   const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family].includes(STYLES[style].family);
-  const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], bass: ['finger', 'pocket'] };
+  const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], bass: ['finger', 'pocket'], synth: ['sawLead', 'anthem'] };
 
   const BASE_TONE = { brightness: 0.5, ring: 0.5, drive: 0, chorus: 0, space: 0.2 };
   const TONES = {
     piano: { space: 0.25 }, epiano: { chorus: 0.5, space: 0.3 }, organ: { chorus: 0.6, drive: 0.25 }, strings: { chorus: 0.3, space: 0.45 }, brass: { chorus: 0.3, space: 0.3 },
     steel: { space: 0.2 }, nylon: { space: 0.3 }, bachata: { chorus: 0.35, space: 0.3 }, clean: { chorus: 0.3, drive: 0.2 }, rock: { drive: 0.5, space: 0.15 },
     finger: { drive: 0.2, space: 0 }, pick: { drive: 0.35, space: 0 }, slap: { drive: 0.2, space: 0.05 }, synth: { drive: 0.3, space: 0 },
+    bass808: { drive: 0.3, space: 0 }, reese: { drive: 0.35, space: 0.05 },
+    sawLead: { chorus: 0.25, space: 0.3 }, squareLead: { chorus: 0.2, space: 0.25 }, supersaw: { chorus: 0.2, space: 0.35 }, warmPad: { chorus: 0.45, space: 0.5 }, synthPluck: { chorus: 0.15, space: 0.35 }, synthBell: { chorus: 0.2, space: 0.45 },
   };
   const toneOf = (instrument) => ({ ...BASE_TONE, ...TONES[instrument] });
 
@@ -361,7 +449,7 @@
       && Array.isArray(l.notes) && l.notes.length <= 5000 && l.notes.every((n) => within(n.t, 0, 1e5) && within(n.l, 1, 1e5) && Number.isInteger(n.p) && within(n.p, 12, 120) && within(n.v, 1, 127) && (n.d === undefined || within(n.d, 0, 200)));
   }
 
-  const api = { KEYS, INSTRUMENTS, FAMILIES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, parse, chordName, generate, fitChords, validLoop, random };
+  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, parse, chordName, generate, fitChords, validLoop, random };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumMelody = api;
 })(typeof self !== 'undefined' ? self : globalThis);
