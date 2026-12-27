@@ -45,6 +45,8 @@
     let steps = [], revision = 0, plan = null, resync = false;
     // passed: ticks of all finished rounds of the pattern. origin: when and where playback began. extra: options of `play`. overdub: the take being recorded.
     let passed = 0, origin = null, extra = {}, overdub = null;
+    // A loop that can be heard although it is not part of the project.
+    let guest = null;
     const channels = new Map(), strips = new Map(), trackGains = new Map(), levels = new Map();
     const ringing = new Set(), clipVoices = new Set(), takes = new Map(), lastHeard = new Map(), clicks = new Set(), live = new Set();
 
@@ -146,14 +148,14 @@
     function sync() {
       revision++;
       if (!audio) return;
-      const project = getProject(), ids = new Set([...project.rows, ...project.loops].map((r) => r.id)), now = audio.currentTime;
+      const project = getProject(), melodic = guest ? [...project.loops, guest] : project.loops, ids = new Set([...project.rows, ...melodic].map((r) => r.id)), now = audio.currentTime;
       for (const [id, c] of channels) if (!ids.has(id)) { c.out.disconnect(); channels.delete(id); lastHeard.delete(id); }
       for (const row of project.rows) {
         const c = channel(row);
         c.gain.gain.setTargetAtTime(P.audible(project, row) ? row.volume : 0, now, 0.01);
         c.out.pan.setTargetAtTime(row.pan, now, 0.01);
       }
-      for (const loop of project.loops) {
+      for (const loop of melodic) {
         const c = channel(loop);
         c.gain.gain.setTargetAtTime(loop.volume, now, 0.01);
         c.out.pan.setTargetAtTime(loop.pan, now, 0.01);
@@ -197,11 +199,20 @@
       return take;
     }
 
-    function trigger(row, buffer, level, when) {
+    // The fade of a block has its own gain, because `gain` is also used to cut sounds off. `into`: seconds since the start of the block.
+    function faded(gain, envelope, into, at) {
+      if (!envelope) return gain;
+      const fade = new GainNode(audio, { gain: P.gainAt(envelope, into) });
+      fade.gain.setValueAtTime(P.gainAt(envelope, into), at);
+      for (const [seconds, level] of envelope) if (seconds > into) fade.gain.linearRampToValueAtTime(level, at + seconds - into);
+      return gain.connect(fade);
+    }
+
+    function trigger(row, buffer, level, when, envelope = null, into = 0) {
       const at = Math.max(when, audio.currentTime), { chokes, chokeable } = P.infoOf(row);
       if (chokes) for (const voice of ringing) voice.gain.setTargetAtTime(0, at, CHOKE_SECONDS);
       const source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio, { gain: level });
-      source.connect(gain).connect(channel(row).gain);
+      faded(source.connect(gain), envelope, into, at).connect(channel(row).gain);
       begin(source, at);
       if (chokeable) {
         ringing.add(gain);
@@ -227,7 +238,7 @@
       // While a changed sound is still rendering, the row keeps its previous one instead of dropping out.
       if (buffer) lastHeard.set(row.id, buffer);
       else if (!(buffer = lastHeard.get(row.id))) return onMissing(row);
-      trigger(row, buffer, level, time + late);
+      trigger(row, buffer, level, time + late, event.envelope, Math.max(0, event.into * spt + late));
     }
 
     function click(time, accent) {
@@ -239,6 +250,9 @@
       clicks.add(tone);
       tone.onended = () => clicks.delete(tone);
     }
+
+    // A recording always needs a beat to play along to.
+    const ticking = (project) => project.metronome || overdub || extra.straight;
 
     // Remembers when each tick was scheduled, so a key press can be placed even after its moment has passed.
     function mark(step) {
@@ -263,7 +277,7 @@
           if (row && P.audible(project, row)) playNote({ row, tick, at: tick + P.swingTicks(project, pattern, tick), velocity: note.v }, nextTime, spt);
         }
         const cell = grid[tick / step];
-        if (project.metronome && cell.beat) click(nextTime, cell.bar);
+        if (ticking(project) && cell.beat) click(nextTime, cell.bar);
         mark({ time: nextTime, index: tick / step, pattern: pattern.id, at: now, spt });
         tick += step;
         if (tick >= end) { tick -= end; passed += end; }
@@ -296,7 +310,7 @@
         gain.gain.setValueAtTime(item.level, at + seconds - EDGE);
         gain.gain.linearRampToValueAtTime(0, at + seconds);
       }
-      source.connect(gain).connect((loop ? channel(loop) : trackChannel(track)).gain);
+      faded(source.connect(gain), item.envelope, item.into + late, at).connect((loop ? channel(loop) : trackChannel(track)).gain);
       begin(source, at, offset, seconds);
       const voice = { source, gain };
       clipVoices.add(voice);
@@ -306,8 +320,8 @@
     function itemsOf(project) {
       const spt = P.secondsPerTick(project);
       return [
-        ...P.songAudio(project).map(({ clip, track }) => ({ clip, track, start: clip.start, from: clip.from, length: clip.seconds, level: 1 })),
-        ...P.songLoops(project).map((x) => ({ ...x, from: x.from * spt, length: x.length === null ? null : x.length * spt })),
+        ...P.songAudio(project).map(({ clip, track }) => ({ clip, track, start: clip.start, from: clip.from, length: clip.seconds, level: 1, envelope: P.envelopeOf(project, clip), into: 0 })),
+        ...P.songLoops(project).map((x) => ({ ...x, from: x.from * spt, into: x.into * spt, length: x.length === null ? null : x.length * spt })),
       ];
     }
 
@@ -316,7 +330,7 @@
     function songPlan(project) {
       const items = itemsOf(project), events = P.songEvents(project), { loop, meter } = project.song;
       return {
-        signature: items.map((x) => [x.clip, x.track?.id, x.loop?.id, x.start, x.from, x.length, x.level]), meter,
+        signature: items.map((x) => [x.clip, x.track?.id, x.loop?.id, x.start, x.from, x.length, x.level, x.envelope]), meter,
         range: loop.on && !extra.straight ? loop : null, end: extra.straight ? Infinity : P.songTicks(project),
         events: (from, to) => within(events, from, to),
         starts: (from, to) => items.filter((x) => x.start >= from && x.start < to),
@@ -379,7 +393,7 @@
         for (const e of plan.events(tick, next)) playNote(e, timeOf(e.tick), spt);
         for (const item of plan.starts(tick, next)) startItem(item, 0, timeOf(item.start));
         for (const { note, at } of overdub?.due(tick, next) ?? []) repeatNote(note, timeOf(at + P.loopSwing(project, note.tick)), note.l * spt);
-        if (project.metronome && plan.meter) for (const beat of P.beatsIn(plan.meter, tick, next)) click(timeOf(beat.tick), beat.bar);
+        if (ticking(project) && plan.meter) for (const beat of P.beatsIn(plan.meter, tick, next)) click(timeOf(beat.tick), beat.bar);
         mark({ time: nextTime, tick, at: tick, spt });
         nextTime = timeOf(next);
         tick = next;
@@ -446,7 +460,7 @@
       if (!loop.notes.some((n) => n.t === note.tick && n.p === note.id)) startVoice(loop, buffer, at).stop(at + seconds);
     }
 
-    function startVoice(loop, buffer, when) {
+    function startVoice(loop, buffer, when, onended = () => {}) {
       const at = Math.max(when, audio.currentTime), source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio), release = loops.releaseOf(loop);
       source.connect(gain).connect(channel(loop).gain);
       begin(source, at);
@@ -464,8 +478,21 @@
         },
       };
       live.add(voice);
-      source.onended = () => live.delete(voice);
+      source.onended = () => { live.delete(voice); onended(); };
       return voice;
+    }
+
+    function invite(loop) { guest = loop; }
+
+    // Plays the guest once. `onended` is called when it is over or stopped. Resolves with null when `wanted` turned false meanwhile.
+    async function preview({ bpm, wanted, onended }) {
+      const loop = guest;
+      stop();
+      await start();
+      const buffer = await loops.get(loop, { ...getProject(), bpm });
+      if (!wanted()) return null;
+      sync();
+      return startVoice(loop, buffer, audio.currentTime, onended);
     }
 
     // Sounds for as long as a key is held. The start of the sound never decides where a recorded note goes.
@@ -545,19 +572,19 @@
         const { row } = e, n = turn.get(row.id) ?? 0, { layer, late, level } = humanized(e, spt), { chokes, chokeable } = P.infoOf(row);
         turn.set(row.id, n + 1);
         const buffer = await sounds.get(spec(row, layer, n % VARIATIONS));
-        return { mixer: row.mixer, name: nameOf(row), seconds: e.tick * spt + late, gain: level * row.volume, pan: row.pan, left: buffer.getChannelData(0), right: buffer.getChannelData(1), chokes, chokeable };
+        return { mixer: row.mixer, name: nameOf(row), seconds: e.tick * spt + late, envelope: e.envelope, into: Math.max(0, e.into * spt + late), gain: level * row.volume, pan: row.pan, left: buffer.getChannelData(0), right: buffer.getChannelData(1), chokes, chokeable };
       }));
       if (scope === 'pattern') return drums;
-      const melodic = async (loop, { start, from, length, level }) => {
+      const melodic = async (loop, { start, from, length, level, envelope, into }) => {
         const buffer = await loops.get(loop);
-        return { mixer: loop.mixer, name: nameOf(loop), seconds: start * spt, gain: loop.volume * level, pan: loop.pan, left: buffer.getChannelData(0), right: buffer.getChannelData(1), from: Math.round(from * spt * SR), count: length === null ? undefined : Math.round(length * spt * SR), fadeIn: from > 0, fadeOut: length !== null };
+        return { mixer: loop.mixer, name: nameOf(loop), seconds: start * spt, gain: loop.volume * level, pan: loop.pan, left: buffer.getChannelData(0), right: buffer.getChannelData(1), from: Math.round(from * spt * SR), count: length === null ? undefined : Math.round(length * spt * SR), fadeIn: from > 0, fadeOut: length !== null, envelope, into: into * spt };
       };
       const passes = await Promise.all(passesOf(scope).map((x) => melodic(x.loop, x)));
       if (scope !== 'song') return [...drums, ...passes];
       return [...drums, ...passes, ...P.songAudio(project).map(({ clip, track }) => {
         const buffer = samples.buffer(clip.audio);
         if (!buffer) throw new Error('an imported audio file is missing. Replace or delete it first');
-        return { mixer: track.mixer, name: nameOf(null, clip), seconds: clip.start * spt, gain: track.volume, left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0), from: Math.round(clip.from * SR), count: Math.round(clip.seconds * SR), fadeIn: true, fadeOut: true };
+        return { mixer: track.mixer, name: nameOf(null, clip), seconds: clip.start * spt, gain: track.volume, left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0), from: Math.round(clip.from * SR), count: Math.round(clip.seconds * SR), fadeIn: true, fadeOut: true, envelope: P.envelopeOf(project, clip), into: 0 };
       })];
     }
 
@@ -570,7 +597,7 @@
     }
 
     return {
-      play, stop, seek, warm, sync, audition, auditionNote, press, noteOf, prepareRows, prepareNotes: loops.prepare, pitchesOf: loops.pitchesOf, record, catchUp, countdown, outputDelay, refreshLoops, position,
+      play, stop, seek, warm, sync, audition, auditionNote, press, invite, preview, noteOf, prepareRows, prepareNotes: loops.prepare, pitchesOf: loops.pitchesOf, record, catchUp, countdown, outputDelay, refreshLoops, position,
       context: async () => { await start(); return audio; }, now: () => audio.currentTime, masterDelay: () => FX.createStrip({ limiter: true }).latency / SR,
       tickAtEvent: (stamp) => (timer ? tickAt(heardAt(stamp)) : null),
       hits, spec, level: (key) => (timer || audio?.state === 'running' ? levels.get(key) ?? 0 : 0), get playing() { return timer !== null; }, get mode() { return mode; },

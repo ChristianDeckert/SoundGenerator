@@ -60,8 +60,9 @@
       entry.waiters.splice(0).forEach(act);
     }
 
-    function get(loop) {
-      const settings = settingsOf(loop), key = JSON.stringify(settings);
+    // `project` gives the tempo and feel. A preview may use other ones than the open project.
+    function get(loop, project) {
+      const settings = settingsOf(loop, project), key = JSON.stringify(settings);
       let entry = entries.get(loop.id);
       if (!entry) entries.set(loop.id, (entry = { key: null, buffer: null, next: null, running: null, waiters: [] }));
       if (entry.key === key && !entry.running) { entry.next = null; return Promise.resolve(entry.buffer); }

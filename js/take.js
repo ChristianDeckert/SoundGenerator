@@ -7,9 +7,18 @@
   // Notes played during a recording. They stay outside the project until the recording ends.
   // Times are absolute ticks: they keep counting while the target, `length` ticks long, repeats.
   // `taken` tells whether the target already has a note at (tick, id), which a new one replaces. `room` is how many more fit.
-  function createTake({ kind, id, length, step, swingAt, snap = true, room = Infinity, taken = () => false }) {
-    const notes = [], holds = new Set();
-    let full = false;
+  // `overwrite`: the first note of a new round replaces everything played in the round before. Otherwise all rounds add up.
+  function createTake({ kind, id, length, step, swingAt, snap = true, overwrite = false, room = Infinity, taken = () => false }) {
+    const holds = new Set(), roundOf = (slot) => (overwrite ? Math.floor(slot / length) : 0);
+    let current = { round: 0, notes: [] }, previous = null, full = false;
+    const isFull = (notes) => notes.reduce((n, x) => n + !taken(x.tick, x.id), 0) >= room;
+
+    function enter(slot) {
+      const round = roundOf(slot);
+      if (round <= current.round) return;
+      if (current.notes.length || [...holds].some((h) => roundOf(h.slot) === current.round)) previous = current;
+      current = { round, notes: [] };
+    }
 
     // Compares with the time a slot really sounds, so playing along with a swung beat hits the delayed slots.
     function slotOf(at) {
@@ -24,24 +33,25 @@
     }
 
     function put(slot, id, data) {
-      const tick = slot % length, old = notes.findIndex((n) => n.tick === tick && n.id === id);
+      // A key held into the next round still belongs to the round it was pressed in, which may be replaced already.
+      const run = [current, previous].find((r) => r?.round === roundOf(slot));
+      if (!run) return null;
+      const { notes } = run, tick = slot % length, old = notes.findIndex((n) => n.tick === tick && n.id === id);
       if (old >= 0) notes.splice(old, 1);
-      else if (!taken(tick, id)) {
-        if (room <= 0) { full = true; return null; }
-        room--;
-      }
+      else if (!taken(tick, id) && isFull(notes)) { full = true; return null; }
       // `first` is one round after the slot. An early press must not sound again when its own slot comes up.
       const note = { id, tick, first: slot + length, ...data };
       notes.push(note);
-      if (room <= 0) full = true;
+      if (isFull(notes)) full = true;
       return note;
     }
 
-    function hit(at, id, data) { const slot = slotOf(at); return slot === null ? null : put(slot, id, data); }
+    function hit(at, id, data) { const slot = slotOf(at); if (slot === null) return null; enter(slot); return put(slot, id, data); }
 
     function press(at, ids, data) {
       const slot = slotOf(at);
       if (slot === null) return null;
+      enter(slot);
       const hold = { at, slot, ids, data };
       holds.add(hold);
       return hold;
@@ -57,13 +67,13 @@
       if (!holds.delete(hold)) return [];
       const l = lengthOf(hold, end), tick = hold.slot % length;
       return hold.ids.flatMap((id, i) => {
-        const again = notes.some((n) => n.tick === tick && n.id === id), note = put(hold.slot, id, { ...hold.data[i], l });
-        return note && !again ? [note] : [];
+        const again = current.notes.some((n) => n.tick === tick && n.id === id), note = put(hold.slot, id, { ...hold.data[i], l });
+        return note && !again && current.notes.includes(note) ? [note] : [];
       });
     }
 
     // Every repeat of finished notes between two absolute ticks.
-    function due(from, to, list = notes) {
+    function due(from, to, list = current.notes) {
       return list.flatMap((note) => {
         const out = [];
         for (let at = note.first + Math.max(0, Math.ceil((from - note.first) / length)) * length; at < to; at += length) out.push({ note, at });
@@ -71,23 +81,31 @@
       });
     }
 
+    // Ends the take. If the last round was not played to its end, the rest of it keeps the notes of the round before.
+    function end(at) {
+      for (const hold of [...holds]) lift(hold, at);
+      const { notes, round } = current, reached = at - round * length;
+      if (previous) for (const n of previous.notes) if (n.tick >= reached && !notes.some((x) => x.tick === n.tick && x.id === n.id) && !isFull(notes)) notes.push(n);
+      previous = null;
+    }
+
     return {
-      kind, id, length, notes, hit, press, lift, due,
-      liftAll(end) { for (const hold of [...holds]) lift(hold, end); },
+      kind, id, length, hit, press, lift, due, end,
+      get notes() { return current.notes; },
       held: (now) => [...holds].flatMap((h) => h.ids.map((id) => ({ id, tick: h.slot % length, l: lengthOf(h, now) }))),
-      replaces: (tick, id, at) => notes.some((n) => n.tick === tick && n.id === id && n.first <= at),
+      replaces: (tick, id, at) => current.notes.some((n) => n.tick === tick && n.id === id && n.first <= at),
       get full() { return full; },
     };
   }
 
-  function stepTake(project, pattern) {
-    return createTake({ kind: 'steps', id: pattern.id, length: P.patternTicks(pattern), step: P.stepTicks(pattern), swingAt: (tick) => P.swingTicks(project, pattern, tick) });
+  function stepTake(project, pattern, overwrite = false) {
+    return createTake({ kind: 'steps', overwrite, id: pattern.id, length: P.patternTicks(pattern), step: P.stepTicks(pattern), swingAt: (tick) => P.swingTicks(project, pattern, tick) });
   }
 
-  function noteTake(project, loop, snap) {
+  function noteTake(project, loop, snap, overwrite = false) {
     const before = new Set(loop.notes.map((n) => `${n.t}/${n.p}`));
     return createTake({
-      kind: 'notes', id: loop.id, length: P.loopTicks(loop), step: SIXTEENTH, snap, swingAt: (tick) => P.loopSwing(project, tick),
+      kind: 'notes', id: loop.id, length: P.loopTicks(loop), step: SIXTEENTH, snap, overwrite, swingAt: (tick) => P.loopSwing(project, tick),
       room: MAX_NOTES - loop.notes.length, taken: (tick, p) => before.has(`${tick}/${p}`),
     });
   }

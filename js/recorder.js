@@ -54,6 +54,7 @@
       if (on && (DISABLED.includes(focused.id) || [...areas].some((el) => el.contains(focused)))) $('record').focus();
       for (const el of areas) el.inert = on;
       for (const id of DISABLED) $(id).disabled = on;
+      $('metronome').setAttribute('aria-pressed', on || project().metronome);
       if (!on) app.showHistory();
     }
 
@@ -73,7 +74,7 @@
       try {
         if (kind === 'song') { enter('wait'); return await startVoice(wanted); }
         const loop = kind === 'melody' ? app.loop() : null, include = loop?.id;
-        take = loop ? T.noteTake(project(), loop, preferences.snap) : T.stepTake(project(), app.pattern());
+        take = loop ? T.noteTake(project(), loop, preferences.snap, preferences.overwrite) : T.stepTake(project(), app.pattern(), preferences.overwrite);
         if (loop) app.loopView.prepareKeys(); else player.prepareRows(app.velocity());
         if (joins && !loop) { player.record(take); return begun(); }
         enter('wait');
@@ -108,9 +109,9 @@
     function begun() {
       if (state === 'on') return;
       enter('on');
-      app.hold(voice ? message(t('Recording the microphone. R or Space stops. Headphones keep the beat out of it'), t('Recording. Tap the red button to stop'))
-        : take.kind === 'steps' ? message(t('Recording drums. Play A to L, R or Space stops'), t('Recording drums. Tap the drum names, the red button stops'))
-          : message(t('Recording notes. Play the letter keys, R or Space stops'), t('Recording notes. Tap the keys, the red button stops')));
+      app.hold(voice ? message(t('Recording the microphone. R stops, Backspace starts over. Headphones keep the beat out of it'), t('Recording. Tap the red button to stop'))
+        : take.kind === 'steps' ? message(t('Recording drums. Play A to L, R stops, Backspace starts over'), t('Recording drums. Tap the drum names, the red button stops'))
+          : message(t('Recording notes. Play the letter keys, R stops, Backspace starts over'), t('Recording notes. Tap the keys, the red button stops')));
       if (take?.kind === 'notes') app.loopView.renderList();
       if (take?.full) finish(t('The loop is full, so recording stopped'));
     }
@@ -145,8 +146,9 @@
     function hit(row, event) {
       if (!active() || take?.kind !== 'steps') return;
       if (!app.hasAudio(row)) return app.missing(row);
-      const note = take.hit(player.tickAtEvent(event.timeStamp), row.id, { v: app.velocity() });
+      const before = take.notes, note = take.hit(player.tickAtEvent(event.timeStamp), row.id, { v: app.velocity() });
       if (!note) return;
+      if (take.notes !== before) for (const old of before) app.paint(project().rows.find((r) => r.id === old.id), old.tick);
       app.paint(row, note.tick);
       if (!P.audible(project(), row) && !warned.has(row.id)) {
         warned.add(row.id);
@@ -192,7 +194,7 @@
       }
       if (voice) return (ending = saveVoice(reason, problem).catch(app.fail).finally(() => { ending = null; if (state !== 'idle') reset(); }));
       const done = take;
-      done.liftAll(player.tickAtEvent(performance.now()));
+      done.end(player.tickAtEvent(performance.now()));
       player.stop();
       reset();
       try {
@@ -202,6 +204,14 @@
         report([reason, result].filter(Boolean).join('. '), problem);
       } catch (error) { app.repaint(); app.fail(error); }
       return Promise.resolve();
+    }
+
+    // Throws the take away and begins again.
+    async function startOver() {
+      if (state === 'idle' || state === 'save') return;
+      player.stop(); reset();
+      app.repaint();
+      await start();
     }
 
     async function saveVoice(reason, problem) {
@@ -246,6 +256,7 @@
     }
 
     $('record').onclick = () => app.toggleRecord();
+    $('start-over').onclick = app.guarded(startOver);
     // Holding Enter would press the button again and again.
     $('record').onkeydown = (e) => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
     window.addEventListener('contextmenu', (e) => { if (state !== 'idle') { e.preventDefault(); e.stopPropagation(); } }, true);
@@ -253,7 +264,7 @@
     document.addEventListener('visibilitychange', () => { if (document.hidden && take) finish(); });
 
     return {
-      start, finish, firstBeat, hit, press, show, animate,
+      start, finish, startOver: app.guarded(startOver), firstBeat, hit, press, show, animate,
       get active() { return state !== 'idle'; },
       get counting() { return state === 'count'; },
       includes: (loop) => take?.kind === 'notes' && take.id === loop.id,

@@ -5,6 +5,8 @@
   const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = root.createEffects(root.DrumEngine.SR);
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
+  // The level meters reach from -48 dB to +6 dB, with 100% at 0 dB.
+  const QUIET = 48, OVER = 6, FULL = (QUIET / (QUIET + OVER)) * 100;
   const decibels = (v) => `${v > 0 ? '+' : ''}${Math.round(v * 10) / 10} dB`;
   const hertz = (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${Math.round(v)} Hz`);
 
@@ -37,15 +39,16 @@
     function strip(key, title, names, target, redraw) {
       const box = element('section', { className: `strip${key === 'master' ? ' master' : ''}` });
       box.setAttribute('aria-label', title);
-      const fader = element('input', { type: 'range', className: 'fader', min: 0, max: 1.5, step: 0.01 });
+      const fader = element('input', { type: 'range', className: 'fader', min: 0, max: 1.5, step: 0.01 }), marked = app.homing(fader);
+      app.setHome(fader, 1);
       fader.setAttribute('aria-label', `${title}, ${t('Volume')}`);
       const show = (v) => { fader.value = v; fader.title = `${t('Volume')}: ${app.percent(v)}. ${t('Double-click to reset')}`; };
       const set = (v) => { target.volume = v; show(v); player.sync(); };
       show(target.volume);
       fader.oninput = () => { set(Number(fader.value)); app.report(`${title}, ${t('Volume')}: ${app.percent(target.volume)}`); };
       fader.onchange = commit;
-      fader.ondblclick = () => { set(1); commit(); };
-      const level = element('i');
+      const level = element('i'), gauge = element('div', { className: 'meter marked', title: t('Level. The mark is 100%') }, level);
+      gauge.style.setProperty('--full', `${FULL}%`);
       const reset = resetButton(t('Remove all effects from this channel'), () => { Object.assign(target, key === 'master' ? NEUTRAL_STRIP : NEUTRAL_CHANNEL); commit(); redraw(); });
       const header = element('header', { className: 'title' }, element('strong', { textContent: title }), element('small', { textContent: names, title: names }), reset);
       if (key === 'master') {
@@ -56,7 +59,7 @@
       }
       box.append(header,
         knobs(target, title, key === 'master' ? KNOBS() : [...KNOBS(), ...SENDS()]),
-        element('div', { className: 'level-area' }, element('span', { textContent: t('Volume') }), fader, element('div', { className: 'meter' }, level)));
+        element('div', { className: 'level-area' }, element('span', { textContent: t('Volume') }), marked, gauge));
       return { box, meter: [key, level, 0] };
     }
 
@@ -139,7 +142,7 @@
       for (const meter of [...meters.panel, ...meters.row]) {
         meter[2] = Math.max(player.level(meter[0]), meter[2] * 0.9);
         const db = 20 * Math.log10(Math.max(meter[2], 1e-4));
-        meter[1].style.setProperty('--level', `${Math.max(0, Math.min(100, ((db + 48) / 48) * 100))}%`);
+        meter[1].style.setProperty('--level', `${Math.max(0, Math.min(100, ((db + QUIET) / (QUIET + OVER)) * 100))}%`);
         meter[1].classList.toggle('hot', meter[2] > 0.98);
       }
     }

@@ -103,7 +103,7 @@
     return pattern;
   }
 
-  // Loops for piano, guitar, bass and synths. They take over the key and chords of `like`, so they fit together.
+  // Loops for piano, guitar, strings, bass and synths. They take over the key and chords of `like`, so they fit together.
   function newLoop(project, starter, like = null) {
     const used = new Set([...project.rows, ...project.loops, ...project.song.tracks].map((x) => x.mixer)), { mode, chords } = M.PROGRESSIONS[starter.progression];
     let mixer = FIRST_LOOP_MIXER;
@@ -201,16 +201,44 @@
     return (song.solo ? song.solo === id : !track.muted) ? track : null;
   }
 
+  // Fades belong to a block: { size, curve }, with the size in the same unit as the length of the block. In a block that became too short, they shrink.
+  const FADE_CURVES = { linear: (x) => x, curve: (x) => x * x };
+  const FADE_POINTS = 16;
+  function fadeSize(clip, side) {
+    const whole = clip.audio ? clip.seconds : clip.length, first = Math.min(clip.fadeIn?.size ?? 0, whole);
+    return side === 'fadeIn' ? first : Math.min(clip.fadeOut?.size ?? 0, whole - first);
+  }
+
+  // The volume of a block over time as [seconds, gain] points joined by straight lines, or null without fades. Playback, exports and the drawing all use these.
+  function envelopeOf(project, clip) {
+    const unit = clip.audio ? 1 : secondsPerTick(project), whole = clip.audio ? clip.seconds : clip.length, first = fadeSize(clip, 'fadeIn'), last = fadeSize(clip, 'fadeOut');
+    const rise = ({ curve }) => { const count = curve === 'linear' ? 1 : FADE_POINTS; return Array.from({ length: count + 1 }, (_, i) => [i / count, FADE_CURVES[curve](i / count)]); };
+    const points = [
+      ...(first ? rise(clip.fadeIn).map(([x, gain]) => [x * first * unit, gain]) : []),
+      ...(last ? rise(clip.fadeOut).reverse().map(([x, gain]) => [(whole - x * last) * unit, gain]) : []),
+    ];
+    return points.length ? points : null;
+  }
+
+  function gainAt(envelope, seconds) {
+    if (!envelope) return 1;
+    const next = envelope.findIndex(([at]) => at > seconds);
+    if (next <= 0) return envelope.at(next)[1];
+    const [from, low] = envelope[next - 1], [to, high] = envelope[next];
+    return low + ((high - low) * (seconds - from)) / (to - from);
+  }
+
+  // `into`: ticks since the start of the block, whose `envelope` applies.
   function songEvents(project) {
     const out = [], parts = new Map();
     for (const clip of project.song.clips) {
       const track = clip.pattern && trackPlays(project, clip.track);
       if (!track) continue;
-      const pattern = patternOf(project, clip), size = patternTicks(pattern);
+      const pattern = patternOf(project, clip), size = patternTicks(pattern), envelope = envelopeOf(project, clip);
       if (!parts.has(pattern)) parts.set(pattern, events(project, pattern));
       for (const e of parts.get(pattern)) {
         for (let tick = e.tick - clip.offset; tick < clip.length; tick += size) {
-          if (tick >= 0) out.push({ ...e, tick: clip.start + tick, at: clip.start + tick + e.at - e.tick, level: track.volume });
+          if (tick >= 0) out.push({ ...e, tick: clip.start + tick, at: clip.start + tick + e.at - e.tick, level: track.volume, envelope, into: tick });
         }
       }
     }
@@ -225,10 +253,10 @@
     for (const clip of project.song.clips) {
       const track = clip.loop && trackPlays(project, clip.track);
       if (!track) continue;
-      const loop = loopOf(project, clip), size = loopTicks(loop), end = clip.start + clip.length;
+      const loop = loopOf(project, clip), size = loopTicks(loop), end = clip.start + clip.length, envelope = envelopeOf(project, clip);
       for (let at = clip.start - clip.offset; at < end; at += size) {
         const start = Math.max(at, clip.start);
-        if (at + size > start) out.push({ loop, start, from: start - at, length: at + size > end ? end - start : null, level: track.volume });
+        if (at + size > start) out.push({ loop, start, from: start - at, length: at + size > end ? end - start : null, level: track.volume, envelope, into: start - clip.start });
       }
     }
     return out.sort((a, b) => a.start - b.start);
@@ -236,9 +264,10 @@
 
   // The notes of loop passes at their place in time, for MIDI.
   function loopNotes(project, passes) {
-    return passes.flatMap(({ loop, start, from, length }) => {
+    const spt = secondsPerTick(project);
+    return passes.flatMap(({ loop, start, from, length, envelope, into }) => {
       const end = from + (length ?? loopTicks(loop) - from);
-      return loop.notes.filter((n) => n.t >= from && n.t < end).map((n) => ({ loop, at: start + n.t - from + loopSwing(project, n.t), length: Math.min(n.l, end - n.t), pitch: n.p, velocity: n.v }));
+      return loop.notes.filter((n) => n.t >= from && n.t < end).map((n) => ({ loop, at: start + n.t - from + loopSwing(project, n.t), length: Math.min(n.l, end - n.t), pitch: n.p, velocity: Math.max(1, n.v * gainAt(envelope, (into + n.t - from) * spt)) }));
     });
   }
   // What plays together outside a song: every loop that is switched on, and the current pattern if it joins in.
@@ -338,14 +367,14 @@
     check(texts(song.tracks, 'id', 'name', 'color') && song.tracks.length > 0 && song.tracks.every((k) => /^#[0-9a-f]{6}$/i.test(k.color) && within(k.volume, 0, 1.5) && typeof k.muted === 'boolean' && Number.isInteger(k.mixer) && within(k.mixer, 1, 99)), 'song tracks');
     const tracks = new Set(song.tracks.map((k) => k.id)), patterns = new Set(p.patterns.map((k) => k.id)), loops = new Set(p.loops.map((k) => k.id));
     check(texts(song.audio, 'id', 'name') && (song.solo === null || tracks.has(song.solo)), 'song audio');
-    const audio = samplesIn(p);
-    check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && (c.pattern || c.loop
+    const audio = samplesIn(p), fadeOk = (f) => f === undefined || (f !== null && within(f.size, 0, 1e7) && Object.hasOwn(FADE_CURVES, f.curve));
+    check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && fadeOk(c.fadeIn) && fadeOk(c.fadeOut) && (c.pattern || c.loop
       ? (c.loop ? loops.has(c.loop) : patterns.has(c.pattern)) && within(c.length, 1, 1e7) && within(c.offset, 0, 1e7)
       : audio.has(c.audio) && within(c.seconds, 0.001, 3600) && within(c.from, 0, 3600))), 'song blocks');
     return p;
   }
 
-  const api = { PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

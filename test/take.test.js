@@ -72,7 +72,7 @@ test('notes wrap at the end of their own loop and never reach beyond it', () => 
   play(take, 10, 11, 64);
   assert.equal(take.notes[2].l, 24);
   const held = take.press(100, [65], [{}]);
-  take.liftAll(150);
+  take.end(150);
   take.lift(held, 300);
   assert.deepEqual([take.notes.length, take.notes[3].l], [4, 48]);
 });
@@ -97,6 +97,35 @@ test('a note held past its own repeat is reported once, unless an equal one soun
   assert.deepEqual(play(take, 385, 760).map((n) => n.id), []);
   assert.equal(take.notes.length, 2);
   assert.deepEqual(take.lift(long, 9), []);
+});
+
+test('with overwrite, a new round replaces the one before as soon as something is played', () => {
+  const { p, pattern, row } = setup(), end = P.patternTicks(pattern), other = p.rows[1].id, at = (take) => take.notes.map((n) => [n.id === row ? 'a' : 'b', n.tick]);
+  const begin = () => { const take = T.stepTake(p, pattern, true); for (const tick of [0, 96, 192, 288]) take.hit(tick, row, { v: 100 }); return take; };
+  let take = begin();
+  // Rounds without a note change nothing.
+  assert.equal(take.due(end, 2 * end).length, 4);
+  take.hit(3 * end + 96, other, { v: 90 });
+  assert.deepEqual([at(take), take.due(3 * end, 4 * end).length, take.replaces(0, row, 4 * end)], [[['b', 96]], 0, false]);
+  take.end(4 * end + 5);
+  assert.deepEqual(at(take), [['b', 96]]);
+  // Stopped halfway: the rest stays as it was in the round before.
+  take = begin(); take.hit(end + 96, other, { v: 90 }); take.end(end + 200);
+  assert.deepEqual(at(take), [['b', 96], ['a', 288]]);
+  // A hit just before the round begins belongs to it, and stopping there loses nothing.
+  take = begin(); take.hit(end - 4, row, { v: 50 }); take.end(end - 1);
+  assert.deepEqual(take.notes.map((n) => [n.tick, n.v]), [[0, 50], [96, 100], [192, 100], [288, 100]]);
+  take = T.stepTake(p, pattern, false); take.hit(0, row, { v: 1 }); take.hit(end + 96, row, { v: 1 });
+  assert.equal(take.notes.length, 2);
+});
+
+test('with overwrite, a key held into the next round stays in its own round', () => {
+  const { p, loop } = setup(), take = T.noteTake(p, loop, true, true), held = take.press(288, [60], [{ v: 1 }]);
+  play(take, 384, 400, 62);
+  assert.deepEqual(take.lift(held, 420), []);
+  assert.deepEqual(take.notes.map((n) => n.id), [62]);
+  take.end(450);
+  assert.deepEqual(take.notes.map((n) => [n.id, n.tick, n.l]), [[62, 0, 24], [60, 288, 96]]);
 });
 
 test('the newest note replaces an equal one, and nothing else changes', () => {

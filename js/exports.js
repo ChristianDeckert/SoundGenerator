@@ -71,10 +71,10 @@
     bytes.push(0, 0xff, 0x58, 4, top, Math.log2(bottom), 24, 8);
     const imported = [...P.rowSamples(project)];
     const noteOf = (row) => (P.isSample(row) ? Math.min(127, FIRST_FREE_NOTE + imported.indexOf(row.sample)) : GM[row.instrument]);
-    const notes = new Map();
+    const notes = new Map(), spt = P.secondsPerTick(project);
     for (const e of events) {
       const at = Math.round(e.at), note = noteOf(e.row), key = `${at}/${note}`;
-      notes.set(key, { at, note, velocity: Math.max(e.velocity, notes.get(key)?.velocity ?? 0) });
+      notes.set(key, { at, note, velocity: Math.max(1, Math.round(e.velocity * P.gainAt(e.envelope, e.into * spt)), notes.get(key)?.velocity ?? 0) });
     }
     const write = (out, messages) => {
       let last = 0;
@@ -143,13 +143,28 @@
     }
   }
 
-  // hits: [{ mixer, name, seconds, gain, pan, left, right, from?, count?, fadeIn?, fadeOut?, chokes?, chokeable? }]
+  // Reads the volume of a block sample by sample, starting `into` seconds after its beginning.
+  function envelopeReader(envelope, into) {
+    let next = 0;
+    return (i) => {
+      const seconds = into + i / SR;
+      while (next < envelope.length && envelope[next][0] <= seconds) next++;
+      if (next === 0 || next === envelope.length) return envelope[Math.max(0, next - 1)][1];
+      const [from, low] = envelope[next - 1], [to, high] = envelope[next];
+      return low + ((high - low) * (seconds - from)) / (to - from);
+    };
+  }
+
+  // hits: [{ mixer, name, seconds, gain, pan, left, right, from?, count?, fadeIn?, fadeOut?, envelope?, into?, chokes?, chokeable? }]
+  // fadeIn and fadeOut only keep cut edges from clicking. envelope is the fade of the block, and into the seconds since its start.
   // One mixer number is rendered at a time, because a whole song of separate tracks would not fit in memory.
   async function mixdown({ hits, seconds, loop, mixer, secondsPerTick, scale = 1, onTrack = null, onProgress = null }) {
     const length = Math.round(seconds * SR);
     const placed = hits.map((h) => {
       const at = Math.round(h.seconds * SR), from = h.from ?? 0;
-      return { ...h, from, count: Math.min(h.count ?? Infinity, h.left.length - from), at: loop ? ((at % length) + length) % length : Math.max(0, at) };
+      // Nothing rings on after a fade-out.
+      const audible = h.envelope?.at(-1)[1] === 0 ? Math.max(0, Math.ceil((h.envelope.at(-1)[0] - h.into) * SR)) : Infinity;
+      return { ...h, from, count: Math.min(h.count ?? Infinity, h.left.length - from, audible), at: loop ? ((at % length) + length) % length : Math.max(0, at) };
     });
     const dry = loop ? length : placed.reduce((m, h) => Math.max(m, h.at + h.count), length);
     if (dry > MAX_SECONDS * SR) throw new Error(t('the song is longer than {n} minutes', { n: MAX_SECONDS / 60 }));
@@ -174,12 +189,13 @@
         if (h.mixer !== number) continue;
         names.add(h.name);
         const cut = cutOf(h), gain = h.gain * FX.HEADROOM, [ll, lr, rl, rr] = h.pan === undefined ? [1, 0, 0, 1] : panGains(h.pan);
-        const fade = Math.min(FADE, h.count / 2);
+        const fade = Math.min(FADE, h.count / 2), volume = h.envelope && envelopeReader(h.envelope, h.into);
         for (let i = 0; i < h.count; i++) {
           let g = i > cut ? gain * Math.exp(-(i - cut) / SR / CHOKE_SECONDS) : gain;
           if (i > cut && g < 1e-6) break;
           if (h.fadeIn && i < fade) g *= i / fade;
           if (h.fadeOut && h.count - i < fade) g *= (h.count - i) / fade;
+          if (volume) g *= volume(i);
           const l = h.left[h.from + i] * g, r = h.right[h.from + i] * g;
           const at = loop ? (h.at + i) % length : h.at + i;
           left[at] += l * ll + r * lr; right[at] += l * rl + r * rr;

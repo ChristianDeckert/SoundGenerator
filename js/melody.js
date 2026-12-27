@@ -11,14 +11,20 @@
     strings: { name: 'Synth strings', family: 'keys', gm: 50 }, brass: { name: 'Synth brass', family: 'keys', gm: 62 },
     steel: { name: 'Acoustic guitar', family: 'guitar', gm: 25 }, nylon: { name: 'Nylon guitar', family: 'guitar', gm: 24 }, bachata: { name: 'Bachata guitar', family: 'guitar', gm: 25 },
     clean: { name: 'Clean electric guitar', family: 'guitar', gm: 27 }, rock: { name: 'Distorted guitar', family: 'guitar', gm: 30 },
+    violin: { name: 'Solo violin', family: 'strings', gm: 40 }, violins: { name: 'Violins', family: 'strings', gm: 48 }, orchestra: { name: 'String orchestra', family: 'strings', gm: 48 }, spiccato: { name: 'Short strings', family: 'strings', gm: 48 },
+    pizzicato: { name: 'Plucked strings', family: 'strings', gm: 45 }, tremolo: { name: 'Tremolo strings', family: 'strings', gm: 44 }, cello: { name: 'Cello', family: 'strings', gm: 42 },
     finger: { name: 'Finger bass', family: 'bass', gm: 33 }, pick: { name: 'Pick bass', family: 'bass', gm: 34 }, slap: { name: 'Slap bass', family: 'bass', gm: 36 }, synth: { name: 'Synth bass', family: 'bass', gm: 38 },
     bass808: { name: '808 bass', family: 'bass', gm: 39 }, reese: { name: 'Reese bass', family: 'bass', gm: 38 },
+    sawBass: { name: 'Heavy saw bass', family: 'bass', gm: 38 }, growl: { name: 'Growl bass', family: 'bass', gm: 87 }, subBass: { name: 'Sub bass', family: 'bass', gm: 39 },
     sawLead: { name: 'Saw lead', family: 'synth', gm: 81 }, squareLead: { name: 'Square lead', family: 'synth', gm: 80 }, supersaw: { name: 'Supersaw', family: 'synth', gm: 90 },
+    megaSaw: { name: 'Mega saw', family: 'synth', gm: 81 }, hoover: { name: 'Hoover', family: 'synth', gm: 87 }, hardLead: { name: 'Hardstyle lead', family: 'synth', gm: 84 },
+    acid: { name: 'Acid synth', family: 'synth', gm: 87 }, syncLead: { name: 'Sync lead', family: 'synth', gm: 84 }, chip: { name: '8-bit', family: 'synth', gm: 80 },
+    polySynth: { name: 'Eighties synth', family: 'synth', gm: 90 }, choir: { name: 'Choir', family: 'synth', gm: 91 }, darkPad: { name: 'Dark pad', family: 'synth', gm: 95 },
     warmPad: { name: 'Warm pad', family: 'synth', gm: 89 }, synthPluck: { name: 'Pluck', family: 'synth', gm: 84 }, synthBell: { name: 'Bell', family: 'synth', gm: 98 },
   };
-  const FAMILIES = { keys: 'Keys', guitar: 'Guitar', bass: 'Bass', synth: 'Synth' };
+  const FAMILIES = { keys: 'Keys', guitar: 'Guitar', strings: 'Strings', bass: 'Bass', synth: 'Synth' };
   // `middle`: the center of an empty piano roll. `typed`: the note of the A key.
-  const RANGES = { keys: { middle: 60, typed: 60 }, guitar: { middle: 55, typed: 48 }, bass: { middle: 36, typed: 36 }, synth: { middle: 60, typed: 60 } };
+  const RANGES = { keys: { middle: 60, typed: 60 }, guitar: { middle: 55, typed: 48 }, strings: { middle: 67, typed: 60 }, bass: { middle: 36, typed: 36 }, synth: { middle: 60, typed: 60 } };
 
   const PROGRESSIONS = {
     pop: { name: 'Pop anthem', mode: 'major', chords: ['I', 'V', 'vi', 'IV'] },
@@ -237,6 +243,77 @@
     } },
     guitarSkank: { family: 'guitar', name: 'Reggae upstrokes', write(c) { for (const s of c.energy > 0.6 ? [2, 6, 10, 14] : [4, 12]) c.strum(s, 1, 100, true, 3); } },
 
+    // Strings
+    longBows: { family: 'strings', name: 'Long bows', write(c) {
+      c.chord(0, 16, 78); c.low(0, 16, 82);
+      if (c.energy > 0.35) c.low(0, 16, 70, 7);
+      if (c.energy > 0.4) {
+        const top = c.keys.at(-1) + 12, turn = choose(c, 8, 10, 12);
+        c.add(0, turn, top, 84); c.add(turn, 16 - turn, c.scaleTone(top + (c.bar % 2 ? -2 : 2)), 76);
+      }
+    } },
+    // Four bars make one phrase: it rises, and rests on a long note at the end.
+    singing: { family: 'strings', name: 'Singing melody', write(c) {
+      const [a, b, d] = c.keys, tones = [a, b, d, a + 12, b + 12], part = c.bar % 4;
+      const [line, steps] = choose(c, ['X.....x.X...x...', [1, 2, 3, 2]], ['X...x...X.....x.', [2, 1, 3, 2]], ['X.......X...x...', [2, 3, 1]], ['X...x.x.X.......', [0, 1, 2, 3]]);
+      const played = held(part === 3 ? 'X...x...X.......' : line);
+      played.forEach(([s, l, ch], i) => {
+        const p = part === 3 ? tones[[2, 1, 0][i]] : tones[Math.min(4, steps[i] + (part === 2 ? 1 : 0))];
+        if (c.energy < 0.3 && ch === 'x') return;
+        c.add(s, l, p, (ch === 'X' ? 92 : 78) + part * 3);
+        if (c.energy > 0.8) c.add(s, l, p + 12, 70);
+        if (c.energy > 0.65 && l >= 4 && i < played.length - 1) c.replace(s + l - 1, 1, c.scaleTone(p + 2), 74);
+      });
+    } },
+    bounce: { family: 'strings', name: 'Bouncing chords', write(c) {
+      const line = c.energy < 0.3 ? 'X...X...X...X...' : choose(c, 'X.X.xX.X.X.xX.x.', 'X..X..X.X..X..X.', 'X.x.x.X.x.x.X.x.');
+      for (const [s, l] of held(line)) { const long = Math.min(l, 2) * 0.8; c.chord(s, long, s % 4 ? 84 : 102); c.low(s, long, s % 4 ? 80 : 98); if (c.energy > 0.65) c.add(s, long, c.keys[0] + 12, 82); }
+    } },
+    ostinato: { family: 'strings', name: 'Driving ostinato', write(c) {
+      const [a, b, d] = c.keys, size = c.energy < 0.3 ? 2 : 1, order = choose(c, [d, a, b, a, d, a, b, a], [a, a, d, a, a, b, a, d], [a, b, d, b, a, b, d, b], [d, d, a, d, d, b, d, a]);
+      for (let i = 0; i * size < c.steps; i++) { const s = i * size; c.add(s, size * 0.8, order[i % 8], s % 4 ? 74 : 104); if (c.energy > 0.7 && s % 4 === 0) c.add(s, 0.8, order[i % 8] + 12, 86); }
+      if (c.energy > 0.4) for (let s = 0; s < c.steps; s += 2) c.low(s, 1.4, s % 8 ? 78 : 104);
+    } },
+    // High octaves on the offbeats and a scale that runs up into the next chord.
+    discoRuns: { family: 'strings', name: 'Disco runs', write(c) {
+      const top = c.keys[2] + 12, run = c.bar % 2 && c.energy > 0.3;
+      const line = choose(c, 'X.....X...X.....', 'X..X......X..X..', '..X...X...X.....');
+      for (const [s, l] of held(line)) if (!run || s < 8) { const long = Math.min(l, run ? 8 - s : 5) * 0.9; c.add(s, long, top, 96); c.add(s, long, top - 12, 86); }
+      if (!run) return;
+      let p = c.scaleTone(top - 12);
+      for (let s = 8; s < c.steps; s++) { c.add(s, 1, p, 76 + (s - 8) * 4); if (c.energy > 0.6) c.add(s, 1, p + 12, 68 + (s - 8) * 4); let up = p + 1; while (c.scaleTone(up) === p) up++; p = up; }
+    } },
+    fiddle: { family: 'strings', name: 'Fiddle tune', write(c) {
+      const [a, b, d] = c.keys.map((p) => (c.keys[0] < 62 ? p + 12 : p)), rng = random(c.seed * 13 + (c.bar % 4 === 2 ? 0 : c.bar)), tones = [a, b, d, a + 12], up = choose(c, [0, 1, 2, 1], [2, 1, 0, 1], [0, 2, 1, 2]);
+      const size = c.energy < 0.35 ? 2 : 1;
+      for (let s = 0; s < c.steps; s += size) {
+        const beat = Math.floor(s / 4), on = s % 4 === 0, tone = tones[up[beat % 4]], p = on ? tone : s % 2 ? c.scaleTone(tone + (rng() > 0.5 ? 2 : -1)) : tones[Math.floor(rng() * 4)];
+        if (s % 4 === 1 && rng() > c.energy + 0.25) continue;
+        c.add(s, size * 0.95, p, on ? 104 : s % 2 ? 72 : 84);
+        if (on && c.energy > 0.55) c.add(s, 1.6, tone === a ? d - 12 : a, 80);
+      }
+    } },
+    tiptoe: { family: 'strings', name: 'Tiptoe plucks', write(c) {
+      const [a, b, d] = c.keys.map((p) => p + 12), [line, tones] = choose(c, ['x.x...x.x.x.....', [d, b, a, b, d]], ['x...x.x...x.x...', [a, b, d, b, a + 12]], ['x.x.x...x.x.x...', [a, b, d, d, b, a]]);
+      for (const s of [0, 8]) c.low(s, 2, 96, s ? 7 : 0);
+      if (c.energy > 0.35) for (const s of [4, 12]) c.chord(s, 1.5, 74);
+      hits(line).forEach(([s], i) => { if (c.energy > 0.25 || i % 2 === 0) c.add(s, 1.5, tones[i], s % 8 ? 84 : 98); });
+      if (c.energy > 0.7) c.add(14, 1.5, c.scaleTone(d + 2), 78);
+    } },
+    // The top voice climbs one step with every bar.
+    tension: { family: 'strings', name: 'Rising tension', write(c) {
+      const force = 66 + (c.bar % 4) * 12;
+      let top = c.scaleTone(c.keys[0] + 12);
+      for (let i = 0; i < c.bar % 4; i++) { let up = top + 1; while (c.scaleTone(up) === top) up++; top = up; }
+      c.low(0, 16, force); c.add(0, 16, c.lowRoot + 12, force - 6); c.add(0, 16, top, force);
+      if (c.energy > 0.4) c.add(8, 8, top + 12, force);
+      if (c.energy > 0.65) c.low(0, 16, force - 8, c.tones[2]);
+    } },
+    celloWaves: { family: 'strings', name: 'Cello waves', write(c) {
+      const [, third, fifth] = c.tones, root = c.lowRoot, size = c.energy < 0.35 ? 2 : 1, order = choose(c, [0, fifth, 12 + third, 12, 12 + third, fifth, 12 + third, fifth], [0, fifth, 12, 12 + third, 12 + fifth, 12 + third, 12, fifth], [0, 12, fifth, 12, 12 + third, 12, fifth, 12]);
+      for (let i = 0; i * size < c.steps; i++) c.add(i * size, i % 8 ? size : size * 2, root + order[i % 8], i % 8 ? 74 : 98);
+    } },
+
     // Bass
     roots: { family: 'bass', name: 'Long root notes', write(c) { c.add(0, c.energy > 0.5 ? 10 : 15.5, c.bass, 98); if (c.energy > 0.5) c.add(choose(c, 10, 12, 14), choose(c, 6, 4, 2) - 0.3, c.bass + choose(c, 0, 7, 0), 86); } },
     eighths: { family: 'bass', name: 'Driving eighths', write(c) {
@@ -294,7 +371,34 @@
       for (let s = 0; s < c.steps; s += 4) for (const [i, by] of (busy ? [1, 2, 3] : [2]).entries()) c.add(s + by, busy ? 0.8 : 1.6, c.bass + (busy ? line[i] : 0), by === 2 ? 110 : 90);
     } },
 
+    growls: { family: 'bass', name: 'Growling half-time', write(c) {
+      const [line, up] = choose(c, ['X.....x.X...x...', [0, 0, 0, 12]], ['X...x...X..x..x.', [0, 0, 0, 3, 0]], ['X.x...X...X.x...', [0, 12, 0, 0, 12]]);
+      held(line).forEach(([s, l, ch], i) => { if (ch === 'X' || c.energy > 0.35) c.add(s, l * 0.92, c.bass + (up[i] === 3 && !c.minor ? 4 : up[i]), LOUD[ch] + 4); });
+      if (c.energy > 0.7) c.replace(15, 0.9, c.approach(), 96);
+    } },
+
     // Synth
+    // Root notes in a driving rhythm, with a turn at the end of every second bar.
+    bigRoom: { family: 'synth', name: 'Big room riff', write(c) {
+      const line = c.energy < 0.35 ? 'X..x..x.X..x..x.' : choose(c, 'X.xX.xX.xX.xX.x.', 'X..X..X.X..X.xx.', 'X.x.X.xxX.x.X.xx'), root = c.riffRoot + 12, turn = c.bar % 2 ? [c.tones[1], c.tones[2]] : [0, c.tones[1]];
+      hits(line).forEach(([s, ch]) => { const p = root + (s >= 14 ? turn[1] : s >= 12 ? turn[0] : 0); c.add(s, 0.85, p, LOUD[ch]); if (c.energy > 0.55) c.add(s, 0.85, p - 12, LOUD[ch] - 8); });
+    } },
+    rave: { family: 'synth', name: 'Rave stabs', write(c) {
+      const line = choose(c, 'X..X..X...X.X...', 'X.X..X..X.X..X..', 'X...X.X..X..X...');
+      for (const [s, l] of held(line)) if (c.energy > 0.3 || s % 4 === 0) { const long = Math.min(l, 3) * 0.75; c.chord(s, long, s % 8 ? 94 : 106); if (c.energy > 0.6) c.low(s, long, 90, 12); }
+    } },
+    acidLine: { family: 'synth', name: 'Acid line', write(c) {
+      const rng = random(c.seed * 17 + (c.bar % 2)), root = c.riffRoot, steps = [0, 0, 12, 0, c.tones[1], 0, 12, c.tones[2], 0, 10];
+      for (let s = 0; s < c.steps; s++) {
+        const rest = s && rng() > 0.45 + c.energy * 0.5, pick = steps[Math.floor(rng() * steps.length)], loud = s % 4 === 0 || rng() > 0.7, slide = rng() > 0.75;
+        if (!rest) c.add(s, slide ? 1.3 : 0.6, s ? c.scaleTone(root + pick) : root, loud ? 118 : 74);
+      }
+    } },
+    stadium: { family: 'synth', name: 'Stadium chords', write(c) {
+      const line = choose(c, 'X.....X...X..X..', 'X..X....X..X..X.', 'X...X..X..X.....');
+      for (const [s, l] of held(line)) if (c.energy > 0.3 || s % 8 === 0) c.chord(s, Math.min(l * 0.8, 3), s % 8 ? 92 : 106);
+      c.low(0, 15.5, 88); if (c.energy > 0.6) c.low(8, 7.5, 80, 12);
+    } },
     anthem: { family: 'synth', name: 'Anthem chords', write(c) {
       const line = c.energy < 0.3 ? 'X.......X.......' : choose(c, 'X..X..X...X..X..', 'X..X..X.X..X..X.', 'X.....X..X..X...', 'X...X..X..X...X.');
       for (const [s, l] of held(line)) { c.chord(s, l * 0.9, s % 8 ? 90 : 102); c.low(s, l * 0.9, 84, 12); if (c.energy > 0.65) c.add(s, l * 0.9, c.keys[0] + 12, 84); }
@@ -365,23 +469,34 @@
     ['Arena rock guitar', 'rock', 'power', 'classicRock', 4, 4, 120], ['Metal chugs', 'rock', 'chug', 'darkRock', 4, 4, 140], ['Punk guitar', 'rock', 'punk', 'three', 9, 4, 176], ['Rock riff', 'rock', 'riff', 'darkRock', 4, 4, 112], ['Blues guitar', 'clean', 'shuffle', 'blues', 9, 12, 112],
     ['Bachata guitar', 'bachata', 'derecho', 'bachataRomantic', 9, 4, 126], ['Bachata rhythm guitar', 'bachata', 'majao', 'bachataClassic', 9, 4, 126], ['Bachata mambo', 'bachata', 'mambo', 'bachataClassic', 9, 4, 130],
     ['Campfire guitar', 'steel', 'strum', 'pop', 7, 4, 104], ['Acoustic pop', 'steel', 'popStrum', 'emotional', 7, 4, 98], ['Folk fingerpicking', 'steel', 'picking', 'fifties', 0, 4, 100], ['Nylon ballad', 'nylon', 'guitarArp', 'minorBallad', 9, 4, 78], ['Funk guitar', 'clean', 'funk', 'groove', 4, 4, 106], ['Reggae guitar', 'clean', 'guitarSkank', 'three', 7, 4, 76],
+    ['Film strings', 'orchestra', 'longBows', 'emotional', 0, 4, 84], ['Sad violin', 'violin', 'singing', 'minorBallad', 2, 8, 72], ['Romantic violins', 'violins', 'singing', 'canon', 2, 8, 80], ['Pop strings', 'spiccato', 'bounce', 'pop', 8, 4, 138],
+    ['Action strings', 'spiccato', 'ostinato', 'minorPop', 2, 4, 130], ['Hip-hop strings', 'violins', 'bounce', 'darkRock', 0, 4, 90], ['Disco violins', 'violins', 'discoRuns', 'minorPop', 9, 4, 118], ['Folk fiddle', 'violin', 'fiddle', 'three', 2, 4, 112],
+    ['Plucked violins', 'pizzicato', 'tiptoe', 'fifties', 7, 4, 112], ['Suspense strings', 'tremolo', 'tension', 'darkRock', 2, 4, 100], ['Cello arpeggio', 'cello', 'celloWaves', 'canon', 7, 8, 72],
     ['Rock bass', 'pick', 'eighths', 'classicRock', 4, 4, 120], ['Pocket bass', 'finger', 'pocket', 'pop', 0, 4, 100], ['Bachata bass', 'finger', 'bachataBass', 'bachataRomantic', 9, 4, 126], ['Walking bass', 'finger', 'walking', 'jazz', 5, 4, 120], ['Disco bass', 'finger', 'disco', 'minorPop', 9, 4, 118],
     ['Slap funk bass', 'slap', 'funkBass', 'groove', 4, 4, 104], ['Reggae bass', 'finger', 'reggaeBass', 'three', 7, 4, 76], ['Synth bass', 'synth', 'pulse', 'minorPop', 9, 4, 118], ['Blues bass', 'finger', 'bluesBass', 'blues', 9, 12, 112],
     ['Trap 808', 'bass808', 'trapBass', 'darkRock', 0, 4, 140], ['Drum and bass', 'reese', 'rolling', 'minorPop', 5, 4, 174], ['Trance bass', 'synth', 'offbeatBass', 'minorPop', 9, 4, 138],
+    ['Heavy saw bass', 'sawBass', 'pulse', 'darkRock', 5, 4, 128], ['Dubstep growl', 'growl', 'growls', 'darkRock', 4, 4, 140], ['House sub', 'subBass', 'disco', 'groove', 5, 4, 124],
+    ['Heavy saw chords', 'megaSaw', 'anthem', 'minorPop', 5, 4, 140], ['Big room saw', 'megaSaw', 'bigRoom', 'darkRock', 5, 4, 128], ['Chopped mega saw', 'megaSaw', 'gate', 'minorPop', 7, 4, 132], ['Hardstyle melody', 'hardLead', 'lead', 'minorPop', 5, 4, 150],
+    ['Rave hoover', 'hoover', 'rave', 'darkRock', 4, 4, 140], ['Acid line', 'acid', 'acidLine', 'groove', 9, 4, 130], ['Stadium synth', 'polySynth', 'stadium', 'three', 0, 4, 128], ['Sync hook', 'syncLead', 'hook', 'darkRock', 9, 4, 120],
     ['Trance chords', 'supersaw', 'anthem', 'minorPop', 9, 4, 138], ['Chopped trance', 'supersaw', 'gate', 'emotional', 0, 4, 138], ['Trance arpeggio', 'synthPluck', 'tranceArp', 'minorPop', 9, 4, 138], ['Festival lead', 'sawLead', 'lead', 'emotional', 7, 4, 128],
     ['House stabs', 'synthPluck', 'stabs', 'groove', 5, 4, 124], ['Beach house', 'synthPluck', 'hook', 'pop', 7, 4, 106], ['Synthwave arpeggio', 'sawLead', 'retroArp', 'minorPop', 9, 4, 100], ['Video game lead', 'squareLead', 'lead', 'pop', 0, 4, 132],
+    ['8-bit arpeggio', 'chip', 'tranceArp', 'pop', 0, 4, 140],
+    ['Angel choir', 'choir', 'wide', 'emotional', 9, 4, 80], ['Dark drone', 'darkPad', 'wide', 'darkRock', 2, 4, 90],
     ['Trap bells', 'synthBell', 'trap', 'darkRock', 0, 4, 140], ['Ambient pad', 'warmPad', 'wide', 'emotional', 2, 4, 72], ['Ambient bells', 'synthBell', 'drops', 'emotional', 2, 4, 72],
   ].map(([name, instrument, style, progression, key, bars, bpm]) => ({ name, instrument, style, progression, key, bars, bpm }));
-  const EMPTY = ['piano', 'steel', 'finger', 'sawLead'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
+  const EMPTY = ['piano', 'steel', 'violin', 'finger', 'sawLead'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
   const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family].includes(STYLES[style].family);
-  const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], bass: ['finger', 'pocket'], synth: ['sawLead', 'anthem'] };
+  const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], strings: ['violins', 'longBows'], bass: ['finger', 'pocket'], synth: ['sawLead', 'anthem'] };
 
   const BASE_TONE = { brightness: 0.5, ring: 0.5, drive: 0, chorus: 0, space: 0.2 };
   const TONES = {
     piano: { space: 0.25 }, epiano: { chorus: 0.5, space: 0.3 }, organ: { chorus: 0.6, drive: 0.25 }, strings: { chorus: 0.3, space: 0.45 }, brass: { chorus: 0.3, space: 0.3 },
     steel: { space: 0.2 }, nylon: { space: 0.3 }, bachata: { chorus: 0.35, space: 0.3 }, clean: { chorus: 0.3, drive: 0.2 }, rock: { drive: 0.5, space: 0.15 },
+    violin: { space: 0.4 }, violins: { space: 0.45 }, orchestra: { space: 0.5 }, spiccato: { space: 0.4 }, pizzicato: { space: 0.4 }, tremolo: { space: 0.5 }, cello: { space: 0.4 },
     finger: { drive: 0.2, space: 0 }, pick: { drive: 0.35, space: 0 }, slap: { drive: 0.2, space: 0.05 }, synth: { drive: 0.3, space: 0 },
-    bass808: { drive: 0.3, space: 0 }, reese: { drive: 0.35, space: 0.05 },
+    bass808: { drive: 0.3, space: 0 }, reese: { drive: 0.35, space: 0.05 }, sawBass: { drive: 0.4, space: 0.05 }, growl: { drive: 0.4, space: 0.05 }, subBass: { space: 0 },
+    megaSaw: { drive: 0.25, chorus: 0.2, space: 0.35 }, hoover: { drive: 0.2, chorus: 0.5, space: 0.3 }, hardLead: { drive: 0.35, chorus: 0.2, space: 0.3 }, acid: { drive: 0.4, space: 0.2 }, syncLead: { drive: 0.2, chorus: 0.25, space: 0.3 },
+    chip: { space: 0.05 }, polySynth: { chorus: 0.4, space: 0.3 }, choir: { chorus: 0.35, space: 0.6 }, darkPad: { chorus: 0.4, space: 0.5 },
     sawLead: { chorus: 0.25, space: 0.3 }, squareLead: { chorus: 0.2, space: 0.25 }, supersaw: { chorus: 0.2, space: 0.35 }, warmPad: { chorus: 0.45, space: 0.5 }, synthPluck: { chorus: 0.15, space: 0.35 }, synthBell: { chorus: 0.2, space: 0.45 },
   };
   const toneOf = (instrument) => ({ ...BASE_TONE, ...TONES[instrument] });

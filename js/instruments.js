@@ -1,4 +1,4 @@
-// Piano, guitar, bass and synth sounds. Self-contained, because its source text is also run inside a worker.
+// Piano, guitar, string, bass and synth sounds. Self-contained, because its source text is also run inside a worker.
 function createInstruments(SR) {
   'use strict';
 
@@ -248,6 +248,170 @@ function createInstruments(SR) {
     return shaped(out, (t) => (1 - Math.exp(-t / 0.004)) * level(t));
   }
 
+  const bent = (channels, gain) => { for (const x of channels) for (let i = 0; i < x.length; i++) x[i] = Math.tanh(x[i] * gain); return channels; };
+
+  // A wall of saws: nine around the note, two an octave below for weight and one above, pushed into each other.
+  function megaSaw(note) {
+    const open = (4500 + 7500 * note.v) * 2 ** ((note.bright - 0.5) * 3), fall = settle(0.7, 0.35), level = settle(0.35 + 0.6 * note.ring, 0.7);
+    const out = voices(note, [[0, 0.8, 0.8], [-7, 0.85, 0.4], [7, 0.4, 0.85], [-15, 0.35, 0.85], [15, 0.85, 0.35], [-25, 0.8, 0.15], [25, 0.15, 0.8], [-6, 0.7, 0.4, 0.5], [6, 0.4, 0.7, 0.5], [4, 0.3, 0.3, 2]]);
+    for (const x of out) { filter(x, 'high', note.f * 0.45); sweep(x, (t) => note.f * 2 + open * fall(t), 1.1); }
+    return shaped(bent(out, 0.55), (t) => (1 - Math.exp(-t / 0.004)) * level(t));
+  }
+
+  // The rave sound of the early nineties: pulses and saws that dive up into the note.
+  function hoover(note) {
+    const open = (2600 + 5000 * note.v) * 2 ** ((note.bright - 0.5) * 3), level = settle(0.45 + 0.5 * note.ring, 0.6), bend = (t) => -900 * Math.exp(-t / 0.03) + 6 * Math.sin(TAU * 5 * t);
+    const pulses = voices(note, [[-14, 0.9, 0.3], [14, 0.3, 0.9], [0, 0.7, 0.7, 0.5]], { bend, width: (t) => 0.3 + 0.18 * Math.sin(TAU * 1.3 * t) }), saws = voices(note, [[-24, 0.7, 0.2], [24, 0.2, 0.7], [3, 0.6, 0.6]], { bend });
+    pulses.forEach((x, side) => { for (let i = 0; i < x.length; i++) x[i] += saws[side][i]; sweep(x, () => note.f * 2 + open, 0.9); });
+    return shaped(bent(pulses, 0.6), (t) => (1 - Math.exp(-t / 0.006)) * level(t));
+  }
+
+  // Saws driven hard, with a nasal peak and a short pitch drop at the start.
+  function hardLead(note) {
+    const open = (3500 + 6000 * note.v) * 2 ** ((note.bright - 0.5) * 3), level = settle(0.4 + 0.55 * note.ring, 0.5);
+    const out = voices(note, [[0, 1, 1], [-11, 0.9, 0.35], [11, 0.35, 0.9], [0, 0.35, 0.35, 2]], { bend: (t) => 350 * Math.exp(-t / 0.015) + vibrato(8)(t) });
+    for (const x of out) { filter(x, 'peak', 1700, 1.2, 9); bent([x], 1.8); filter(x, 'high', note.f * 0.7); sweep(x, () => note.f * 2 + open, 1.1); }
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.003)) * level(t));
+  }
+
+  // One saw through a filter close to whistling, which snaps shut after every note.
+  function acid(note) {
+    const open = (900 + 3800 * note.v ** 1.5) * 2 ** ((note.bright - 0.5) * 3), close = 0.13 * 2 ** ((note.ring - 0.5) * 3), level = settle(0.55, 0.4);
+    const out = voices(note, [[0, 1, 1]]);
+    for (const x of out) { sweep(x, (t) => note.f * 1.6 + open * Math.exp(-t / close), 0.22); bent([x], 1.3); filter(x, 'high', 35); }
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.003)) * level(t));
+  }
+
+  // A second saw restarts with every period of the note. Its pitch falls, so the tone color tears while the note stays.
+  // It fades out before and in after each restart, because a jump would add wrong notes.
+  function syncLead(note) {
+    const { f, n, v, bright, ring } = note, level = settle(0.4 + 0.55 * ring, 0.5), ratio = (t) => 1.5 + (1.5 + 3 * v) * 2 ** ((bright - 0.5) * 1.5) * (0.3 + 0.7 * Math.exp(-t / 0.35));
+    const out = [-5, 5].map((cents) => {
+      const x = new Float32Array(n), step = (f * 2 ** (cents / 1200)) / SR, wave = sawWave(f * ratio(0) * 2);
+      let phase = 0, r = ratio(0);
+      for (let i = 0; i < n; i++) {
+        if ((i & 31) === 0) r = ratio(i / SR);
+        const at = ((phase * r) % 1) * WAVE, k = Math.floor(at), part = at - k;
+        x[i] = (wave[k] * (1 - part) + wave[k + 1] * part) * (1 - phase) ** 2 * (1 + 2 * phase) * (phase < 0.12 ? 0.5 - 0.5 * Math.cos((Math.PI * phase) / 0.12) : 1);
+        phase += step;
+        if (phase >= 1) phase -= 1;
+      }
+      return filter(filter(x, 'low', 11000), 'high', f * 0.5);
+    });
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.003)) * level(t));
+  }
+
+  // The thin pulse of old game consoles, straight from the chip without a filter.
+  function chip(note) {
+    const level = settle(0.3 + 0.6 * note.ring, 0.25), out = voices(note, [[0, 1, 1]], { bend: vibrato(12), width: () => 0.125 + 0.25 * (1 - note.bright) });
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.001)) * level(t));
+  }
+
+  // Two oscillators and a filter that opens like a brass section: the stadium keyboards of the eighties.
+  function polySynth(note) {
+    const open = (2200 + 5200 * note.v) * 2 ** ((note.bright - 0.5) * 3), level = settle(0.55 + 0.4 * note.ring, 0.5);
+    const out = voices(note, [[-7, 1, 0.45], [7, 0.45, 1], [0, 0.35, 0.35, 0.5]]);
+    for (const x of out) { sweep(x, (t) => note.f * 1.5 + open * (1 - Math.exp(-t / 0.012)) * (0.5 + 0.5 * Math.exp(-t / 0.35)), 0.9); filter(x, 'high', note.f * 0.4); }
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.005)) * level(t));
+  }
+
+  // Saws through the resonances of a mouth singing "ah".
+  const VOWEL = [[730, 1, 5], [1090, 0.6, 6], [2500, 0.3, 8], [3400, 0.18, 8]];
+  function choir(note) {
+    const { n, bright, ring, rng } = note, level = settle(0.6 + 0.4 * ring, 1.5), saws = voices(note, [[-12, 1, 0.3], [-4, 0.5, 0.9], [5, 0.9, 0.5], [13, 0.3, 1]], { bend: vibrato(11) });
+    const out = saws.map((x) => {
+      const sum = filter(x.slice(), 'low', 420);
+      for (let i = 0; i < n; i++) x[i] += (rng() * 2 - 1) * 0.12;
+      for (const [center, amp, q] of VOWEL) {
+        const band = filter(filter(x.slice(), 'high', center * 0.92, q * 0.35), 'low', center * 1.08, q * 0.35), gain = amp * (center / 730) ** ((bright - 0.5) * 2);
+        for (let i = 0; i < n; i++) sum[i] += band[i] * gain;
+      }
+      return filter(sum, 'high', 90);
+    });
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.13)) * level(t));
+  }
+
+  function darkPad(note) {
+    const open = (380 + 700 * note.v) * 2 ** ((note.bright - 0.5) * 3), level = settle(0.6 + 0.4 * note.ring, 2);
+    const out = voices(note, [[-11, 1, 0.25], [11, 0.25, 1], [-4, 0.6, 0.5, 0.5], [5, 0.5, 0.6, 0.5]]);
+    out.forEach((x, side) => { sweep(x, (t) => note.f + open * (1 + 0.55 * Math.sin(TAU * 0.13 * t + side * 2.4)), 0.6); filter(x, 'high', 40); });
+    return shaped(bent(out, 0.4), (t) => (1 - Math.exp(-t / 0.2)) * level(t));
+  }
+
+  // The wooden body of the instrument: fixed peaks and dips. Vibrato moves the overtones through them, which makes the tone shimmer.
+  const VIOLIN = [[280, 4, 5], [465, 6, 6], [550, 6, 5], [820, 4, -5], [1150, 5, 4], [1600, 3, -5], [2700, 1.3, 7], [6500, 1.5, -8]];
+  const CELLO = [[105, 4, 4], [190, 5, 5], [230, 5, 3], [420, 3, 4], [700, 3, -4], [1250, 1.5, 4], [2200, 1.5, 3], [5000, 1.2, -9]];
+  const resonate = (x, body) => { for (const [f, q, db] of body) filter(x, 'peak', f, q, db); return x; };
+  const SOLO = [[0, 1, 0.85]], DESKS = [[-7, 1, 0.25], [5, 0.85, 0.45], [-2, 0.65, 0.65], [2, 0.65, 0.65], [-5, 0.45, 0.85], [8, 0.25, 1]];
+
+  // Bowed strings. Each player [cents, left, right] has an own vibrato and starts a moment apart from the others.
+  // onset: seconds until the bow has caught the string. stroke: loudness of one player over time.
+  function bowed(note, players, { body, onset, vibrato: depth, scratch, stroke }) {
+    const { f, n, v, bright, rng } = note, L = new Float32Array(n), R = new Float32Array(n), BLOCK = 32;
+    // Loudness changes slowly, so it is worked out once per block and drawn as a line in between.
+    const fade = (level, act) => {
+      let from = 0;
+      for (let i = 0; i < n; i += BLOCK) {
+        const to = level((i + BLOCK) / SR), step = (to - from) / BLOCK, end = Math.min(n, i + BLOCK);
+        for (let k = i; k < end; k++) act(k, from + step * (k - i));
+        from = to;
+      }
+    };
+    const strokes = players.map(([cents, l, r]) => {
+      const speed = 5.1 + rng() * 0.9, wide = depth * (0.8 + rng() * 0.4), turn = rng() * TAU, late = players.length > 1 ? rng() * 0.025 : 0, level = stroke(note);
+      const bend = (t) => -1.6 * depth * Math.exp(-t / 0.03) + 2.5 * Math.sin(TAU * 0.7 * t + turn) + wide * clamp((t - 0.15) / 0.45, 0, 1) * Math.sin(TAU * speed * t + turn);
+      const [x, y] = voices(note, [[cents, l, r]], { bend }), loud = (t) => (t < late ? 0 : (1 - Math.exp((late - t) / onset)) * level(t - late));
+      fade(loud, (i, g) => { L[i] += x[i] * g; R[i] += y[i] * g; });
+      return loud;
+    });
+    fade((t) => strokes[0](t) * scratch * Math.sqrt(players.length) * (0.3 + 2 * Math.exp(-t / 0.04)), (i, g) => { const hiss = (rng() * 2 - 1) * g; L[i] += hiss; R[i] += hiss; });
+    const open = (2400 + 5200 * v) * 2 ** ((bright - 0.5) * 3) + f;
+    for (const x of [L, R]) { filter(x, 'high', Math.max(45, f * 0.7)); sweep(x, () => open, 1.3); resonate(x, body); }
+    return [L, R];
+  }
+
+  // The bow leans into the note a little after it has started.
+  const longBow = ({ ring }) => (t) => (1 - 0.25 * Math.exp(-t / 0.3)) * (0.65 + 0.35 * ring + 0.35 * (1 - ring) * Math.exp(-t / 0.7));
+  const shortBow = ({ ring }) => (t) => Math.exp(-t / (0.13 * 2 ** ((ring - 0.5) * 2.5)));
+  const shaking = ({ rng, ring }) => { const speed = 11.5 + rng() * 2.5, turn = rng() * Math.PI, deep = 0.45 + 0.4 * ring; return (t) => 1 - deep + deep * Math.abs(Math.sin(Math.PI * speed * t + turn)); };
+  const bodyFor = (pitch) => (pitch < 55 ? CELLO : VIOLIN);
+
+  const violin = (note) => bowed(note, SOLO, { body: VIOLIN, onset: 0.035, vibrato: 17, scratch: 0.05, stroke: longBow });
+  const cello = (note) => bowed(note, SOLO, { body: CELLO, onset: 0.04, vibrato: 13, scratch: 0.05, stroke: longBow });
+  const violins = (note) => bowed(note, DESKS, { body: VIOLIN, onset: 0.06, vibrato: 14, scratch: 0.05, stroke: longBow });
+  const orchestra = (note) => bowed(note, DESKS, { body: bodyFor(note.pitch), onset: 0.09, vibrato: 12, scratch: 0.04, stroke: longBow });
+  const spiccato = (note) => bowed(note, DESKS, { body: bodyFor(note.pitch), onset: 0.008, vibrato: 0, scratch: 0.14, stroke: shortBow });
+  const tremolo = (note) => bowed(note, DESKS, { body: bodyFor(note.pitch), onset: 0.05, vibrato: 5, scratch: 0.1, stroke: shaking });
+
+  // Driven saws above a steady, centered sine, so the low end stays solid.
+  function sawBass(note) {
+    const { f, v, bright, ring } = note, open = (900 + 3800 * v) * 2 ** ((bright - 0.5) * 3), fall = settle(0.45, 0.2), level = settle(0.45 + 0.5 * ring, 0.5);
+    const out = voices(note, [[-13, 1, 0.35], [13, 0.35, 1], [0, 0.7, 0.7], [5, 0.3, 0.3, 2]]);
+    for (const x of out) {
+      bent([x], 1.1); filter(x, 'high', f * 1.1); sweep(x, (t) => f * 2 + open * fall(t), 0.8);
+      for (let i = 0; i < x.length; i++) x[i] += 0.8 * Math.sin((TAU * f * i) / SR);
+    }
+    return shaped(out, (t) => (1 - Math.exp(-t / 0.003)) * level(t));
+  }
+
+  // A sine bent by itself. How strongly keeps rising and falling, which makes it talk.
+  function growl({ f, v, n, bright, ring }) {
+    const depth = (1.5 + 3.5 * v) * 2 ** ((bright - 0.5) * 2), x = new Float32Array(n), step = (TAU * f) / SR;
+    for (let i = 0; i < n; i++) {
+      const t = i / SR, open = 0.5 - 0.5 * Math.cos(TAU * 4 * t + 0.9), w = step * i;
+      x[i] = Math.sin(w + depth * open * Math.sin(w * 2) + 0.4 * depth * open * Math.sin(w * 3)) + 0.5 * Math.sin(w);
+    }
+    sweep(x, (t) => f * 3 + (500 + 2600 * (0.5 - 0.5 * Math.cos(TAU * 4 * t + 0.4))) * 2 ** ((bright - 0.5) * 2), 0.5);
+    const level = settle(0.45 + 0.5 * ring, 0.6);
+    return shaped([bent([x], 1.4)[0], x.slice()], (t) => (1 - Math.exp(-t / 0.004)) * level(t));
+  }
+
+  function subBass({ f, n, bright, ring }) {
+    const x = new Float32Array(n), long = 1.6 * 2 ** ((ring - 0.5) * 2.4), step = (TAU * f) / SR;
+    for (let i = 0; i < n; i++) { const t = i / SR; x[i] = (Math.sin(step * i) + 0.35 * bright * Math.sin(2 * step * i) + 0.2 * bright * Math.sin(3 * step * i)) * (1 - Math.exp(-t / 0.006)) * Math.exp(-t / long); }
+    return [x, x];
+  }
+
   // A plucked string as a delay loop: every trip loses a little level and, faster, its high frequencies.
   function pluck({ f, v, n, bright, ring, mute, rng }, s) {
     const period = SR / f, t60 = (mute ? s.muted : s.sustain * (110 / f) ** 0.45) * 2 ** ((ring - 0.5) * 2), t4k = (mute ? 0.05 : s.shine) * 2 ** ((bright - 0.5) * 2.4);
@@ -286,8 +450,19 @@ function createInstruments(SR) {
   const FINGER = { sustain: 5, shine: 0.16, muted: 0.09, width: 0.0006, noise: 0.05, place: 0.2, open: 700 };
   const PICK = { sustain: 5, shine: 0.35, muted: 0.09, width: 0.0002, noise: 0.15, place: 0.12, open: 1600 };
   const SLAP = { sustain: 4.5, shine: 0.6, muted: 0.06, width: 0.00008, noise: 0.3, place: 0.08, open: 3200 };
+  const PIZZICATO = { sustain: 1.5, shine: 0.14, muted: 0.08, width: 0.0003, noise: 0.15, place: 0.22, open: 1500 };
   const wood = (x) => filter(filter(filter(filter(x, 'peak', 108, 2.2, 6), 'peak', 205, 2.4, 5), 'peak', 420, 1.6, 2), 'high', 75);
   const lowEnd = (x) => filter(filter(x, 'high', 32), 'peak', 90, 0.8, 4);
+
+  // Three players pluck the same note almost together.
+  function pizzicato(note) {
+    const L = new Float32Array(note.n), R = new Float32Array(note.n);
+    for (const [cents, l, r] of [[-4, 1, 0.35], [0, 0.7, 0.7], [4, 0.35, 1]]) {
+      const x = pluck({ ...note, f: note.f * 2 ** (cents / 1200) }, PIZZICATO), late = Math.round(note.rng() * 0.012 * SR);
+      for (let i = late; i < note.n; i++) { L[i] += x[i - late] * l; R[i] += x[i - late] * r; }
+    }
+    return [L, R].map((x) => filter(resonate(x, bodyFor(note.pitch)), 'high', 90));
+  }
 
   function slap(note) {
     const x = lowEnd(pluck(note, SLAP)), m = Math.min(x.length, Math.round(0.03 * SR)), click = new Float32Array(m), top = Math.max(...x.subarray(0, 2000).map(Math.abs));
@@ -307,9 +482,15 @@ function createInstruments(SR) {
     clean: { play: guitar(CLEAN, (x) => filter(filter(filter(x, 'high', 100), 'peak', 2200, 0.8, 4), 'low', 5200)), release: 0.03, level: 0.13 },
     rock: { play: guitar(ROCK, (x) => filter(filter(x, 'high', 90), 'low', 5000)), release: 0.02, level: 0.2, amp: 'rock' },
     finger: { play: guitar(FINGER, lowEnd), release: 0.035, level: 0.19 }, pick: { play: guitar(PICK, (x) => filter(lowEnd(x), 'peak', 1500, 0.8, 4)), release: 0.03, level: 0.18 },
+    violin: { play: violin, release: 0.08, level: 0.08, sustained: true, late: 0.1 }, violins: { play: violins, release: 0.13, level: 0.077, sustained: true, late: 0.15 }, orchestra: { play: orchestra, release: 0.18, level: 0.068, sustained: true, late: 0.2 },
+    spiccato: { play: spiccato, release: 0.06, level: 0.07, sustained: true }, pizzicato: { play: pizzicato, release: 0.12, level: 0.068 }, tremolo: { play: tremolo, release: 0.15, level: 0.071, sustained: true, late: 0.1 }, cello: { play: cello, release: 0.09, level: 0.078, sustained: true, late: 0.1 },
     slap: { play: slap, release: 0.02, level: 0.18 }, synth: { play: synthBass, release: 0.02, level: 0.17, sustained: true },
     bass808: { play: bass808, release: 0.05, level: 0.19, sustained: true }, reese: { play: reese, release: 0.04, level: 0.17, sustained: true, centered: true },
     sawLead: { play: sawLead, release: 0.07, level: 0.085, sustained: true, centered: true }, squareLead: { play: squareLead, release: 0.06, level: 0.09, sustained: true }, supersaw: { play: supersaw, release: 0.12, level: 0.087, sustained: true },
+    megaSaw: { play: megaSaw, release: 0.09, level: 0.087, sustained: true }, hoover: { play: hoover, release: 0.09, level: 0.087, sustained: true, centered: true }, hardLead: { play: hardLead, release: 0.06, level: 0.07, sustained: true, centered: true },
+    acid: { play: acid, release: 0.03, level: 0.077, sustained: true, centered: true }, syncLead: { play: syncLead, release: 0.06, level: 0.074, sustained: true, centered: true }, chip: { play: chip, release: 0.02, level: 0.08, sustained: true, centered: true },
+    polySynth: { play: polySynth, release: 0.11, level: 0.083, sustained: true }, choir: { play: choir, release: 0.35, level: 0.089, sustained: true, late: 0.25 }, darkPad: { play: darkPad, release: 0.5, level: 0.086, sustained: true, late: 0.3 },
+    sawBass: { play: sawBass, release: 0.03, level: 0.17, sustained: true, centered: true }, growl: { play: growl, release: 0.03, level: 0.17, sustained: true, centered: true }, subBass: { play: subBass, release: 0.05, level: 0.165, sustained: true },
     warmPad: { play: warmPad, release: 0.4, level: 0.089, sustained: true, late: 0.25 }, synthPluck: { play: synthPluck, release: 0.12, level: 0.105, sustained: true }, synthBell: { play: synthBell, release: 0.3, level: 0.1, sustained: true },
   };
 

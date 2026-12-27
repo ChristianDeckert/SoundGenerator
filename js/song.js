@@ -6,12 +6,13 @@
   const $ = (id) => document.getElementById(id);
   const BEAT = P.PPQ, STEP = P.PPQ / 4;
   const EXTRA_BARS = 8, MIN_BARS = 32;
+  const FADES = { fadeIn: 'Fade in', fadeOut: 'Fade out' };
 
   // The timeline. `app` supplies what the views share: project access, commit, dialogs and controls.
   function createSongView(app) {
     const { element, report, commit, player, samples } = app;
     const song = () => app.project().song;
-    let zoom = 24, brush = null, cursor = 0, clipboard = [], drag = null, selected = new Set(), taking = null;
+    let zoom = 24, brush = null, cursor = 0, clipboard = [], drag = null, selected = new Set(), taking = null, fadeCurve = 'linear';
 
     const px = (ticks) => (ticks / BEAT) * zoom;
     const length = (clip) => P.clipTicks(app.project(), clip);
@@ -163,10 +164,16 @@
     }
 
     function clipElement(clip) {
-      const el = element('button', { className: `clip ${clip.pattern ? 'pattern' : clip.loop ? 'loop' : 'audio'}` }, element('span', { textContent: clipName(clip) }), element('canvas'), element('i', { className: 'edge left' }), element('i', { className: 'edge right' }));
+      const el = element('button', { className: `clip ${clip.pattern ? 'pattern' : clip.loop ? 'loop' : 'audio'}` }, element('span', { textContent: clipName(clip) }), element('canvas'), ...Object.keys(FADES).map(fadeHandle), element('i', { className: 'edge left' }), element('i', { className: 'edge right' }));
       el.dataset.clip = clip.id;
       placeClip(el, clip);
       return el;
+    }
+
+    function fadeHandle(side) {
+      const handle = element('i', { className: 'fade', title: t('Drag to fade in or out, click for more') });
+      handle.dataset.fade = side;
+      return handle;
     }
 
     function placeClip(el, clip) {
@@ -175,7 +182,28 @@
       el.style.width = `${width}px`;
       const at = P.songPosition(app.project(), clip.start);
       el.setAttribute('aria-label', t('{name}, starts at bar {bar}', { name: clipName(clip), bar: at.bar }));
-      drawClip(el.querySelector('canvas'), clip, width);
+      const [first, last] = el.querySelectorAll('.fade'), fadeEnd = Math.max(14, px(fadeTicks(clip, 'fadeIn'))), fadeStart = Math.min(width - 14, width - px(fadeTicks(clip, 'fadeOut')));
+      // Two fades that meet would put one handle on top of the other.
+      const apart = Math.max(0, 18 - (fadeStart - fadeEnd)) / 2, middle = Math.min(width - 23, Math.max(23, (fadeEnd + fadeStart) / 2));
+      first.style.left = `${apart ? middle - 9 : fadeEnd}px`;
+      last.style.left = `${apart ? middle + 9 : fadeStart}px`;
+      first.hidden = last.hidden = width < 48;
+      const canvas = el.querySelector('canvas');
+      drawClip(canvas, clip, width);
+      drawFades(canvas, clip);
+    }
+
+    // Darkens what a fade takes away and draws its line.
+    function drawFades(canvas, clip) {
+      const envelope = P.envelopeOf(app.project(), clip);
+      if (!envelope) return;
+      const { width: w, height: h } = canvas, g = canvas.getContext('2d'), seconds = length(clip) * P.secondsPerTick(app.project());
+      const line = [[0, envelope[0][1]], ...envelope, [seconds, envelope.at(-1)[1]]].map(([at, gain]) => [(at / seconds) * w, (1 - gain) * h]);
+      const trace = (points) => { g.beginPath(); points.forEach(([x, y]) => g.lineTo(x, y)); };
+      g.globalAlpha = 1;
+      g.fillStyle = '#000000a0'; g.strokeStyle = '#fff'; g.lineWidth = 3;
+      trace([[0, 0], ...line, [w, 0]]); g.fill();
+      trace(line); g.stroke();
     }
 
     function drawClip(canvas, clip, width) {
@@ -316,6 +344,30 @@
       changed();
     }
 
+    // ---- Fades ----
+
+    const fadeTicks = (clip, side) => P.fadeSize(clip, side) / (clip.audio ? P.secondsPerTick(app.project()) : 1);
+
+    // The other fade of the block keeps its size, so this one ends where that begins.
+    function setFade(clip, side, ticks, curve = clip[side]?.curve ?? fadeCurve) {
+      const other = side === 'fadeIn' ? 'fadeOut' : 'fadeIn', size = Math.min(ticks, length(clip) - fadeTicks(clip, other));
+      if (size < 1) delete clip[side]; else clip[side] = { size: clip.audio ? size * P.secondsPerTick(app.project()) : size, curve };
+    }
+
+    function openFadeMenu(side, x, y) {
+      const clips = chosen(), bar = P.songBarTicks(app.project()), whole = Math.max(...clips.map(length)), used = clips.filter((c) => c[side]);
+      const size = (label, ticks) => [label, () => { clips.forEach((c) => setFade(c, side, ticks)); changed(); }, clips.every((c) => Math.abs(fadeTicks(c, side) - ticks) < 0.5)];
+      const curve = (label, name) => [label, () => { fadeCurve = name; used.forEach((c) => { c[side] = { ...c[side], curve: name }; }); changed(); }, used.every((c) => c[side].curve === name)];
+      app.openMenu([
+        size(t('No fade'), 0),
+        ...[[t('1 beat'), BEAT], [t('1 bar'), bar], [t('{n} bars', { n: 2 }), 2 * bar], [t('{n} bars', { n: 4 }), 4 * bar]].filter(([, ticks]) => ticks < whole).map(([label, ticks]) => size(label, ticks)),
+        size(t('Whole block'), whole),
+        ...(used.length ? [null, curve(t('Linear'), 'linear'), curve(t('Curve'), 'curve')] : []),
+      ], x, y);
+    }
+
+    const fadeEntries = (x, y) => Object.entries(FADES).map(([side, name]) => [t(name), () => openFadeMenu(side, x, y)]);
+
     const span = (clips) => [Math.min(...clips.map((c) => c.start)), Math.max(...clips.map((c) => c.start + length(c)))];
 
     const TOOLS = {
@@ -338,11 +390,13 @@
         inside.forEach((c) => split(c, cursor));
         changed();
       },
+      fade(e) { app.openBelow(e.currentTarget, (x, y) => app.openMenu(fadeEntries(x, y), x, y)); },
       remove() { song().clips = song().clips.filter((c) => !selected.has(c.id)); selected.clear(); changed(); },
     };
 
     function split(clip, tick) {
       const done = tick - clip.start, rest = { ...clip, id: P.newId('c'), start: tick };
+      delete rest.fadeIn; delete clip.fadeOut;
       if (!clip.audio) {
         rest.length = clip.length - done;
         rest.offset = (clip.offset + done) % P.sourceTicks(app.project(), clip);
@@ -386,7 +440,8 @@
     }
 
     $('tracks').addEventListener('click', (e) => {
-      const lane = e.target.closest('.song-lane');
+      const lane = e.target.closest('.song-lane'), side = e.target.dataset.fade;
+      if (side && chosen().length) { const box = e.target.getBoundingClientRect(); return openFadeMenu(side, box.left, box.bottom + 4); }
       if (!lane || e.target.closest('.clip')) return;
       if (brush) place(brush, lane.parentElement.dataset.track, tickAt(e.clientX, lane));
     });
@@ -398,7 +453,7 @@
       if (e.shiftKey || e.metaKey || e.ctrlKey) { if (!selected.delete(id)) selected.add(id); } else if (!selected.has(id)) selected = new Set([id]);
       showSelection();
       if (!selected.has(id)) return;
-      const mode = e.target.classList.contains('left') ? 'left' : e.target.classList.contains('right') ? 'right' : 'move';
+      const mode = e.target.dataset.fade ?? (e.target.classList.contains('left') ? 'left' : e.target.classList.contains('right') ? 'right' : 'move');
       drag = { mode, id, x: e.clientX, y: e.clientY, copy: e.altKey, moved: false, originals: new Map(chosen().map((c) => [c.id, { ...c }])) };
     });
 
@@ -412,7 +467,7 @@
       }
       drag.moved = true;
       const raw = ((e.clientX - drag.x) / zoom) * BEAT, main = drag.originals.get(drag.id);
-      if (drag.mode === 'move') moveClips(raw, main, laneAt(e.clientX, e.clientY)); else resizeClips(raw, main);
+      if (drag.mode === 'move') moveClips(raw, main, laneAt(e.clientX, e.clientY)); else if (FADES[drag.mode]) fadeClips(raw, main); else resizeClips(raw, main);
       for (const c of chosen()) {
         const el = $('tracks').querySelector(`[data-clip="${c.id}"]`), lane = laneOf(c.track);
         if (el.parentElement !== lane) lane.append(el);
@@ -430,6 +485,13 @@
         c.start = from.start + shift;
         c.track = tracks[index(from.track) + down].id;
       }
+    }
+
+    function fadeClips(raw, main) {
+      const side = drag.mode, before = fadeTicks(main, side), by = Math.round((before + (side === 'fadeIn' ? raw : -raw)) / STEP) * STEP - before;
+      for (const c of chosen()) setFade(c, side, fadeTicks(drag.originals.get(c.id), side) + by);
+      const beats = Number((fadeTicks(clipOf(drag.id), side) / BEAT).toFixed(2)).toLocaleString(document.documentElement.lang);
+      report(side === 'fadeIn' ? t('Fade in: {n} beats', { n: beats }) : t('Fade out: {n} beats', { n: beats }));
     }
 
     function resizeClips(raw, main) {
@@ -476,6 +538,7 @@
         ...(clip.audio ? [] : [[clip.pattern ? t('Edit pattern') : t('Edit loop'), () => edit(clip)]]),
         [t('Repeat'), TOOLS.repeat],
         ...(tick > clip.start && tick < clip.start + length(clip) ? [[t('Split here'), () => { split(clip, tick); changed(); }]] : []),
+        ...fadeEntries(x, y),
         [t('Copy'), TOOLS.copy],
         [t('Delete'), TOOLS.remove],
       ], x, y);
@@ -483,7 +546,7 @@
 
     $('tracks').addEventListener('dblclick', (e) => {
       const el = e.target.closest('.clip'), clip = el && clipOf(el.dataset.clip);
-      if (clip && !clip.audio) edit(clip);
+      if (clip && !clip.audio && !e.target.dataset.fade) edit(clip);
     });
 
     $('song-ruler').addEventListener('pointerdown', (e) => {

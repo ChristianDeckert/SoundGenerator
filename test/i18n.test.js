@@ -28,7 +28,7 @@ test('every melodic instrument, style, progression and loop has a German name', 
 test('every text on the page has a German version', () => {
   const body = read('index.html').replace(/^[\s\S]*<body[^>]*>/, '').replace(/<script[\s\S]*?<\/script>/g, '');
   const texts = [...body.matchAll(/>([^<]+)</g)].map((m) => m[1].trim()).concat([...body.matchAll(/ (?:title|aria-label|data-hint|placeholder)="([^"]*)"/g)].map((m) => m[1]));
-  const neutral = /^$|^[↶↷+⋯]$|^\d+$|^1\.1\.1$|^\.$|^[›?M]$|BroccoLoops|Christian Deckert/;
+  const neutral = /^$|^[↶↷+⋯×]$|^\d+$|^1\.1\.1$|^\.$|^[›?M]$|BroccoLoops|Christian Deckert/;
   assert.deepEqual(missing(texts.filter((x) => !neutral.test(x))), []);
 });
 

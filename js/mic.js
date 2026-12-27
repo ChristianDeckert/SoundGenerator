@@ -162,8 +162,9 @@
       if (test) startTest();
     };
     const setShift = (value) => { preferences.shift = -value || 0; app.savePreferences(); showShift(); };
+    app.homing($('mic-shift'));
+    app.setHome($('mic-shift'), 0);
     $('mic-shift').oninput = (e) => setShift(Number(e.target.value));
-    $('mic-shift').ondblclick = () => setShift(0);
     $('mic-close').onclick = () => dialog.close();
     dialog.onclose = endTest;
     navigator.mediaDevices?.addEventListener('devicechange', guarded(async () => { if (dialog.open) await showDevices(); }));

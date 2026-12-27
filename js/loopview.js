@@ -9,17 +9,19 @@
   const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
   const noteName = (p) => `${M.KEYS[p % 12]}${Math.floor(p / 12) - 1}`;
 
-  // The Melody workspace: loops for piano, guitar, bass and synths, with a generator and a piano roll.
+  // The Melody workspace: loops for piano, guitar, strings, bass and synths, with a generator and a piano roll.
   function createLoopView(app) {
     const { element, report, commit, player } = app;
-    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '';
+    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '', picker = null;
     const keys = new Map();
 
     const project = () => app.project();
     const loop = () => project().loops.find((l) => l.id === project().loop) ?? null;
     const family = (l) => M.INSTRUMENTS[l.instrument].family;
     const hear = (note) => player.auditionNote(loop(), note).catch(app.fail);
-    const chordOf = (p) => player.pitchesOf(p, M.STYLES[loop().style].shape);
+    // What the keys play: the loop that is being tried out in the list of loops, or the open one.
+    const sounding = () => picker?.loop ?? loop();
+    const chordOf = (p) => player.pitchesOf(p, M.STYLES[sounding().style].shape);
     const firstTyped = (l) => M.RANGES[family(l)].typed + l.octave * 12;
     const plays = (l) => !l.muted || app.recorder.includes(l);
     // With the notes that are being recorded right now.
@@ -36,14 +38,14 @@
       renderList();
       $('loop-empty').hidden = Boolean(l);
       for (const id of ['loop-tools', 'roll-scroller', 'loop-editor', 'jam-to-song']) $(id).hidden = !l;
-      if (!l) return;
+      if (!l) { picker.embed(); return; }
       renderTools(l);
       renderRoll();
       renderSound(l);
       prepareKeys();
     }
 
-    function prepareKeys() { const l = loop(); player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(firstTyped(l) + i)), KEY_VELOCITY); }
+    function prepareKeys() { const l = sounding(); if (l) player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(firstTyped(l) + i)), KEY_VELOCITY); }
 
     function led(on, label, toggle) {
       const b = element('button', { className: 'led', title: t('Plays along: on or off') });
@@ -168,7 +170,8 @@
     function renderSound(l) {
       $('loop-name').textContent = l.name;
       $('loop-info').textContent = `${t(M.INSTRUMENTS[l.instrument].name)}, ${M.KEYS[l.key]} ${majorMinor(l.mode)}`;
-      for (const [id] of TONE) { $(`tone-${id}`).value = l.tone[id]; $(`tone-${id}-value`).textContent = app.percent(l.tone[id]); }
+      const standard = M.toneOf(l.instrument);
+      for (const [id] of TONE) { app.setHome($(`tone-${id}`), standard[id]); $(`tone-${id}`).value = l.tone[id]; $(`tone-${id}-value`).textContent = app.percent(l.tone[id]); }
       const labelled = (label, control) => element('span', {}, control, element('span', { textContent: label }));
       $('loop-controls').replaceChildren(
         labelled(t('Pan'), app.panKnob(l)), labelled(t('Volume'), app.volumeKnob(l)), labelled(t('Mixer'), app.mixerBox(l, l.name)));
@@ -184,8 +187,14 @@
       if (name) { l.name = name; changed(); }
     }
 
+    // The first loop of a new project sets the tempo it feels right at.
+    function setsTempo(starter) { const { loops, song, patterns } = project(); return starter.style !== 'own' && !loops.length && !song.clips.length && patterns.length === 1; }
+
+    // Always the same id, so of several quick clicks only the newest is rendered.
+    const draft = (starter) => ({ loop: { ...P.newLoop(project(), starter, loop()), id: 'preview' }, bpm: setsTempo(starter) ? starter.bpm : project().bpm });
+
     function add(starter) {
-      const { loops, song, patterns } = project(), like = loop(), empty = starter.style === 'own', retime = !empty && !loops.length && !song.clips.length && patterns.length === 1;
+      const { loops } = project(), like = loop(), empty = starter.style === 'own', retime = setsTempo(starter);
       const made = P.newLoop(project(), starter, like), alike = (l) => family(l) === family(made) && (family(l) !== 'synth' || l.instrument === made.instrument);
       const same = empty ? [] : loops.filter((l) => !l.muted && l.style !== 'own' && alike(l));
       // Two generated pianos at once rarely help, so the new loop takes the place of its own kind. A melody written by hand plays on top.
@@ -395,9 +404,9 @@
     // `id` is the key code or the pointer, because a letter can change while it is held down.
     function press(id, p, e) {
       if (keys.has(id)) return;
-      const pitches = chordOf(p), sound = player.press(loop(), pitches, KEY_VELOCITY);
+      const pitches = chordOf(p), sound = player.press(sounding(), pitches, KEY_VELOCITY);
       keys.set(id, { pitches, sound, lift: app.recorder.press(pitches, KEY_VELOCITY, e) });
-      drawKeys(loop());
+      showPressed();
     }
     function release(id, stamp) {
       const key = keys.get(id);
@@ -405,7 +414,11 @@
       keys.delete(id);
       key.sound.release();
       key.lift(stamp);
-      if (loop() && view && $('roll-scroller').offsetWidth) drawKeys(loop());
+      showPressed();
+    }
+    function showPressed() {
+      if (picker.loop) picker.showKeys(new Set([...keys.values()].map((k) => k.pitches[0])));
+      else if (loop() && view && $('roll-scroller').offsetWidth) drawKeys(loop());
     }
     const releaseAll = (stamp) => { for (const id of [...keys.keys()]) release(id, stamp); };
 
@@ -419,8 +432,8 @@
     // Returns whether the key plays a note.
     function type(e) {
       const at = e.key.length === 1 ? TYPED.indexOf(e.key.toLowerCase()) : -1;
-      if (at < 0 || !loop()) return false;
-      if (!e.repeat) press(e.code, firstTyped(loop()) + at, e);
+      if (at < 0 || !sounding()) return false;
+      if (!e.repeat) { picker.hush(); press(e.code, firstTyped(sounding()) + at, e); }
       return true;
     }
 
@@ -428,8 +441,8 @@
 
     function keydown(e) {
       const l = loop(), key = e.key.toLowerCase();
-      if (!l) return false;
       if (e.metaKey || e.ctrlKey) return false;
+      if (!l) return !e.altKey && type(e);
       const move = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[key];
       if (e.target === roll && move) {
         e.preventDefault();
@@ -451,16 +464,7 @@
     // ---- Wiring ----
 
     const byFamily = (make) => Object.entries(M.FAMILIES).map(([id, name]) => make(id, t(name)));
-    const starters = (after) => byFamily((id, name) => element('section', {}, element('h3', { textContent: name }),
-      ...[...M.EMPTY, ...M.STARTERS].filter((s) => M.INSTRUMENTS[s.instrument].family === id).map((s) => {
-        const b = element('button', { textContent: s.style === 'own' ? t('Empty loop') : t(s.name), className: s.style === 'own' ? 'empty' : '', title: t('{instrument}, {style}', { instrument: t(M.INSTRUMENTS[s.instrument].name), style: t(M.STYLES[s.style].name) }) });
-        b.onclick = () => { after(); add(s); };
-        return b;
-      })));
-    $('loop-starters').replaceChildren(...starters(() => {}));
-    $('loop-choices').replaceChildren(...starters(() => $('loop-dialog').close()));
-    $('loop-add').onclick = () => $('loop-dialog').showModal();
-    $('loop-dialog-close').onclick = () => $('loop-dialog').close();
+    picker = root.createLoopPicker({ app, draft, add, press, release, releaseAll, typed: { LETTERS: TYPED, first: firstTyped, type, prepare: prepareKeys } });
 
     $('loop-instrument').append(...byFamily((id, name) => group(name, Object.entries(M.INSTRUMENTS).filter(([, i]) => i.family === id).map(([k, i]) => option(k, t(i.name))))));
     $('loop-key').append(...M.KEYS.map((name, i) => option(i, name)));
@@ -483,14 +487,14 @@
     $('jam-to-song').onclick = () => app.songView.appendJam();
     $('loop-options').onclick = (e) => app.openBelow(e.currentTarget, openOptions);
     for (const [id, label] of TONE) {
-      const slider = element('input', { type: 'range', id: `tone-${id}`, min: 0, max: 1, step: 0.05 });
+      const slider = element('input', { type: 'range', id: `tone-${id}`, min: 0, max: 1, step: 0.05, title: t('Double-click to reset') }), marked = app.homing(slider);
       slider.oninput = () => { loop().tone[id] = Number(slider.value); $(`tone-${id}-value`).textContent = app.percent(loop().tone[id]); };
       slider.onchange = commit;
-      $('loop-tone').append(element('label', {}, element('span', {}, t(label), element('output', { id: `tone-${id}-value` })), slider));
+      $('loop-tone').append(element('label', {}, element('span', {}, t(label), element('output', { id: `tone-${id}-value` })), marked));
     }
 
     return {
-      render, renderRoll, renderList, prepareKeys, keydown, type, release, releaseAll, add,
+      render, renderRoll, renderList, prepareKeys, keydown, type, release, releaseAll, add, closePicker: () => picker.close(),
       current: loop,
       changeMeter(meter) { const l = loop(); if (l) { l.meter = meter; rewrite(); } },
       showPlayhead(tick) {

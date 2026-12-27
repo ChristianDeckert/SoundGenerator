@@ -170,14 +170,17 @@ test('every family has a first style, an empty loop and its note ranges', () => 
   for (const [id, { family }] of Object.entries(M.STYLES)) if (family === 'synth') assert.ok(!M.styleFits(id, 'piano') && !M.styleFits(id, 'synth') && M.styleFits(id, 'warmPad'), id);
 });
 
-const REFERENCE = { sawLead: 'epiano', squareLead: 'epiano', synthPluck: 'epiano', synthBell: 'epiano', supersaw: 'strings', warmPad: 'strings', bass808: 'finger', reese: 'finger' };
+const REFERENCE = {
+  violin: 'strings', violins: 'strings', orchestra: 'strings', spiccato: 'steel', pizzicato: 'steel', tremolo: 'strings', cello: 'strings',
+  megaSaw: 'strings', hoover: 'strings', hardLead: 'epiano', acid: 'epiano', syncLead: 'epiano', chip: 'epiano', polySynth: 'strings', choir: 'strings', darkPad: 'strings', sawBass: 'finger', growl: 'finger', subBass: 'finger',
+  sawLead: 'epiano', squareLead: 'epiano', synthPluck: 'epiano', synthBell: 'epiano', supersaw: 'strings', warmPad: 'strings', bass808: 'finger', reese: 'finger' };
 const peakOf = ({ left, right }) => Math.max(...[left, right].map((x) => x.reduce((m, y) => Math.max(m, Math.abs(y)), 0)));
 
 test('synths are as loud as the instruments they stand next to, and chords do not clip', () => {
   const chords = [[57, 60, 64], [53, 60, 65], [55, 59, 62]].flatMap((c, i) => c.map((p) => ({ t: i * 192, l: 184, p, v: 90 }))), bass = [33, 41, 36, 43].map((p, i) => ({ t: i * 144, l: 136, p, v: 100 }));
   const level = (id, notes) => { const { left, right } = render(id, notes, { ticks: 576 }); return 10 * Math.log10([left, right].reduce((sum, x) => x.reduce((e, y) => e + y * y, sum), 0) / left.length); };
   for (const [id, like] of Object.entries(REFERENCE)) {
-    const notes = like === 'finger' ? bass : chords, off = level(id, notes) - level(like, notes);
+    const notes = like === 'finger' ? bass : like === 'steel' ? chords.map((c) => ({ ...c, l: 24 })) : chords, off = level(id, notes) - level(like, notes);
     assert.ok(Math.abs(off) < 3, `${id} is ${off} dB off`);
     for (const chord of [[36, 40, 43, 48], [60, 64, 67, 71]]) assert.ok(peakOf(render(id, chord.map((p) => ({ t: 0, l: 180, p, v: 127 })))) < 1, id);
   }
@@ -195,7 +198,7 @@ test('synths stay clean from the lowest to the highest note at every slider extr
 
 test('bright high synth notes add no wrong tones', () => {
   const n = 16384, f = 440 * 2 ** (15 / 12);
-  for (const id of ['sawLead', 'squareLead', 'synthPluck']) {
+  for (const id of ['sawLead', 'squareLead', 'synthPluck', 'acid', 'syncLead', 'chip']) {
     const { left } = render(id, [{ t: 0, l: 180, p: 84, v: 127 }], { tone: { ...M.toneOf(id), brightness: 1, chorus: 0, space: 0 } });
     const at = (hz) => { let a = 0, b = 0; for (let i = 0; i < n; i++) { const y = left[i + 2000] * (0.42 - 0.5 * Math.cos((2 * Math.PI * i) / n) + 0.08 * Math.cos((4 * Math.PI * i) / n)), w = (2 * Math.PI * hz * i) / 44100; a += y * Math.cos(w); b += y * Math.sin(w); } return a * a + b * b; };
     // Folded overtones land between the real ones.

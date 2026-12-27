@@ -53,10 +53,10 @@
   const guarded = (action) => async (...args) => { try { return await action(...args); } catch (error) { fail(error); } };
 
   // Settings of this browser, not of the project. mic: the chosen microphone. shift: milliseconds by which recordings are moved earlier.
-  const preferences = { countIn: true, snap: true, mic: { id: '', label: '' }, shift: 0 };
+  const preferences = { countIn: true, overwrite: true, snap: true, mic: { id: '', label: '' }, shift: 0 };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFERENCES)) ?? {};
-    for (const [key, ok] of Object.entries({ countIn: (v) => typeof v === 'boolean', snap: (v) => typeof v === 'boolean', mic: (v) => typeof v?.id === 'string' && typeof v.label === 'string', shift: (v) => Math.abs(v) <= 200 })) {
+    for (const [key, ok] of Object.entries({ countIn: (v) => typeof v === 'boolean', overwrite: (v) => typeof v === 'boolean', snap: (v) => typeof v === 'boolean', mic: (v) => typeof v?.id === 'string' && typeof v.label === 'string', shift: (v) => Math.abs(v) <= 200 })) {
       if (key in saved) { if (ok(saved[key])) preferences[key] = saved[key]; else console.error(`Ignored the stored setting ${key}`, saved[key]); }
     }
   } catch (error) { console.error(error); }
@@ -117,6 +117,7 @@
 
   function adopt(next, { remember = true } = {}) {
     recorder.finish();
+    loopView.closePicker();
     if (remember && savedState) { past.push(savedState); future = []; }
     project = next;
     savedState = JSON.stringify(project);
@@ -168,6 +169,7 @@
       await recorder.finish();
     }
     loopView.releaseAll(performance.now());
+    loopView.closePicker();
     tab = next;
     scope = SCOPES[tab];
     document.body.dataset.tab = tab;
@@ -233,15 +235,46 @@
     }));
   }
 
+  // How close, as a share of the whole range, a dragged control has to come to its default to land on it. Arrow keys still reach every value.
+  const SNAP = 0.03;
+
+  // Marks the default of a slider, which can change with the selected sound.
+  function setHome(input, value) {
+    input.dataset.home = value;
+    input.parentElement.style.setProperty('--home', (value - input.min) / (input.max - input.min));
+  }
+
+  // Puts the slider into a box that shows its default. To be called before the slider gets its own listeners, so they read the value it landed on.
+  function homing(input) {
+    const box = element('div', { className: 'homing' });
+    let held = false;
+    input.replaceWith(box);
+    box.append(input);
+    input.addEventListener('pointerdown', () => {
+      held = true;
+      for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { held = false; }, { once: true });
+    });
+    input.addEventListener('input', () => { if (held && Math.abs(input.value - input.dataset.home) <= SNAP * (input.max - input.min)) input.value = input.dataset.home; });
+    input.addEventListener('dblclick', () => {
+      if (input.disabled) return;
+      input.value = input.dataset.home;
+      for (const type of ['input', 'change']) input.dispatchEvent(new Event(type));
+    });
+    return box;
+  }
+
   function knob(target, field, label, { min, max, neutral, show, owner, hint = '', log = false }) {
-    const el = element('div', { className: 'knob', tabIndex: 0 });
+    const el = element('div', { className: 'knob', tabIndex: 0 }, element('i'));
     el.setAttribute('role', 'slider');
     const toTurn = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
     const fromTurn = (x) => (log ? min * (max / min) ** x : min + x * (max - min));
+    const home = toTurn(neutral);
+    el.style.setProperty('--home', `${home * 270 - 135}deg`);
     const set = (value) => { target[field] = Math.round(clamp(value, min, max) * 100) / 100; draw(); player.sync(); };
     const draw = () => {
       const v = target[field], text = `${label}: ${show(v)}`;
       el.style.setProperty('--turn', `${toTurn(v) * 270 - 135}deg`);
+      el.classList.toggle('home', v === neutral);
       el.title = `${text}. ${hint && `${hint}. `}${t('Drag up or down, double-click to reset')}`;
       for (const [k, x] of Object.entries({ label: `${owner}, ${label}`, valuemin: min, valuemax: max, valuenow: v, valuetext: show(v) })) el.setAttribute(`aria-${k}`, x);
       return text;
@@ -254,7 +287,7 @@
       if (e.button !== 0) return;
       const y = e.clientY, from = toTurn(target[field]);
       el.setPointerCapture(e.pointerId);
-      el.onpointermove = (m) => { set(fromTurn(clamp(from + (y - m.clientY) / 150, 0, 1))); report(`${owner}, ${draw()}`); };
+      el.onpointermove = (m) => { const turn = clamp(from + (y - m.clientY) / 150, 0, 1); set(Math.abs(turn - home) <= SNAP ? neutral : fromTurn(turn)); report(`${owner}, ${draw()}`); };
     };
     el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; finish(); };
     el.ondblclick = () => { set(neutral); finish(); };
@@ -688,7 +721,8 @@
     const { tweak } = P.soundOf(project, row);
     // Recorded audio can be shortened, but there is nothing to lengthen it with.
     $('decay').max = P.isSample(row) ? 1 : CONTROLS.find((c) => c.id === 'decay').max;
-    for (const c of CONTROLS) { $(c.id).value = tweak[c.id]; $(`${c.id}-value`).textContent = c.show(tweak[c.id]); }
+    const standard = P.soundOf(project, { ...row, tweaks: {} }).tweak;
+    for (const c of CONTROLS) { setHome($(c.id), standard[c.id]); $(c.id).value = tweak[c.id]; $(`${c.id}-value`).textContent = c.show(tweak[c.id]); }
     refreshPreview();
   }
 
@@ -749,9 +783,10 @@
 
   function strike(row, e) { hit(row); recorder.hit(row, e); }
 
-  function addSlider(c, onInput, onChange) {
+  function addSlider(c, onInput, onChange, marked = false) {
     $('controls').append(element('label', {}, element('span', {}, t(c.label), element('output', { id: `${c.id}-value` })),
       element('input', { type: 'range', id: c.id, min: c.min, max: c.max, step: c.step })));
+    if (marked) homing($(c.id)).title = t('Double-click to reset');
     $(c.id).oninput = (e) => onInput(Number(e.target.value));
     $(c.id).onchange = onChange;
   }
@@ -791,10 +826,20 @@
   });
 
   const setPreference = (key) => () => { preferences[key] = !preferences[key]; savePreferences(); $('record-options').focus(); };
+  function clearAll() {
+    if (tab === 'beat') pattern().notes = {};
+    else Object.assign(loopView.current(), { notes: [], edited: true });
+    const changed = commit();
+    app.repaint();
+    report(changed ? t('Everything cleared. Undo brings it back') : t('There was nothing to clear'));
+  }
   function openRecordMenu(x, y) {
     openMenu([[t('Count in one bar'), setPreference('countIn'), preferences.countIn],
+      ...(tab !== 'song' ? [[t('Each round replaces the one before'), setPreference('overwrite'), preferences.overwrite]] : []),
       ...(tab === 'melody' ? [[t('Snap notes to the grid'), setPreference('snap'), preferences.snap]] : []),
-      ...(tab === 'song' ? [[t('Microphone settings'), mic.openSettings]] : [])], x, y);
+      ...(tab === 'song' ? [[t('Microphone settings'), mic.openSettings]] : []),
+      ...(tab === 'beat' ? [null, [t('Clear the whole beat'), clearAll]] : []),
+      ...(tab === 'melody' && loopView.current() ? [null, [t('Clear the whole loop'), clearAll]] : [])], x, y);
   }
 
   function drawPlayhead() {
@@ -983,7 +1028,7 @@
     row.tweaks[P.tweakKey(project, row)] = { ...tweak, [c.id]: v };
     $(`${c.id}-value`).textContent = c.show(v);
     refreshPreview();
-  }, commit);
+  }, commit, true);
 
   $('play').onclick = togglePlay;
   $('record-options').onclick = (e) => openBelow(e.currentTarget, openRecordMenu);
@@ -1104,7 +1149,7 @@
   const mod = /Mac|iP/.test(navigator.platform) ? '⌘' : t('Ctrl');
   const SHORTCUTS = [
     [t('Everywhere'), [
-      [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
+      [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
       [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('This list'), '?'],
     ]],
     [t('Melody'), [
@@ -1117,7 +1162,7 @@
       [t('Select several rows'), t('⇧ click the selector')], [t('Rename a pattern'), t('Double-click its name')], [t('Copy or paste rows'), `${mod} C`, `${mod} V`], [t('Clear selected rows'), t('Delete key')], [t('Move a row'), '⌥ ↑', '⌥ ↓'],
     ]],
     [t('Song'), [
-      [t('Place the chosen block'), t('Click a track')], [t('Edit a pattern'), t('Double-click')], [t('Copy while moving'), t('⌥ drag')], [t('Select several blocks'), t('⇧ click')],
+      [t('Place the chosen block'), t('Click a track')], [t('Edit a pattern'), t('Double-click')], [t('Copy while moving'), t('⌥ drag')], [t('Select several blocks'), t('⇧ click')], [t('Fade a block in or out'), t('Drag its dots')],
       [t('Repeat blocks'), `${mod} D`], [t('Copy or paste blocks'), `${mod} C`, `${mod} V`], [t('Select all blocks'), `${mod} A`], [t('Delete blocks'), t('Delete key')],
       [t('Move the focused block'), '←', '→', '↑', '↓'], [t('Loop a section'), t('Drag in the ruler')], [t('Back to the start'), t('Home key')],
     ]],
@@ -1130,7 +1175,7 @@
   function showHint(target) {
     const el = target?.closest?.('[title], [data-hint]');
     $('hint').textContent = el ? el.dataset.hint || el.title
-      : tab === 'melody' ? t('Melody: make loops for piano, guitar, bass and synth. The lights choose what plays along') : tab === 'song' ? t('Song: arrange your patterns and audio. Point at anything to see what it does') : t('Beat: build a pattern step by step. Point at anything to see what it does');
+      : tab === 'melody' ? t('Melody: make loops for piano, guitar, strings, bass and synth. The lights choose what plays along') : tab === 'song' ? t('Song: arrange your patterns and audio. Point at anything to see what it does') : t('Beat: build a pattern step by step. Point at anything to see what it does');
   }
   document.addEventListener('pointerover', (e) => showHint(e.target));
   document.addEventListener('focusin', (e) => showHint(e.target));
@@ -1148,6 +1193,7 @@
       if (key === ' ') e.preventDefault();
       if (e.repeat) return;
       if (key === ' ') togglePlay();
+      else if (key === 'backspace' || key === 'delete') recorder.startOver();
       else if (place) openTab(place);
       else if (tab === 'melody') loopView.type(e);
       else if (row && tab === 'beat') strike(row, e);
@@ -1178,7 +1224,7 @@
 
   const openLibrary = self.createLibrary({ element, guarded });
   const app = {
-    project: () => project, commit, report, guarded, element, knob, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
+    project: () => project, commit, report, guarded, element, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
     activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, titleOf, reportImport, renderAll, player, samples,
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     editLoop(id) { project.loop = id; commit(); openTab('melody'); },

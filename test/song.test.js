@@ -91,3 +91,45 @@ test('separate tracks add up to the mix', async () => {
   assert.deepEqual(tracks.map((k) => k.mixer), [1, 5]);
   for (let i = 0; i < mix.left.length; i += 7) assert.ok(Math.abs(tracks[0].left[i] + tracks[1].left[i] - mix.left[i]) < 1e-6);
 });
+
+test('fades follow their line or curve, shrink with the block and never overlap', () => {
+  const { p, bar } = project(), clip = p.song.clips[0], spt = P.secondsPerTick(p), whole = clip.length * spt;
+  assert.equal(P.envelopeOf(p, clip), null);
+  assert.equal(P.gainAt(null, 1), 1);
+  clip.fadeIn = { size: bar, curve: 'linear' }; clip.fadeOut = { size: bar, curve: 'curve' };
+  const at = (tick) => P.gainAt(P.envelopeOf(p, clip), tick * spt), near = (a, b) => assert.ok(Math.abs(a - b) < 0.002, `${a} ${b}`);
+  [[0, 0], [bar / 2, 0.5], [bar, 1], [bar * 2, 1], [bar * 3, 1], [bar * 3.5, 0.25], [bar * 4, 0], [bar * 5, 0]].forEach(([tick, gain]) => near(at(tick), gain));
+  P.validate(JSON.parse(JSON.stringify(p)));
+  clip.length = bar * 1.5;
+  assert.deepEqual([P.fadeSize(clip, 'fadeIn'), P.fadeSize(clip, 'fadeOut')], [bar, bar / 2]);
+  clip.length = bar / 2;
+  near(at(bar / 4), 0.5); assert.equal(P.fadeSize(clip, 'fadeOut'), 0);
+  const audio = { audio: 'x', seconds: 4, fadeOut: { size: 2, curve: 'linear' } };
+  near(P.gainAt(P.envelopeOf(p, audio), 3), 0.5); near(P.gainAt(P.envelopeOf(p, audio), 0), 1);
+  assert.ok(whole > 0);
+  for (const bad of [null, { size: -1, curve: 'linear' }, { size: 5, curve: 'toString' }]) { clip.fadeOut = bad; assert.throws(() => P.validate(JSON.parse(JSON.stringify(p))), /song blocks/); }
+});
+
+test('exports apply the fade of a block to sounds that start anywhere in it, and nothing rings on after it', async () => {
+  const flat = (seconds, more) => ({ mixer: 1, name: 'x', seconds, gain: 1, left: new Float32Array(SR * 2).fill(0.5), right: new Float32Array(SR * 2).fill(0.5), ...more }), envelope = [[0, 0], [0.5, 1], [1, 1], [1.5, 0]], level = 0.5 * FX.HEADROOM;
+  const render = async (hits) => (await X.mixdown({ hits, seconds: 1.5, loop: false, mixer: { master: { ...FX.NEUTRAL_STRIP, limiter: false }, strips: {} } })).mix.left;
+  const whole = await render([flat(0, { envelope, into: 0 })]);
+  assert.equal(whole.length, SR * 1.5);
+  for (const [at, gain] of [[0.25, 0.5], [0.75, 1], [1.25, 0.5], [1.49, 0.02]]) assert.ok(Math.abs(whole[at * SR] - level * gain) < 0.001, `${at}`);
+  const later = await render([flat(1.25, { envelope, into: 1.25 })]);
+  assert.ok(Math.abs(later[1.25 * SR] - level * 0.5) < 0.001 && later.length === SR * 1.5);
+});
+
+test('fades lower the notes in MIDI files', () => {
+  const { p, pattern } = project(), clip = p.song.clips[0], loop = P.newLoop(p, { name: 'Pop piano', instrument: 'piano', style: 'ballad', progression: 'pop', key: 0, bars: 4 });
+  p.loops.push(loop); p.loop = loop.id;
+  p.song.clips.push({ id: 'b', track: p.song.tracks[1].id, loop: loop.id, start: 0, length: P.loopTicks(loop) * 2, offset: 0, fadeOut: { size: P.loopTicks(loop), curve: 'linear' } });
+  const notes = P.loopNotes(p, P.songLoops(p)), size = P.loopTicks(loop), first = notes.filter((n) => n.at < size), second = notes.filter((n) => n.at >= size);
+  first.forEach((n, i) => assert.ok(Math.abs(second[i].velocity - Math.max(1, n.velocity * (1 - (n.at % size) / size))) < 0.01));
+  const velocities = () => { const bytes = [...X.midi(p, { events: P.songEvents(p), meter: '4/4', ticks: P.songTicks(p) })]; return bytes.flatMap((b, i) => (b === 0x99 ? [bytes[i + 2]] : [])); };
+  const plain = velocities();
+  clip.fadeIn = { size: P.patternTicks(pattern) * 2, curve: 'linear' };
+  const soft = velocities();
+  assert.equal(soft.length, plain.length);
+  assert.ok(soft[0] === 1 && soft.every((v, i) => v <= plain[i] && v >= 1) && soft.at(-1) > plain.at(-1) * 0.8);
+});

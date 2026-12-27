@@ -37,7 +37,7 @@ function setup() {
   };
   const app = {
     tab: () => 'melody', scope: () => 'jam', project: () => project, loop: () => loop, phone: { matches: false }, preferences: { countIn: true, snap: true }, player, mic: { release() {} },
-    report: (text) => said.push(text), hold() {}, showPlaying() {}, showHistory() {}, closeMenu() {}, repaint() {}, fail(error) { throw error; }, loopView: { prepareKeys() {}, renderList() {} },
+    report: (text) => said.push(text), hold() {}, showPlaying() {}, showHistory() {}, closeMenu() {}, repaint() {}, fail(error) { throw error; }, guarded: (f) => f, loopView: { prepareKeys() {}, renderList() {} },
     commit() { const next = JSON.stringify(project), changed = next !== saved; saved = next; return changed; },
   };
   const render = (length) => worker.onmessage({ data: { left: new Float32Array(length), right: new Float32Array(length) } });
