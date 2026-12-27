@@ -32,12 +32,25 @@
     return loads.get(key);
   }
 
-  function createLibrary({ element, guarded }) {
-    let audio = null, playing = null, category = null, chosen = null, onPick = null, onImport = null, once = false;
+  const RECORDINGS = 'Recordings';
+
+  function createLibrary({ element, guarded, recordings, locale, record, optionsOf }) {
+    let audio = null, playing = null, category = null, chosen = null, onPick = null, onImport = null, once = false, own = [];
+
+    const allSounds = () => [...own, ...SAMPLES];
+    const day = (time) => new Date(time).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' });
+    function readRecordings() { own = recordings.list().map((item) => ({ kit: day(item.saved), category: RECORDINGS, name: item.name, key: `recording/${item.id}`, recording: item })); }
+
+    async function bytesOf(sound) {
+      if (!sound.recording) return load(sound);
+      const bytes = await recordings.bytes(sound.recording);
+      if (!bytes) throw new Error(t('{name} could not be loaded from the library', { name: sound.name }));
+      return new Uint8Array(bytes);
+    }
 
     const preview = guarded(async (sample) => {
       audio ??= new AudioContext();
-      const [bytes] = await Promise.all([load(sample), audio.resume()]);
+      const [bytes] = await Promise.all([bytesOf(sample), audio.resume()]);
       const buffer = await audio.decodeAudioData(bytes.slice().buffer);
       if (chosen !== sample || !$('library-dialog').open) return;
       playing?.stop();
@@ -48,9 +61,9 @@
 
     const use = guarded(async () => {
       if (!chosen) return;
-      const sample = chosen, bytes = await load(sample);
+      const sample = chosen, bytes = await bytesOf(sample);
       if (once) $('library-dialog').close();
-      await onPick(new File([bytes], `${sample.name}.audio`));
+      await onPick(new File([bytes], `${sample.name}.audio`), sample);
     });
 
     // Tab reaches one sound of the list, the arrow keys reach the others.
@@ -66,7 +79,7 @@
         if (e.key !== 'ArrowDown' || e.target.closest('.dialog-end') || !all.length) return;
         e.preventDefault();
         all.find((b) => b.tabIndex === 0).focus();
-        if (!chosen) choose(SAMPLES.find((s) => s.key === all[0].dataset.key));
+        if (!chosen) choose(allSounds().find((s) => s.key === all[0].dataset.key));
         return;
       }
       if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) use(); return; }
@@ -78,21 +91,22 @@
       if (e.key === 'ArrowUp' && to < 0) { $('library-search').focus(); return; }
       if (to < 0 || to > last || to === at) return;
       all[to].focus();
-      choose(SAMPLES.find((s) => s.key === all[to].dataset.key));
+      choose(allSounds().find((s) => s.key === all[to].dataset.key));
     }
 
-    function choose(sample) {
+    function choose(sample, listen = true) {
       chosen = sample;
       for (const b of $('library-list').children) b.setAttribute('aria-pressed', b.dataset.key === sample?.key);
       makeReachable();
       $('library-use').disabled = !sample;
-      if (sample) preview(sample);
+      $('library-options').hidden = !sample?.recording;
+      if (sample && listen) preview(sample);
     }
 
     function render() {
       const wanted = $('library-search').value.trim().toLowerCase();
-      const found = SAMPLES.filter((s) => (!category || s.category === category) && `${s.name} ${t(s.category)} ${s.kit}`.toLowerCase().includes(wanted));
-      $('library-categories').replaceChildren(...[null, ...CATEGORIES].map((c) => {
+      const found = allSounds().filter((s) => (!category || s.category === category) && `${s.name} ${t(s.category)} ${s.kit}`.toLowerCase().includes(wanted));
+      $('library-categories').replaceChildren(...[null, RECORDINGS, ...CATEGORIES].map((c) => {
         const b = element('button', { textContent: c ? t(c) : t('All'), onclick: () => { category = c; render(); $('library-categories').querySelector('[aria-pressed=true]').focus(); } });
         b.setAttribute('aria-pressed', c === category);
         return b;
@@ -104,22 +118,32 @@
         return b;
       }));
       if (!found.includes(chosen)) choose(null); else makeReachable();
+      $('library-record').hidden = category !== RECORDINGS;
       $('library-empty').hidden = found.length > 0;
+      $('library-empty').textContent = category === RECORDINGS && !own.length ? t('No recordings yet. Press Record vocals and sing along') : t('No sound matches this search.');
     }
 
     $('library-search').oninput = render;
     $('library-dialog').onkeydown = keydown;
     $('library-import').onclick = () => { if (once) $('library-dialog').close(); onImport(); };
+    $('library-record').onclick = () => { $('library-dialog').close(); record(); };
+    $('library-options').onclick = () => {
+      const { recording } = chosen;
+      playing?.stop();
+      optionsOf($('library-options'), recording, () => { readRecordings(); choose(own.find((s) => s.recording.id === recording.id) ?? null, false); render(); });
+    };
     $('library-use').onclick = use;
     $('library-close').onclick = () => $('library-dialog').close();
     $('library-dialog').onclose = () => playing?.stop();
 
-    // `pick` receives a File, like an import from disk. With `single` the dialog closes after one sound.
-    return function open(pick, importFile, single = false) {
+    // `pick` receives a File, like an import from disk, and the chosen sound. With `single` the dialog closes after one sound. `recording` is shown as chosen.
+    return function open(pick, importFile, { single = false, label = single ? t('Use sample') : t('Add sample'), recording = null } = {}) {
       onPick = pick;
       onImport = importFile;
       once = single;
-      $('library-use').textContent = single ? t('Use sample') : t('Add sample');
+      $('library-use').textContent = label;
+      readRecordings();
+      if (recording) { category = RECORDINGS; $('library-search').value = ''; choose(own.find((s) => s.recording.id === recording.id), false); }
       render();
       $('library-dialog').showModal();
     };

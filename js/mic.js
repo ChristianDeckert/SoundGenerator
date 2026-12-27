@@ -34,6 +34,11 @@
   // `plain` errors are shown as they are, without an introduction.
   const plain = (message, cause) => Object.assign(new Error(message, { cause }), { plain: true });
 
+  // boost: the volume of the microphone in decibels.
+  const gainOf = (boost) => 10 ** (boost / 20);
+
+  const shiftText = (ms) => (!ms ? '0 ms' : t(ms > 0 ? '{n} ms earlier' : '{n} ms later', { n: Math.abs(ms) }));
+
   function createMicrophone(app) {
     const { element, report, guarded, player, preferences } = app;
     let session = null, loading = null;
@@ -75,7 +80,11 @@
       let first = null, timer = null, broken = null, sounds = false;
       const sounding = new Promise((resolve) => { first = resolve; });
       const end = (message, cause) => { broken = plain(message, cause); first(); if (sounds && session === mine) onEnd(broken); };
-      node.port.onmessage = ({ data }) => { first(); onSound(data.frame, data.data); };
+      node.port.onmessage = ({ data }) => {
+        const gain = gainOf(preferences.boost);
+        for (let i = 0; i < data.data.length; i++) data.data[i] *= gain;
+        first(); onSound(data.frame, data.data);
+      };
       node.onprocessorerror = (e) => end(t('The recording stopped working. Reload the page'), e);
       track.onended = () => end(t('The microphone was disconnected'));
       source.connect(node).connect(audio.destination);
@@ -106,10 +115,16 @@
     }
 
     function showShift() {
-      const ms = preferences.shift, n = Math.abs(ms);
+      const ms = preferences.shift;
       $('mic-shift').value = -ms;
-      $('mic-shift-value').textContent = !ms ? '0 ms' : ms > 0 ? t('{n} ms earlier', { n }) : t('{n} ms later', { n });
+      $('mic-shift-value').textContent = shiftText(ms);
       $('mic-shift').setAttribute('aria-valuetext', $('mic-shift-value').textContent);
+    }
+
+    function showBoost() {
+      $('mic-boost').value = preferences.boost;
+      $('mic-boost-value').textContent = app.percent(gainOf(preferences.boost));
+      $('mic-boost').setAttribute('aria-valuetext', $('mic-boost-value').textContent);
     }
 
     function showLevel() {
@@ -162,7 +177,10 @@
       if (test) startTest();
     };
     const setShift = (value) => { preferences.shift = -value || 0; app.savePreferences(); showShift(); };
-    app.homing($('mic-shift'));
+    app.homing($('mic-boost'));
+    app.setHome($('mic-boost'), 0);
+    $('mic-boost').oninput = (e) => { preferences.boost = Number(e.target.value); app.savePreferences(); showBoost(); };
+    app.homing($('mic-shift'), 0.005);
     app.setHome($('mic-shift'), 0);
     $('mic-shift').oninput = (e) => setShift(Number(e.target.value));
     $('mic-close').onclick = () => dialog.close();
@@ -173,13 +191,14 @@
       report('');
       // The menu entry that was clicked is gone, so the dialog would not know where to return the focus.
       $('record-options').focus();
+      showBoost();
       showShift();
       dialog.showModal();
       if (!supported()) throw plain(t('This browser cannot record a microphone here'));
       await showDevices();
     });
 
-    return { open, release, supported, openSettings };
+    return { open, release, supported, openSettings, shiftText };
   }
 
   root.createMicrophone = createMicrophone;

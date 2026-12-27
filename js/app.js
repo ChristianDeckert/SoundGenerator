@@ -51,11 +51,11 @@
   const problemOf = (error) => (error.plain ? error.message : t("That didn't work: {problem}", { problem: t(error.message) }));
   const guarded = (action) => async (...args) => { try { return await action(...args); } catch (error) { fail(error); } };
 
-  // Settings of this browser, not of the project. stars: ready-made beats and loops marked as favorites. mic: the chosen microphone. shift: milliseconds by which recordings are moved earlier.
-  const preferences = { countIn: true, overwrite: true, snap: true, mic: { id: '', label: '' }, shift: 0, stars: [] };
+  // Settings of this browser, not of the project. stars: ready-made beats and loops marked as favorites. mic: the chosen microphone. boost: its volume in decibels. shift: milliseconds by which recordings are moved earlier. panes: widths of panels that are not standard.
+  const preferences = { countIn: true, overwrite: true, snap: true, music: true, mic: { id: '', label: '' }, boost: 0, shift: 0, stars: [], panes: {} };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFERENCES)) ?? {};
-    for (const [key, ok] of Object.entries({ countIn: (v) => typeof v === 'boolean', overwrite: (v) => typeof v === 'boolean', snap: (v) => typeof v === 'boolean', mic: (v) => typeof v?.id === 'string' && typeof v.label === 'string', shift: (v) => Math.abs(v) <= 200, stars: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })) {
+    for (const [key, ok] of Object.entries({ countIn: (v) => typeof v === 'boolean', overwrite: (v) => typeof v === 'boolean', snap: (v) => typeof v === 'boolean', music: (v) => typeof v === 'boolean', mic: (v) => typeof v?.id === 'string' && typeof v.label === 'string', panes: self.DrumPanes.valid, boost: (v) => v >= -12 && v <= 24, shift: (v) => Math.abs(v) <= 1000, stars: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string') })) {
       if (key in saved) { if (ok(saved[key])) preferences[key] = saved[key]; else console.error(`Ignored the stored setting ${key}`, saved[key]); }
     }
   } catch (error) { console.error(error); }
@@ -189,7 +189,7 @@
     showSettings(); renderTab(); showHint(); recorder.show();
     if (!moves) return;
     showPlaying();
-    if (scope === 'pattern' || (scope === 'jam' ? project.loops.length && P.jamOf(project).ticks : project.song.clips.length)) startPlaying();
+    if (scope === 'pattern' || (scope === 'jam' ? project.loops.length : project.song.clips.length)) startPlaying();
   }
 
   function toggleMixer() {
@@ -261,7 +261,7 @@
   }
 
   // Puts the slider into a box that shows its default. To be called before the slider gets its own listeners, so they read the value it landed on.
-  function homing(input) {
+  function homing(input, snap = SNAP) {
     const box = element('div', { className: 'homing' });
     let held = false;
     input.replaceWith(box);
@@ -270,7 +270,7 @@
       held = true;
       for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { held = false; }, { once: true });
     });
-    input.addEventListener('input', () => { if (held && Math.abs(input.value - input.dataset.home) <= SNAP * (input.max - input.min)) input.value = input.dataset.home; });
+    input.addEventListener('input', () => { if (held && Math.abs(input.value - input.dataset.home) <= snap * (input.max - input.min)) input.value = input.dataset.home; });
     input.addEventListener('dblclick', () => {
       if (input.disabled) return;
       input.value = input.dataset.home;
@@ -349,7 +349,8 @@
       led.oncontextmenu = (e) => { e.preventDefault(); project.solo = project.solo === row.id ? null : row.id; commit(); renderRows(); };
 
       const key = P.ROW_KEYS[index];
-      const name = element('button', { className: 'name', textContent: nameOf(row) });
+      const name = element('button', { className: 'name', textContent: nameOf(row), title: nameOf(row) });
+      name.dataset.hint = t('Click to hear it, drag to move it, right-click for options');
       if (key) name.append(element('kbd', { textContent: key.toUpperCase() }));
       name.oncontextmenu = (e) => { e.preventDefault(); openRowMenu(row, e.clientX, e.clientY); };
       name.onpointerdown = (e) => startRowDrag(e, row, name);
@@ -689,7 +690,7 @@
     const again = (items) => () => openMenu(items, x, y);
     openMenu([
       [t('Rename'), async () => { const name = await askName(t('Rename row'), nameOf(row)); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
-      [t('Replace sound'), again([[t('Sample library'), () => openLibrary((file) => useFiles([file], row.id), () => chooseAudio(row), true)], [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...generatedEntries((id) => replaceRow(row, id))])],
+      [t('Replace sound'), again([[t('Sample library'), () => openLibrary((file) => useFiles([file], row.id), () => chooseAudio(row), { single: true })], [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...generatedEntries((id) => replaceRow(row, id))])],
       [t('Reset sound'), () => { delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); }],
       [t('Download WAV'), () => downloadRow(row)],
       null,
@@ -835,7 +836,7 @@
   // ---- Transport ----
 
   function showPlaying() {
-    const labels = { pattern: [t('Play beat'), t('Stop beat')], jam: [t('Play all'), t('Stop all')], song: [t('Play song'), t('Stop song')] };
+    const labels = { pattern: [t('Play beat'), t('Stop beat')], jam: [t('Play melody'), t('Stop melody')], song: [t('Play song'), t('Stop song')] };
     const busy = player.playing || recorder.active;
     $('play-label').textContent = busy ? labels[player.mode ?? scope][1] : labels[scope][0];
     $('play').setAttribute('aria-pressed', busy);
@@ -862,7 +863,7 @@
     if (player.playing) player.stop();
     else {
       if (scope === 'song' && !project.song.clips.length) { report(t('The song is empty. Place a pattern on a track first')); return; }
-      if (scope === 'jam' && !P.jamOf(project).ticks) { report(t('Nothing is switched on. Click a light in the list first')); return; }
+      if (scope === 'jam' && !project.loops.length) { report(t('Add a loop first')); return; }
       return startPlaying();
     }
     showPlaying();
@@ -872,9 +873,9 @@
   let pointers = new Set();
   window.addEventListener('pointerdown', (e) => pointers.add(e.pointerId), true);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, (e) => pointers.delete(e.pointerId), true);
-  const toggleRecord = guarded(async () => {
+  const toggleRecord = guarded(async (vocals = false) => {
     if (recorder.active) return recorder.finish();
-    if (!starting && !pointers.size) await recorder.start();
+    if (!starting && !pointers.size) await recorder.start(vocals);
   });
 
   const setPreference = (key) => () => { preferences[key] = !preferences[key]; savePreferences(); $('record-options').focus(); };
@@ -886,10 +887,10 @@
     report(changed ? t('Everything cleared. Undo brings it back') : t('There was nothing to clear'));
   }
   function openRecordMenu(x, y) {
-    openMenu([[t('Count in one bar'), setPreference('countIn'), preferences.countIn],
+    openMenu([...(tab !== 'song' ? [[t('Record vocals'), () => toggleRecord(true)], null] : []), [t('Count in one bar'), setPreference('countIn'), preferences.countIn],
       ...(tab !== 'song' ? [[t('Each round replaces the one before'), setPreference('overwrite'), preferences.overwrite]] : []),
       ...(tab === 'melody' ? [[t('Snap notes to the grid'), setPreference('snap'), preferences.snap]] : []),
-      ...(tab === 'song' ? [[t('Microphone settings'), mic.openSettings]] : []),
+      [t('Play the music while recording vocals'), setPreference('music'), preferences.music], [t('Microphone settings'), mic.openSettings],
       ...(tab === 'beat' ? [null, [t('Clear the whole beat'), clearAll]] : []),
       ...(tab === 'melody' && loopView.current() ? [null, [t('Clear the whole loop'), clearAll]] : [])], x, y);
   }
@@ -960,7 +961,7 @@
   const EXPORT_SCOPES = {
     pattern: { name: () => `Pattern-${safe(pattern().name)}`, ticks: () => P.patternTicks(pattern()), meter: () => pattern().meter, events: () => P.events(project, pattern()), passes: () => [] },
     loop: { name: () => safe(loopView.current().name), ticks: () => P.loopTicks(loopView.current()), meter: () => meterOf('melody'), events: () => [], passes: () => P.loopPasses(project) },
-    jam: { name: () => 'Beat+Loops', ticks: () => P.jamOf(project).ticks, meter: () => P.jamOf(project).loops[0]?.meter ?? pattern().meter, events: () => P.jamEvents(project), passes: () => P.jamPasses(project) },
+    jam: { name: () => (P.jamOf(project).loops.length > 1 ? 'Loops' : safe(loopView.current().name)), ticks: () => P.jamOf(project).ticks, meter: () => P.jamOf(project).loops[0].meter, events: () => [], passes: () => P.jamPasses(project) },
     song: { name: () => 'Song', ticks: () => P.songTicks(project), meter: () => project.song.meter, events: () => P.songEvents(project), passes: () => P.songLoops(project) },
   };
   const exported = () => EXPORT_SCOPES[$('export-scope').value];
@@ -1071,7 +1072,7 @@
       if (text) localStorage.setItem(`${STORAGE}-unreadable`, text);
       return { next: P.newProject(), problem: t('Your last project could not be loaded, so this is a new one: {problem}', { problem: error.message }) };
     }
-    return { next: self.DrumDemo.createDemo(), first: true };
+    return { next: self.DrumDemo.createDemo(self.DrumDemo.DEMOS[0]), first: true };
   }
 
   // ---- Wiring ----
@@ -1209,7 +1210,7 @@
   const mod = /Mac|iP/.test(navigator.platform) ? '⌘' : t('Ctrl');
   const SHORTCUTS = [
     [t('Everywhere'), [
-      [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
+      [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Record vocals, also from Beat and Melody'), 'V'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
       [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('Close a menu, window or panel'), 'Esc'], [t('This list'), '?'],
     ]],
     [t('Melody'), [
@@ -1263,7 +1264,7 @@
     }
     if (typing(e.target) || document.querySelector('dialog[open]')) return;
     const key = e.key.toLowerCase(), held = e.metaKey || e.ctrlKey || e.altKey, row = tab === 'beat' && $('menu').hidden && P.rowOfKey(project, key, active);
-    if (key === 'r' && !held) { if (!e.repeat) toggleRecord(); return; }
+    if ((key === 'r' || key === 'v') && !held) { if (!e.repeat) toggleRecord(key === 'v'); return; }
     const place = { 1: 'beat', 2: 'melody', 3: 'song' }[key];
     // While recording, only what plays, stops or leaves works. Everything else could change the project.
     if (recorder.active) {
@@ -1298,9 +1299,22 @@
   window.addEventListener('blur', () => loopView.releaseAll(performance.now()));
   // Browsers press the focused button when Space is released; here Space only starts and stops.
   window.addEventListener('keyup', (e) => { if (e.key === ' ' && !typing(e.target) && !document.querySelector('dialog[open]')) e.preventDefault(); });
-  window.addEventListener('resize', () => { if (tab === 'beat') drawWave(); else if (tab === 'melody') loopView.renderRoll(); });
+  self.DrumPanes.createPanes({ preferences, savePreferences, redraw() { if (tab === 'beat') drawWave(); else if (tab === 'melody') loopView.renderRoll(); } });
 
-  const openLibrary = self.createLibrary({ element, guarded });
+  const recordings = self.createRecordings();
+  const openLibrary = self.createLibrary({ element, guarded, recordings, locale, record: () => toggleRecord(true), optionsOf: openRecordingMenu });
+  function openRecordingMenu(button, item, refresh) {
+    const then = (action) => guarded(async () => { await action(); refresh(); });
+    openBelow(button, (x, y) => openMenu([
+      [t('Rename'), then(async () => { const name = await askName(t('Rename'), item.name); if (name) await recordings.rename(item, P.uniqueName(name, recordings.list().filter((r) => r.id !== item.id))); })],
+      [t('Save as WAV'), then(async () => {
+        const bytes = await recordings.bytes(item);
+        if (!bytes) throw new Error(t('{name} could not be loaded from the library', { name: item.name }));
+        saveFile([bytes], `${item.name}.wav`, 'audio/wav');
+      })],
+      null, [t('Delete'), then(async () => { if (await favorites.confirmRemoval(item.name)) await recordings.remove(item); })],
+    ], x, y));
+  }
   const shelf = self.createShelf({ samples, onChange: () => { loopView.refreshPicker(); if (project) projects.show(); } });
   const favorites = self.createFavorites({ element, shelf, preferences, savePreferences, askName });
   const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, openMenu, openBelow, getProject: () => project, adopt, become, openTab, saveAsFile, chooseFile: () => $('file').click() });
@@ -1308,7 +1322,12 @@
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
     project: () => project, commit, report, guarded, element, explain, percent, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
-    activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, titleOf, reportImport, renderAll, player, samples,
+    get mixer() { return mixerView; },
+    get instrumentControls() { return loopView.controls; },
+    get songSelection() { return tab === 'song' && songView.chosen.clips.length ? songView.chosen : null; },
+    editSource: (clip) => songView.editSource(clip), deselectBlocks: () => songView.deselect(),
+    activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, recordings, titleOf, reportImport, renderAll, player, samples,
+    openRecording: (recording) => openLibrary((file, sound) => songView.addSound(file, sound), () => $('song-file').click(), { single: true, label: t('Add to song'), recording }),
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     editLoop(id) { project.loop = id; commit(); openTab('melody'); },
     get songView() { return songView; }, get loopView() { return loopView; }, get mic() { return mic; }, get recorder() { return recorder; },
@@ -1350,11 +1369,17 @@
       console.error(error);
       trouble ??= t('Your saved projects could not be loaded: {problem}', { problem: error.message });
     }
+    try { await recordings.refresh(); } catch (error) {
+      console.error(error);
+      trouble ??= t('Your recordings could not be loaded: {problem}', { problem: error.message });
+    }
     adopt(next, { remember: false });
     if (first) await openTab('song');
     if (trouble) report(trouble, true);
     else if (first) welcome();
     showHint();
     requestAnimationFrame(drawPlayhead);
+    // Not fatal: the first sound tries again and shows the problem.
+    setTimeout(() => player.prepare().catch((error) => console.warn(error)), 300);
   })();
 })();

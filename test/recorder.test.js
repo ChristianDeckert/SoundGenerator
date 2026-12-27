@@ -21,46 +21,46 @@ Object.assign(globalThis, {
   AudioBuffer: class { constructor({ length }) { this.length = length; } copyToChannel() {} },
 });
 globalThis.window = globalThis;
+globalThis.encodeWav24 = ({ mono }) => mono.slice();
 require('../js/loops.js');
 require('../js/recorder.js');
 
 const settle = () => new Promise((done) => { setImmediate(done); });
 function setup() {
   const project = P.newProject(), loop = P.newLoop(project, M.STARTERS[0]), said = [], calls = [];
-  Object.assign(loop, { muted: true });
   project.loops.push(loop); project.loop = loop.id;
   const loops = createLoops({ getProject: () => project, onReady() {}, onError(error) { throw error; } }), worker = workers.at(-2);
   let saved = JSON.stringify(project);
   const player = {
-    playing: true, mode: 'jam', warm: (scope) => { calls.push(scope); return loops.get(loop); }, record: (take, include) => calls.push(['record', include, loops.ready(loop)]),
+    playing: true, mode: 'jam', warm: (scope) => { calls.push(scope); return loops.get(loop); }, record: () => calls.push(['record', loops.ready(loop)]),
     stop() { player.playing = false; calls.push('stop'); }, tickAtEvent: (stamp) => stamp, catchUp: (notes) => calls.push(['catchUp', notes.length]), noteOf: () => ({ buffer: {} }), prepareRows() {},
   };
   const app = {
-    tab: () => 'melody', scope: () => 'jam', project: () => project, loop: () => loop, phone: { matches: false }, preferences: { countIn: true, snap: true }, player, mic: { release() {} },
-    report: (text) => said.push(text), hold() {}, showPlaying() {}, showHistory() {}, closeMenu() {}, repaint() {}, fail(error) { throw error; }, guarded: (f) => f, loopView: { prepareKeys() {}, renderList() {} },
+    tab: () => 'melody', scope: () => 'jam', project: () => project, loop: () => loop, phone: { matches: false }, preferences: { countIn: true, snap: true }, player, mic: { supported: () => true, release() {} },
+    report: (text) => said.push(text), hold() {}, showPlaying() {}, showHistory() {}, closeMenu() {}, repaint() {}, fail(error) { throw error; }, guarded: (f) => f, loopView: { prepareKeys() {} },
     commit() { const next = JSON.stringify(project), changed = next !== saved; saved = next; return changed; },
   };
   const render = (length) => worker.onmessage({ data: { left: new Float32Array(length), right: new Float32Array(length) } });
   return { project, loop, loops, worker, app, calls, said, render, recorder: createRecorder(app) };
 }
 
-test('joining playback with a switched-off loop waits until its current notes are rendered', async () => {
+test('joining playback with a new loop waits until its current notes are rendered', async () => {
   const { loop, loops, worker, app, calls, render, recorder } = setup();
   let started = recorder.start();
   await settle();
   assert.deepEqual([calls, recorder.active, loops.ready(loop)], [['loop'], true, null]);
   render(111);
   await started;
-  assert.deepEqual([calls[1][1], calls[1][2].length], [loop.id, 111]);
+  assert.equal(calls[1][1].length, 111);
   recorder.finish();
-  // Changed while it was switched off, so what is there is outdated.
+  // Changed while it was not playing, so what is there is outdated.
   loop.notes = []; calls.length = 0; app.player.playing = true;
   started = recorder.start();
   await settle();
   assert.deepEqual([calls, worker.job.notes], [['loop'], []]);
   render(222);
   await started;
-  assert.equal(calls.at(-1)[2].length, 222);
+  assert.equal(calls.at(-1)[1].length, 222);
 });
 
 test('the first beat of running playback does not start a take that still waits to join it', async () => {
@@ -84,7 +84,7 @@ test('a take cancelled while the loop is still being rendered never starts', asy
 
 test('a take that changes nothing does not offer undo', async () => {
   const { loop, app, calls, render, said, recorder } = setup();
-  loop.muted = false; loop.edited = true; loop.notes = [{ t: 0, l: 48, p: 60, v: 96 }];
+  loop.edited = true; loop.notes = [{ t: 0, l: 48, p: 60, v: 96 }];
   app.commit();
   for (const [end, text] of [[50, 'These notes were already there'], [90, 'Recorded 1 note. Undo removes it']]) {
     app.player.playing = true;
@@ -97,4 +97,29 @@ test('a take that changes nothing does not offer undo', async () => {
     recorder.finish();
     assert.equal(said.at(-1), text);
   }
+});
+
+test('vocals go to the library, begin at the first beat and leave the project alone', async () => {
+  const { app, project, recorder } = setup(), before = JSON.stringify(project), kept = [], opened = [];
+  let sound = null, clock = 0;
+  Object.assign(app, { tab: () => 'beat', scope: () => 'pattern', pattern: () => project.patterns[0], songView: { cursor: 0, showTake() {} }, recordings: { list: () => [{ name: 'Vocals 1' }], async put(item, wav) { kept.push([item, wav]); return true; } }, openRecording: (item) => opened.push(item) });
+  app.preferences.music = true;
+  app.mic = { supported: () => true, release() {}, async open({ onSound }) { sound = onSound; return { delay: 0 }; } };
+  Object.assign(app.player, { playing: false, now: () => clock, outputDelay: () => 0, masterDelay: () => 0, async play(scope) { assert.equal(scope, 'pattern'); return 3; } });
+  app.preferences.shift = 0;
+  const vocals = createRecorder(app);
+  await vocals.start(true);
+  assert.equal(elementOf('record').dataset.state, 'ready');
+  vocals.firstBeat();
+  assert.equal(elementOf('record').dataset.state, 'on');
+  const frames = Float32Array.from({ length: 6 * SR }, (_, i) => (i === 3 * SR ? 0.5 : 0.01));
+  for (let at = 0; at < frames.length; at += 1024) sound(at, frames.slice(at, at + 1024));
+  clock = 5;
+  await vocals.finish();
+  const [[item, wav]] = kept;
+  assert.deepEqual([item.name, item.seconds, wav.length, wav[0]], ['Vocals 2', 2, 2 * SR, 0.5]);
+  assert.deepEqual(opened, [item]);
+  assert.equal(JSON.stringify(project), before);
+  assert.equal(vocals.active, false);
+  assert.equal(recorder.active, false);
 });

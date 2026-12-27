@@ -2,7 +2,7 @@
   'use strict';
 
   const P = root.DrumProject;
-  const { DEMO_NAME, createDemo, isDemo } = root.DrumDemo;
+  const { DEMOS, createDemo, demoOf, secondsOf } = root.DrumDemo;
   const { t, locale } = root.DrumText;
   const $ = (id) => document.getElementById(id);
 
@@ -21,7 +21,9 @@
   // Favorites: beats and loops saved by the user, and ready-made ones marked with a star.
   function createFavorites({ element, shelf, preferences, savePreferences, askName }) {
     const keyOf = (kind, starter) => `${kind}:${starter.name}`;
+    const confirmRemoval = async (name) => (await confirm(element, t('Delete {name}?', { name }), t('This cannot be undone.'), [['cancel', t('Cancel')], ['delete', t('Delete')]])) === 'delete';
     return {
+      confirmRemoval,
       own: (kind) => shelf.list(kind),
       has: (kind, x) => Boolean(x.item) || preferences.stars.includes(keyOf(kind, x)),
       toggle(kind, starter) {
@@ -39,7 +41,7 @@
       },
       // Returns whether it was deleted. Undo does not reach what is stored, so this asks first.
       async remove(item) {
-        if (await confirm(element, t('Delete {name}?', { name: item.name }), t('This cannot be undone.'), [['cancel', t('Cancel')], ['delete', t('Delete')]]) !== 'delete') return false;
+        if (!(await confirmRemoval(item.name))) return false;
         await shelf.remove(item);
         return true;
       },
@@ -58,10 +60,10 @@
     }
     function changed() {
       const saved = current();
-      return saved ? P.contentOf(getProject()) !== contentOf(saved) : !P.isUntouched(getProject()) && !isDemo(getProject());
+      return saved ? P.contentOf(getProject()) !== contentOf(saved) : !P.isUntouched(getProject()) && !demoOf(getProject());
     }
 
-    const nameOfOpen = () => current()?.name ?? t(isDemo(getProject()) ? DEMO_NAME : 'Untitled');
+    const nameOfOpen = () => current()?.name ?? t(demoOf(getProject())?.name ?? 'Untitled');
 
     // The name in the header, and whether there is something to save.
     function show() {
@@ -156,7 +158,7 @@
     function render() {
       const item = current(), unsaved = changed(), others = shelf.list('project').filter((x) => x !== item);
       const box = element('div', { className: 'open-project' }, element('strong', { textContent: nameOfOpen() }),
-        element('span', { className: 'by', textContent: !item ? t(isDemo(getProject()) ? 'Example song' : 'Not saved yet') : unsaved ? t('Unsaved changes') : when(item.saved) }), facts(getProject()));
+        element('span', { className: 'by', textContent: !item ? t(demoOf(getProject()) ? 'Example song' : 'Not saved yet') : unsaved ? t('Unsaved changes') : when(item.saved) }), facts(getProject()));
       if (!item || unsaved) box.append(element('button', { className: 'primary', textContent: t('Save'), onclick: act(store) }));
       $('projects-current').replaceChildren(box, ...(item ? [more(item)] : []));
       $('projects-list').replaceChildren(...others.map(row));
@@ -165,7 +167,12 @@
     }
 
     $('projects-new').onclick = act(() => start(P.newProject, 'beat', t('Started a new project. Undo returns to the previous one')));
-    $('projects-demo').onclick = act(() => start(createDemo, 'song', t('Opened {name}. Undo returns to your previous project', { name: t(DEMO_NAME) })));
+    $('projects-demos').replaceChildren(...DEMOS.map((demo) => {
+      const name = t(demo.name), seconds = Math.round(secondsOf(demo));
+      return element('button', { onclick: act(() => start((kits) => createDemo(demo, kits), 'song', t('Opened {name}. Undo returns to your previous project', { name }))) },
+        element('strong', { textContent: name }), element('span', { className: 'bpm', textContent: `${demo.bpm} BPM` }),
+        element('span', { className: 'by', textContent: t(demo.genre) }), element('span', { className: 'bpm', textContent: `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` }));
+    }));
     $('projects-open-file').onclick = chooseFile;
     $('projects-save-file').onclick = saveAsFile;
     $('projects-close').onclick = () => dialog.close();
@@ -177,6 +184,7 @@
       await recorder().finish();
       await shelf.refresh();
       render();
+      $('projects-examples').open = $('projects-list').childElementCount === 0;
       dialog.showModal();
     });
     $('project').onclick = browse;

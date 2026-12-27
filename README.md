@@ -20,20 +20,22 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 
 ## Features
 
-- **31 generated sounds:** kick, snare, rimshot, hand clap, finger snap, four hi-hats, crash, ride, ride bell, china, three toms, side stick, stick click, shaker, tambourine, cowbell, claves, two hand drums, two 808s, two basses, bell, pluck and a minor chord stab. The 808s, basses, bell, pluck and chord are in C, and the tuning moves them in semitones
-- **Example song:** new visitors start with a short 80s synth-pop rock song to play and take apart; it is also in the project menu
+- **32 generated sounds:** kick, snare, rimshot, hand clap, finger snap, four hi-hats, crash, ride, ride bell, china, three toms, side stick, stick click, shaker, tambourine, cowbell, claves, two hand drums, three 808s, two basses, bell, pluck and a minor chord stab. The 808s, basses, bell, pluck and chord are in C, and the tuning moves them in semitones
+- **Example songs:** four short songs to play and take apart: drum and bass with the Amen break, synth-pop rock, dirty drum and bass with dubstep growls, and bachata. New visitors start with the first one, and all of them are always in the project menu
 - **Playback follows you:** switch between Beat, Melody and Song while playing, and the new workspace plays from its start
 - **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per sound and savable as your own
 - **Sample library:** 798 single drum, 808, bass and instrument sounds with preview and search, for beat rows and the song
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as beat rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists. Filter them by decade and style or search, and listen before you add one
-- **Melody loops:** 74 ready-made loops for keys, guitar (rock, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient), with 41 instruments and 63 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
+- **Melody loops:** 77 ready-made loops for keys, guitar (rock, metal, punk, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient), with 48 instruments and 64 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
+- **Guitar amp:** every guitar loop has an amp to choose, from clean to high gain and mega crunch, with Gain, Bass, Middle, Treble and Presence
 - **Song timeline:** arrange patterns, loops and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, fade them in or out (linear or as a curve), and loop a section
 - **Block panel:** select a block, and a panel at the right shows where it is, its actions, effects and fades
 - **Block effects:** reverse, slow, stutter, chop, tape stop, opening or closing filter, telephone and lo-fi for any block in the song, also combined, with sliders for speed, rhythm, depth and more. A filter can also move once over several blocks MIDI files contain the notes without these effects
+- **Vocals:** the record button in Song, or V anywhere, records your voice while the music plays. In Song the take lands on the timeline. All takes are kept in the sample library under Recordings, on this browser only, and can be added to a song, renamed or saved as WAV. The microphone settings have a volume boost and a timing correction of up to a second; both can also be changed later for each recording in the song
 - **Recording:** one button (R) for everything. In Beat you play sounds into the pattern, in Melody notes into the open loop, and in Song your microphone onto the timeline (up to 10 minutes). It counts in one bar, the metronome keeps ticking, and what you played repeats. When you play again in the next round, that round replaces the one before, so you can keep trying until it fits (switch this off in the options to add up rounds instead). **Start over** throws the take away and counts in again. One undo removes the whole take. The arrow next to the button has the options, including a level test and a timing correction for the microphone. Recordings stay on your computer
-- **Mixer:** the selected sound's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
+- **Mixer:** the selected sound's effects below its sound settings, and all channels in a panel (M), which in the song shows what belongs to the selected block: three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
 - **Reverb and delay:** shared by all channels, with a knob on each for how much goes in. The delay follows the tempo
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
 - **Saving:** save projects in the browser, including imported audio. Click the project's name at the top left to open, copy, rename or delete them. **Save as file** writes a backup or takes a project to another computer
@@ -61,7 +63,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 | Reorder rows | Drag the name, or Alt + Up/Down |
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
-| Choose which loops play along | Click the light next to their name (Melody) |
+| Let other loops play along with the selected one | Click the light next to its name (Melody) |
 | Play the open loop's instrument | A to L, with W E T Y U O P as black keys, or the keys on the left; notes sound as long as you hold them (Melody) |
 | Add reverb or delay to a channel | Turn its knob in the mixer |
 | Add, move, lengthen or delete a note | Click, drag, drag its right edge, right-click |
@@ -101,12 +103,14 @@ node tools/build-library.js
 | `js/effects.js` | EQ, drive, compressor, limiter, reverb and delay |
 | `js/player.js` | Playback |
 | `js/take.js` | Timing of recorded notes and microphone sound |
+| `js/panes.js` | Panels with adjustable width |
 | `js/picker.js` | List of ready-made loops with preview |
 | `js/shelf.js`, `js/projects.js` | Stores and manages saved projects and favorites |
 | `js/beatpicker.js` | List of starter beats with filters and preview |
+| `js/recordings.js` | Stores recorded vocals in the browser |
 | `js/recorder.js`, `js/mic.js` | Record button, microphone and its settings |
 | `js/blockfx.js`, `js/blocks.js` | Effects of song blocks and their rendering |
-| `js/demo.js` | The example song for the first start |
+| `js/demosongs.js`, `js/demo.js` | The example songs as data, and what builds projects from them |
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |
 | `js/app.js` | Interface and the Beat workspace |
 | `js/beats.js` | Starter beats from three decades |

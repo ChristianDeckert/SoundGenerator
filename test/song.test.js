@@ -17,7 +17,7 @@ const project = () => {
 test('version 1 projects are upgraded', () => {
   const old = P.newProject();
   old.version = 1; delete old.song; delete old.mixer;
-  assert.equal(P.validate(old).version, 4);
+  assert.equal(P.validate(old).version, 6);
   assert.equal(old.song.tracks.length, 8);
 });
 
@@ -132,4 +132,39 @@ test('fades lower the notes in MIDI files', () => {
   const soft = velocities();
   assert.equal(soft.length, plain.length);
   assert.ok(soft[0] === 1 && soft.every((v, i) => v <= plain[i] && v >= 1) && soft.at(-1) > plain.at(-1) * 0.8);
+});
+
+test('the sound of a recording can be moved in its block and back again', () => {
+  const p = P.newProject(), spt = P.secondsPerTick(p), clip = { id: 'c', track: 't', audio: 'a', start: 384, from: 0.5, seconds: 2 }, before = { ...clip };
+  P.shiftAudio(p, clip, 300);
+  assert.deepEqual([clip.from, clip.start, clip.seconds], [0.8, 384, 2]);
+  P.shiftAudio(p, clip, -800);
+  assert.equal(clip.from, 0);
+  assert.ok(Math.abs((clip.start - 384) * spt - 0.3) < 1e-4);
+  P.shiftAudio(p, clip, -200);
+  assert.deepEqual([clip.from, clip.start], [0.3, 384]);
+  P.shiftAudio(p, clip, 0);
+  assert.deepEqual(clip, before);
+});
+
+test('the mixer finds the channels of what the selected blocks play', () => {
+  const p = P.newProject(), [pattern] = p.patterns, [kick, snare] = p.rows, loop = P.newLoop(p, { name: 'Pop piano', instrument: 'piano', style: 'ballad', progression: 'pop', key: 0, bars: 4 }), [first, second] = p.song.tracks;
+  p.loops.push(loop);
+  pattern.notes = { [snare.id]: { 0: 100 }, [kick.id]: { 0: 100 }, [p.rows[2].id]: {} };
+  const beat = { pattern: pattern.id, track: first.id }, melody = { loop: loop.id, track: first.id }, audio = { audio: 'a', track: second.id };
+  assert.deepEqual(P.heardIn(p, [beat]).channels, [kick.mixer, snare.mixer]);
+  assert.deepEqual(P.heardIn(p, [melody, melody]).channels, [loop.mixer]);
+  assert.deepEqual(P.heardIn(p, [audio]).channels, [second.mixer]);
+  assert.deepEqual(P.heardIn(p, [audio, melody, beat]).channels, [kick.mixer, snare.mixer, loop.mixer, second.mixer]);
+});
+
+test('a recording moved as far as possible can still be opened', () => {
+  const p = P.newProject(), clip = { id: 'c', track: p.song.tracks[0].id, audio: 'a', start: 768, from: 0, seconds: 2 };
+  p.song.audio.push({ id: 'a', name: 'Vocals 1' });
+  p.song.clips.push(clip);
+  P.shiftAudio(p, clip, 1000);
+  clip.from = 0;
+  P.shiftAudio(p, clip, -1000);
+  assert.equal(clip.timing.late, 2);
+  P.validate(p);
 });

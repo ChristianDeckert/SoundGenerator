@@ -141,14 +141,14 @@ test('the newest note replaces an equal one, and nothing else changes', () => {
 
 test('an empty take changes nothing, and a missing target is an error', () => {
   const { p, pattern, loop, row } = setup();
-  loop.muted = true; loop.edited = false;
+  loop.edited = false;
   const text = JSON.stringify(p);
   T.merge(p, T.stepTake(p, pattern)); T.merge(p, T.noteTake(p, loop, true));
   assert.equal(JSON.stringify(p), text);
   const take = T.noteTake(p, loop, true), steps = T.stepTake(p, pattern);
   play(take, 0, 30); steps.hit(0, row, { v: 100 });
   T.merge(p, take);
-  assert.deepEqual([loop.muted, loop.edited], [false, true]);
+  assert.equal(loop.edited, true);
   p.loops = []; p.rows = [];
   assert.throws(() => T.merge(p, take), /no longer exists/);
   assert.throws(() => T.merge(p, steps), /no longer exists/);

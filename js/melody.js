@@ -10,12 +10,14 @@
     piano: { name: 'Piano', family: 'keys', gm: 0 }, epiano: { name: 'Electric piano', family: 'keys', gm: 5 }, organ: { name: 'Organ', family: 'keys', gm: 16 },
     strings: { name: 'Synth strings', family: 'keys', gm: 50 }, brass: { name: 'Synth brass', family: 'keys', gm: 62 },
     steel: { name: 'Acoustic guitar', family: 'guitar', gm: 25 }, nylon: { name: 'Nylon guitar', family: 'guitar', gm: 24 }, bachata: { name: 'Bachata guitar', family: 'guitar', gm: 25 },
-    clean: { name: 'Clean electric guitar', family: 'guitar', gm: 27 }, rock: { name: 'Distorted guitar', family: 'guitar', gm: 30 },
+    clean: { name: 'Clean electric guitar', family: 'guitar', gm: 27 }, crunch: { name: 'Rock guitar', family: 'guitar', gm: 29 }, metal: { name: 'Metal guitar', family: 'guitar', gm: 30 },
+    rock: { name: 'Punk guitar', family: 'guitar', gm: 30 }, retroClean: { name: 'Retro clean guitar', family: 'guitar', gm: 27 },
     violin: { name: 'Solo violin', family: 'strings', gm: 40 }, violins: { name: 'Violins', family: 'strings', gm: 48 }, orchestra: { name: 'String orchestra', family: 'strings', gm: 48 }, spiccato: { name: 'Short strings', family: 'strings', gm: 48 },
     pizzicato: { name: 'Plucked strings', family: 'strings', gm: 45 }, tremolo: { name: 'Tremolo strings', family: 'strings', gm: 44 }, cello: { name: 'Cello', family: 'strings', gm: 42 },
-    finger: { name: 'Finger bass', family: 'bass', gm: 33 }, pick: { name: 'Pick bass', family: 'bass', gm: 34 }, slap: { name: 'Slap bass', family: 'bass', gm: 36 }, synth: { name: 'Synth bass', family: 'bass', gm: 38 },
+    finger: { name: 'Finger bass', family: 'bass', gm: 33 }, pick: { name: 'Pick bass', family: 'bass', gm: 34 }, slap: { name: 'Slap bass', family: 'bass', gm: 36 }, upright: { name: 'Double bass', family: 'bass', gm: 32 }, synth: { name: 'Synth bass', family: 'bass', gm: 38 },
     bass808: { name: '808 bass', family: 'bass', gm: 39 }, reese: { name: 'Reese bass', family: 'bass', gm: 38 },
     sawBass: { name: 'Heavy saw bass', family: 'bass', gm: 38 }, growl: { name: 'Growl bass', family: 'bass', gm: 87 }, subBass: { name: 'Sub bass', family: 'bass', gm: 39 },
+    retroFinger: { name: 'Retro finger bass', family: 'bass', gm: 33 }, retroPick: { name: 'Retro pick bass', family: 'bass', gm: 34 }, retroSlap: { name: 'Retro slap bass', family: 'bass', gm: 36 },
     sawLead: { name: 'Saw lead', family: 'synth', gm: 81 }, squareLead: { name: 'Square lead', family: 'synth', gm: 80 }, supersaw: { name: 'Supersaw', family: 'synth', gm: 90 },
     megaSaw: { name: 'Mega saw', family: 'synth', gm: 81 }, hoover: { name: 'Hoover', family: 'synth', gm: 87 }, hardLead: { name: 'Hardstyle lead', family: 'synth', gm: 84 },
     acid: { name: 'Acid synth', family: 'synth', gm: 87 }, syncLead: { name: 'Sync lead', family: 'synth', gm: 84 }, chip: { name: '8-bit', family: 'synth', gm: 80 },
@@ -220,6 +222,11 @@
     punk: { family: 'guitar', name: 'Punk downstrokes', shape: POWER, write(c) {
       const size = c.energy > 0.75 ? 1 : 2;
       for (let s = 0; s < c.steps; s += size) c.power(s, size * 0.9, s % 4 ? 100 : 116);
+    } },
+    heavy: { family: 'guitar', name: 'Heavy power chords', shape: POWER, write(c) {
+      const line = c.energy < 0.35 ? 'X.......X.......' : c.energy < 0.7 ? choose(c, 'X.....mmX...m.mm', 'X..mm.X...mm.mm.', 'X...mmX.....mmX.') : choose(c, 'X.mmX.mmX.mmX.X.', 'XmmmX.mmmmX.mmmm');
+      const all = hits(line);
+      all.forEach(([s, ch], i) => c.power(s, ch === 'm' ? 0.9 : (all[i + 1]?.[0] ?? 16) - s - 0.15, ch === 'm' ? 100 : 120, ch === 'm', c.lowRoot));
     } },
     riff: { family: 'guitar', name: 'Rock riff', shape: [0, 7], write(c) {
       const rng = random(c.seed), line = [...choose(c, 'X..x.x..X.x..x..', 'X.x..xx.X.x.x.x.', 'X...x.x.xx..x.x.', 'Xx.x..x.X..xx...')], scale = [0, 3, 5, 7, 10, 12];
@@ -466,14 +473,14 @@
     ['Pop piano', 'piano', 'ballad', 'pop', 0, 4, 92], ['Piano arpeggio', 'piano', 'arpeggio', 'emotional', 7, 4, 84], ['Rock piano', 'piano', 'keysRock', 'classicRock', 9, 4, 124], ['Boogie piano', 'piano', 'boogie', 'blues', 0, 12, 138],
     ['Classical piano', 'piano', 'alberti', 'canon', 2, 8, 96], ['Latin piano', 'piano', 'montuno', 'groove', 9, 4, 100], ['House piano', 'piano', 'house', 'minorPop', 5, 4, 122],
     ['Soul keys', 'epiano', 'soul', 'jazz', 5, 4, 88], ['Eighties ballad keys', 'epiano', 'ballad', 'fifties', 0, 4, 76], ['Reggae organ', 'organ', 'skank', 'three', 7, 4, 76], ['Synth-pop keys', 'brass', 'synthpop', 'minorPop', 9, 4, 118], ['String pad', 'strings', 'pads', 'emotional', 0, 4, 90],
-    ['Arena rock guitar', 'rock', 'power', 'classicRock', 4, 4, 120], ['Metal chugs', 'rock', 'chug', 'darkRock', 4, 4, 140], ['Punk guitar', 'rock', 'punk', 'three', 9, 4, 176], ['Rock riff', 'rock', 'riff', 'darkRock', 4, 4, 112], ['Blues guitar', 'clean', 'shuffle', 'blues', 9, 12, 112],
+    ['Arena rock guitar', 'crunch', 'power', 'classicRock', 4, 4, 120], ['Heavy metal guitar', 'metal', 'heavy', 'darkRock', 2, 4, 132], ['Metal chugs', 'metal', 'chug', 'darkRock', 4, 4, 140], ['Punk guitar', 'rock', 'punk', 'three', 9, 4, 176], ['Rock riff', 'crunch', 'riff', 'darkRock', 4, 4, 112], ['Blues guitar', 'clean', 'shuffle', 'blues', 9, 12, 112],
     ['Bachata guitar', 'bachata', 'derecho', 'bachataRomantic', 9, 4, 126], ['Bachata rhythm guitar', 'bachata', 'majao', 'bachataClassic', 9, 4, 126], ['Bachata mambo', 'bachata', 'mambo', 'bachataClassic', 9, 4, 130],
-    ['Campfire guitar', 'steel', 'strum', 'pop', 7, 4, 104], ['Acoustic pop', 'steel', 'popStrum', 'emotional', 7, 4, 98], ['Folk fingerpicking', 'steel', 'picking', 'fifties', 0, 4, 100], ['Nylon ballad', 'nylon', 'guitarArp', 'minorBallad', 9, 4, 78], ['Funk guitar', 'clean', 'funk', 'groove', 4, 4, 106], ['Reggae guitar', 'clean', 'guitarSkank', 'three', 7, 4, 76],
+    ['Campfire guitar', 'steel', 'strum', 'pop', 7, 4, 104], ['Acoustic pop', 'steel', 'popStrum', 'emotional', 7, 4, 98], ['Folk fingerpicking', 'steel', 'picking', 'fifties', 0, 4, 100], ['Nylon ballad', 'nylon', 'guitarArp', 'minorBallad', 9, 4, 78], ['Retro rock guitar', 'rock', 'power', 'classicRock', 4, 4, 120], ['Funk guitar', 'clean', 'funk', 'groove', 4, 4, 106], ['Reggae guitar', 'clean', 'guitarSkank', 'three', 7, 4, 76],
     ['Film strings', 'orchestra', 'longBows', 'emotional', 0, 4, 84], ['Sad violin', 'violin', 'singing', 'minorBallad', 2, 8, 72], ['Romantic violins', 'violins', 'singing', 'canon', 2, 8, 80], ['Pop strings', 'spiccato', 'bounce', 'pop', 8, 4, 138],
     ['Action strings', 'spiccato', 'ostinato', 'minorPop', 2, 4, 130], ['Hip-hop strings', 'violins', 'bounce', 'darkRock', 0, 4, 90], ['Disco violins', 'violins', 'discoRuns', 'minorPop', 9, 4, 118], ['Folk fiddle', 'violin', 'fiddle', 'three', 2, 4, 112],
     ['Plucked violins', 'pizzicato', 'tiptoe', 'fifties', 7, 4, 112], ['Suspense strings', 'tremolo', 'tension', 'darkRock', 2, 4, 100], ['Cello arpeggio', 'cello', 'celloWaves', 'canon', 7, 8, 72],
-    ['Rock bass', 'pick', 'eighths', 'classicRock', 4, 4, 120], ['Pocket bass', 'finger', 'pocket', 'pop', 0, 4, 100], ['Bachata bass', 'finger', 'bachataBass', 'bachataRomantic', 9, 4, 126], ['Walking bass', 'finger', 'walking', 'jazz', 5, 4, 120], ['Disco bass', 'finger', 'disco', 'minorPop', 9, 4, 118],
-    ['Slap funk bass', 'slap', 'funkBass', 'groove', 4, 4, 104], ['Reggae bass', 'finger', 'reggaeBass', 'three', 7, 4, 76], ['Synth bass', 'synth', 'pulse', 'minorPop', 9, 4, 118], ['Blues bass', 'finger', 'bluesBass', 'blues', 9, 12, 112],
+    ['Rock bass', 'pick', 'eighths', 'classicRock', 4, 4, 120], ['Pocket bass', 'finger', 'pocket', 'pop', 0, 4, 100], ['Bachata bass', 'finger', 'bachataBass', 'bachataRomantic', 9, 4, 126], ['Walking bass', 'upright', 'walking', 'jazz', 5, 4, 120], ['Disco bass', 'finger', 'disco', 'minorPop', 9, 4, 118],
+    ['Slap funk bass', 'slap', 'funkBass', 'groove', 4, 4, 104], ['Reggae bass', 'finger', 'reggaeBass', 'three', 7, 4, 76], ['Retro bass', 'retroPick', 'eighths', 'classicRock', 4, 4, 120], ['Synth bass', 'synth', 'pulse', 'minorPop', 9, 4, 118], ['Blues bass', 'finger', 'bluesBass', 'blues', 9, 12, 112],
     ['Trap 808', 'bass808', 'trapBass', 'darkRock', 0, 4, 140], ['Drum and bass', 'reese', 'rolling', 'minorPop', 5, 4, 174], ['Trance bass', 'synth', 'offbeatBass', 'minorPop', 9, 4, 138],
     ['Heavy saw bass', 'sawBass', 'pulse', 'darkRock', 5, 4, 128], ['Dubstep growl', 'growl', 'growls', 'darkRock', 4, 4, 140], ['House sub', 'subBass', 'disco', 'groove', 5, 4, 124],
     ['Heavy saw chords', 'megaSaw', 'anthem', 'minorPop', 5, 4, 140], ['Big room saw', 'megaSaw', 'bigRoom', 'darkRock', 5, 4, 128], ['Chopped mega saw', 'megaSaw', 'gate', 'minorPop', 7, 4, 132], ['Hardstyle melody', 'hardLead', 'lead', 'minorPop', 5, 4, 150],
@@ -491,15 +498,20 @@
   const BASE_TONE = { brightness: 0.5, ring: 0.5, drive: 0, chorus: 0, space: 0.2 };
   const TONES = {
     piano: { space: 0.25 }, epiano: { chorus: 0.5, space: 0.3 }, organ: { chorus: 0.6, drive: 0.25 }, strings: { chorus: 0.3, space: 0.45 }, brass: { chorus: 0.3, space: 0.3 },
-    steel: { space: 0.2 }, nylon: { space: 0.3 }, bachata: { chorus: 0.35, space: 0.3 }, clean: { chorus: 0.3, drive: 0.2 }, rock: { drive: 0.5, space: 0.15 },
+    steel: { space: 0.2 }, nylon: { space: 0.3 }, bachata: { chorus: 0.35, space: 0.3 }, clean: { chorus: 0.3, drive: 0.2 }, rock: { drive: 0.5, space: 0.15 }, crunch: { drive: 0.5, space: 0.15 }, metal: { drive: 0.5, space: 0.08 }, retroClean: { chorus: 0.3, drive: 0.2 },
     violin: { space: 0.4 }, violins: { space: 0.45 }, orchestra: { space: 0.5 }, spiccato: { space: 0.4 }, pizzicato: { space: 0.4 }, tremolo: { space: 0.5 }, cello: { space: 0.4 },
-    finger: { drive: 0.2, space: 0 }, pick: { drive: 0.35, space: 0 }, slap: { drive: 0.2, space: 0.05 }, synth: { drive: 0.3, space: 0 },
+    finger: { drive: 0.2, space: 0 }, pick: { drive: 0.35, space: 0 }, slap: { drive: 0.2, space: 0.05 }, upright: { space: 0.12 }, retroFinger: { drive: 0.2, space: 0 }, retroPick: { drive: 0.35, space: 0 }, retroSlap: { drive: 0.2, space: 0.05 }, synth: { drive: 0.3, space: 0 },
     bass808: { drive: 0.3, space: 0 }, reese: { drive: 0.35, space: 0.05 }, sawBass: { drive: 0.4, space: 0.05 }, growl: { drive: 0.4, space: 0.05 }, subBass: { space: 0 },
     megaSaw: { drive: 0.25, chorus: 0.2, space: 0.35 }, hoover: { drive: 0.2, chorus: 0.5, space: 0.3 }, hardLead: { drive: 0.35, chorus: 0.2, space: 0.3 }, acid: { drive: 0.4, space: 0.2 }, syncLead: { drive: 0.2, chorus: 0.25, space: 0.3 },
     chip: { space: 0.05 }, polySynth: { chorus: 0.4, space: 0.3 }, choir: { chorus: 0.35, space: 0.6 }, darkPad: { chorus: 0.4, space: 0.5 },
     sawLead: { chorus: 0.25, space: 0.3 }, squareLead: { chorus: 0.2, space: 0.25 }, supersaw: { chorus: 0.2, space: 0.35 }, warmPad: { chorus: 0.45, space: 0.5 }, synthPluck: { chorus: 0.15, space: 0.35 }, synthBell: { chorus: 0.2, space: 0.45 },
   };
-  const toneOf = (instrument) => ({ ...BASE_TONE, ...TONES[instrument] });
+  // Every guitar has an amplifier, whose knobs stand in the middle at first. Its Gain is `drive`.
+  const AMPS = { none: 'No amp', clean: 'Clean amp', crunch: 'Crunch amp', lead: 'High-gain amp', mega: 'Mega crunch amp', punk: 'Punk amp' };
+  const AMP_OF = { clean: 'clean', crunch: 'crunch', metal: 'lead', rock: 'punk' }, AMP_KNOBS = { bass: 0.5, middle: 0.5, treble: 0.5, presence: 0.5 };
+  const hasAmp = (instrument) => INSTRUMENTS[instrument]?.family === 'guitar';
+  const ampOf = (instrument) => (hasAmp(instrument) ? { amp: AMP_OF[instrument] ?? 'none', ...AMP_KNOBS } : {});
+  const toneOf = (instrument) => ({ ...BASE_TONE, ...TONES[instrument], ...ampOf(instrument) });
 
   function writer(loop, barTicks, bar, from, previousKeys, notes) {
     const chord = parse(loop.chords[bar]), next = parse(loop.chords[(bar + 1) % loop.bars]), steps = Math.min(16, barTicks / STEP - from), start = bar * barTicks + from * STEP, room = barTicks - from * STEP, shift = loop.octave * 12;
@@ -522,7 +534,7 @@
       chord: (s, l, v) => c.keys.forEach((p, i) => c.add(s, l, p, v - (i < c.keys.length - 1 ? 6 : 0))),
       low: (s, l, v, up = 0) => c.add(s, l, c.lowRoot + up, v),
       octave(s, l, v) { c.add(s, l, c.lowRoot - 12, v); c.add(s, l, c.lowRoot, v - 8); },
-      power: (s, l, v, mute) => POWER.forEach((x, i) => put(s * STEP, l * STEP, c.riffRoot + x, v - i * 5, { ...(mute && { m: 1 }), ...(i && { d: i * 3 }) })),
+      power: (s, l, v, mute, from = c.riffRoot) => POWER.forEach((x, i) => put(s * STEP, l * STEP, from + x, v - i * 5, { ...(mute && { m: 1 }), ...(i && { d: i * 3 }) })),
       strum(s, l, v, up, strings = 6, mute) {
         const g = c.guitar.slice(-strings);
         (up ? g.slice(-4).reverse() : g).forEach((p, i) => put(s * STEP, l * STEP, p, v - i * 2, { d: i * (up ? 6 : 9), ...(mute && { m: 1 }) }));
@@ -560,11 +572,12 @@
       && [1, 2, 4, 8, 12].includes(l.bars) && Array.isArray(l.chords) && l.chords.length === l.bars && l.chords.every((x) => [...CHOICES.major, ...CHOICES.minor].includes(x) || Object.values(PROGRESSIONS).some((p) => p.chords.includes(x)))
       && within(l.energy, 0, 1) && Number.isInteger(l.octave) && within(l.octave, -2, 2) && Number.isInteger(l.seed) && typeof l.edited === 'boolean'
       && within(l.pan, -1, 1) && within(l.volume, 0, 1.5) && Number.isInteger(l.mixer) && within(l.mixer, 1, 99)
-      && typeof l.muted === 'boolean' && l.tone && Object.keys(BASE_TONE).every((k) => within(l.tone[k], 0, 1))
+      && typeof l.along === 'boolean' && l.tone && Object.keys(BASE_TONE).every((k) => within(l.tone[k], 0, 1))
+      && (!hasAmp(l.instrument) || (Object.hasOwn(AMPS, l.tone.amp) && Object.keys(AMP_KNOBS).every((k) => within(l.tone[k], 0, 1))))
       && Array.isArray(l.notes) && l.notes.length <= 5000 && l.notes.every((n) => within(n.t, 0, 1e5) && within(n.l, 1, 1e5) && Number.isInteger(n.p) && within(n.p, 12, 120) && within(n.v, 1, 127) && (n.d === undefined || within(n.d, 0, 200)));
   }
 
-  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, parse, chordName, generate, fitChords, validLoop, random };
+  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, AMPS, ampOf, hasAmp, parse, chordName, generate, fitChords, validLoop, random };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumMelody = api;
 })(typeof self !== 'undefined' ? self : globalThis);

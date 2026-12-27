@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const P = root.DrumProject;
+  const P = root.DrumProject, { INSTRUMENTS, hasAmp } = root.DrumMelody;
   const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = root.createEffects(root.DrumEngine.SR);
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
@@ -118,9 +118,57 @@
       });
     }
 
+    const pane = (title, info, ...content) => {
+      const box = element('section', { className: 'strip shared' }, element('header', { className: 'title' }, element('strong', { textContent: title }), ...(info ? [element('small', { textContent: info, title: info })] : [])), ...content);
+      box.setAttribute('aria-label', title);
+      return box;
+    };
+
+    function selectionPane({ clips, title }, { patterns, loops, tracks }) {
+      const single = patterns.length + loops.length + tracks.length === 1, [clip] = clips;
+      const note = !single ? t('The channels of everything that is selected')
+        : loops.length ? t('Changes are heard wherever this melody plays') : patterns.length ? t('The drums of this beat. Changes are heard wherever they play') : t('Changes are heard in all audio on this track');
+      const box = pane(title, '', element('p', { textContent: note }));
+      box.classList.add('chosen');
+      box.firstChild.firstChild.title = title;
+      if (single && !clip.audio) box.append(element('button', { textContent: patterns.length ? t('Edit pattern') : t('Edit melody'), onclick: () => app.editSource(clip) }));
+      box.append(element('button', { textContent: t('Show all channels'), title: t('Select nothing and show the whole mixer (Esc)'), onclick: app.deselectBlocks }));
+      return box;
+    }
+
+    function instrumentPanes(loop) {
+      const { ampControls, toneKnobs } = app.instrumentControls, name = t(INSTRUMENTS[loop.instrument].name);
+      const amp = hasAmp(loop.instrument) ? [pane(t('Amp'), '', ...ampControls(loop, () => { commit(); renderPanel(); }))] : [];
+      return [pane(t('Sound'), name, toneKnobs(loop)), ...amp];
+    }
+
+    const keyOf = (selection) => (selection ? selection.clips.map((c) => c.pattern ?? c.loop ?? `${c.audio}/${c.track}`).join() : '');
+    let shown = '';
+
+    // Shows the channels of the selected song blocks. The same content stays as it is, so that a control in use is not replaced.
+    function follow() {
+      if (keyOf(app.songSelection) === shown) return;
+      renderPanel();
+      $('mixer-view').scrollLeft = 0;
+    }
+
+    function renderSelection(selection) {
+      const project = app.project(), names = channels(), heard = P.heardIn(project, selection.clips), alone = heard.channels.length === 1;
+      const strips = heard.channels.map((n) => (alone && !heard.patterns.length
+        ? strip(n, t('Effects'), t('Mixer {n}: {names}', { n, names: names.get(n).join(', ') }), targetOf(n), renderPanel)
+        : strip(n, String(n), names.get(n).join(', '), targetOf(n), renderPanel)));
+      const master = strip('master', t('Master'), '', project.mixer.master, renderPanel);
+      const instrument = heard.loops.length === 1 && alone ? instrumentPanes(heard.loops[0]) : [];
+      replace($('strips'), selectionPane(selection, heard), ...instrument, ...strips.map((s) => s.box), sharedBox(), master.box);
+      meters.panel = [...strips, master].map((s) => s.meter);
+    }
+
     function renderPanel() {
       meters.panel = [];
       if ($('mixer-view').hidden) return;
+      const selection = app.songSelection;
+      shown = keyOf(selection);
+      if (selection) return renderSelection(selection);
       const names = channels(), numbers = [...names.keys()].sort((a, b) => a - b);
       const all = [strip('master', t('Master'), '', app.project().mixer.master, renderPanel),
         ...numbers.map((n) => strip(n, String(n), names.get(n).join(', '), targetOf(n), renderPanel))];
@@ -156,7 +204,7 @@
       }
     }
 
-    return { render, renderRow, sync, animate };
+    return { render, renderRow, follow, sync, animate, knobs, resetButton, replace };
   }
 
   root.createMixerView = createMixerView;

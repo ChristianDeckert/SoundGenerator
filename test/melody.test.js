@@ -78,7 +78,7 @@ test('projects with loops survive saving, and damaged ones are refused', () => {
 
 test('version 2 projects are upgraded without losing anything', () => {
   const p = P.newProject(), old = JSON.parse(JSON.stringify(p));
-  old.version = 2; delete old.loops; delete old.loop; delete old.withBeat;
+  old.version = 2; delete old.loops; delete old.loop;
   assert.deepEqual(P.validate(old), JSON.parse(JSON.stringify(p)));
 });
 
@@ -92,19 +92,21 @@ test('a block plays its loop from the right place and stops with the block', () 
   assert.equal(P.songLoops(p).length, 0);
 });
 
-test('beat and loops together last as long as the longest and leave out what is off', () => {
+test('loops together last as long as the longest and leave out what is off', () => {
   const p = project('Blues guitar', 'Rock bass');
   p.loops[1].bars = 4; p.loops[1].chords = M.fitChords(p.loops[1].chords, 4); P.writeLoop(p.loops[1]);
+  p.loop = p.loops[1].id;
+  assert.deepEqual(P.jamOf(p), { loops: [p.loops[1]], ticks: 4 * 384 });
+  p.loops[0].along = true;
   assert.equal(P.jamOf(p).ticks, 12 * 384);
   assert.equal(P.jamPasses(p).length, 1 + 3);
-  assert.equal(Math.floor(Math.max(...P.jamEvents(p).map((e) => e.tick)) / 384), 11);
-  p.loops[0].muted = true; p.withBeat = false;
+  p.loops[0].along = false;
   assert.equal(P.jamOf(p).ticks, 4 * 384);
-  assert.equal(P.jamEvents(p).length, 0);
 });
 
 test('MIDI gives every loop a track of its own next to the drums', () => {
   const p = project('Pop piano', 'Rock bass'), pattern = p.patterns[0];
+  p.loops[0].along = true;
   const bytes = X.midi(p, { events: P.events(p, pattern), melodies: P.loopNotes(p, P.jamPasses(p)), meter: '4/4', ticks: 1536 });
   assert.deepEqual([bytes[9], bytes[11]], [1, 3]);
   let at = 14;
@@ -194,6 +196,45 @@ test('synths stay clean from the lowest to the highest note at every slider extr
       assert.ok(Math.abs(mean) < 0.01, `${id} at ${p}: ${mean}`);
     }
   }
+});
+
+test('real guitars and basses have no buzz above their loudspeaker, and lose brightness while they ring', () => {
+  const above = (x, hz) => { const w = Math.exp((-2 * Math.PI * hz) / 44100); let low = [0, 0, 0], all = 0, high = 0; for (const y of x) { let z = y; for (let k = 0; k < 3; k++) { low[k] = w * low[k] + (1 - w) * z; z -= low[k]; } all += y * y; high += z * z; } return 10 * Math.log10(high / all); };
+  const chord = (id) => render(id, [40, 47, 52].map((p) => ({ t: 0, l: 380, p, v: 110 })), { ticks: 384 }).left;
+  assert.ok(above(chord('crunch'), 7000) < above(chord('rock'), 7000) - 6);
+  for (const id of ['finger', 'pick', 'slap', 'steel', 'nylon', 'clean']) {
+    const x = render(id, [{ t: 0, l: 380, p: 40, v: 100 }], { ticks: 384 }).left;
+    assert.ok(above(x.slice(44100, 60000), 1200) < above(x.slice(400, 16300), 1200) - 3, id);
+  }
+});
+
+test('guitars have an amplifier whose knobs shape the tone, and older guitars get theirs', () => {
+  assert.deepEqual(Object.keys(instruments.AMPS), Object.keys(M.AMPS));
+  const p = project('Arena rock guitar', 'Rock bass'), old = JSON.parse(JSON.stringify(p));
+  for (const k of ['amp', 'bass', 'middle', 'treble', 'presence']) delete old.loops[0].tone[k];
+  assert.deepEqual(P.validate(old).loops[0].tone, p.loops[0].tone);
+  assert.equal(p.loops[1].tone.amp, undefined);
+  const damaged = JSON.parse(JSON.stringify(p)); damaged.loops[0].tone.amp = 'toString';
+  assert.throws(() => P.validate(damaged));
+  const chord = [45, 52, 57].map((n) => ({ t: 0, l: 180, p: n, v: 110 })), at = (x, f) => { let a = 0, b = 0; for (let i = 0; i < 30000; i++) { const w = (2 * Math.PI * f * i) / 44100; a += x[i] * Math.cos(w); b += x[i] * Math.sin(w); } return a * a + b * b; };
+  for (const [knob, f] of [['bass', 110], ['middle', 660], ['treble', 2200]]) {
+    const [low, high] = [0, 1].map((v) => at(render('crunch', chord, { tone: { ...M.toneOf('crunch'), chorus: 0, space: 0, [knob]: v } }).left, f));
+    assert.ok(high / low > 30, knob);
+  }
+  for (const amp of Object.keys(M.AMPS)) for (const drive of [0, 1]) { const peak = peakOf(render('metal', chord, { tone: { ...M.toneOf('metal'), amp, drive } })); assert.ok(peak > 0.05 && peak < 1.5, `${amp} ${drive}: ${peak}`); }
+});
+
+test('the mega crunch amp distorts most, without more fizz, and is silent between muted notes', () => {
+  const play = (amp, notes) => render('crunch', notes, { ticks: 384, tone: { ...M.toneOf('crunch'), amp, chorus: 0, space: 0 } }).left, power = (t, l, m) => [40, 47, 52].map((p) => ({ t, l, p, v: 110, ...(m && { m }) }));
+  const energy = (x) => x.reduce((a, y) => a + y * y, 0) / x.length;
+  // The more a wave is distorted, the less its peaks stand out.
+  const crest = (x) => { const part = x.slice(2000, 40000); return 10 * Math.log10(part.reduce((a, y) => Math.max(a, y * y), 0) / energy(part)); };
+  const fizz = (x) => { const w = Math.exp((-2 * Math.PI * 7000) / 44100), low = [0, 0, 0]; let high = 0; for (const y of x) { let z = y; for (let k = 0; k < 3; k++) { low[k] = w * low[k] + (1 - w) * z; z -= low[k]; } high += z * z; } return high / x.length / energy(x); };
+  const chord = Object.fromEntries(['crunch', 'lead', 'mega', 'punk'].map((amp) => [amp, play(amp, power(0, 380))]));
+  for (const amp of ['crunch', 'lead']) assert.ok(crest(chord.mega) < crest(chord[amp]) - 1, amp);
+  assert.ok(fizz(chord.mega) < fizz(chord.punk));
+  const spt = 60 / 120 / P.PPQ, from = Math.round(150 * spt * 44100), muted = play('mega', [...power(0, 20, 1), ...power(192, 20, 1)]);
+  assert.ok(energy(muted.slice(from, from + 4000)) < energy(muted.slice(0, 4000)) / 1e4);
 });
 
 test('bright high synth notes add no wrong tones', () => {

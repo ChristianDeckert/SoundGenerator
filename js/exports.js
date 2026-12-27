@@ -8,7 +8,7 @@
 
   const GM = { kick: 36, snare: 38, rimshot: 40, sideStick: 37, stickClick: 31, tomHigh: 50, tomMid: 47, tomFloor: 43, hatClosed: 42, hatHalf: 26, hatOpen: 46, hatPedal: 44, crash: 49, ride: 51, rideBell: 53, china: 52, shaker: 82, handOpen: 63, handSlap: 62,
     // General MIDI has no place for the tuned sounds on its drum channel, so they take keys that are rarely used.
-    handClap: 39, fingerSnap: 27, tambourine: 54, cowbell: 56, claves: 75, bass808: 35, bass808Hard: 33, synthBass: 32, pluckedBass: 30, bell: 34, pluck: 29, minorStab: 28 };
+    handClap: 39, fingerSnap: 27, tambourine: 54, cowbell: 56, claves: 75, bass808: 35, bass808Hard: 33, rumble808: 41, synthBass: 32, pluckedBass: 30, bell: 34, pluck: 29, minorStab: 28 };
   const FX = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
   const { t } = node ? require('./i18n.js') : root.DrumText;
   const FIRST_FREE_NOTE = 84;

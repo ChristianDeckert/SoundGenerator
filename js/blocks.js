@@ -44,7 +44,7 @@
       const buffer = samples.buffer(clip.audio);
       return {
         key: [clip.audio, clip.from, Boolean(buffer)], missing: !buffer,
-        hits: async () => (buffer ? [{ id: clip.audio, at: 0, from: Math.round(clip.from * SR), fadeIn: true, gain: 1, left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0) }] : []),
+        hits: async () => (buffer ? [{ id: clip.audio, at: 0, from: Math.min(buffer.length, Math.round(clip.from * SR)), fadeIn: true, gain: 1, left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0) }] : []),
       };
     }
 

@@ -11,7 +11,7 @@
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px;
   --small: 11px; --label: 12px; --body: 13px; --heading: 14px; --large: 16px; --display: 20px;
   --round-s: 6px; --round: 8px; --round-l: 12px;
-  --head: 336px; --row: 40px; --control: 32px; --cell: 32px;
+  --head: var(--rows-width); --row: 40px; --control: 32px; --cell: 32px;
   --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 /* Each workspace has its own color, so it is clear at a glance where you are and what Play plays. */
@@ -219,6 +219,11 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 
 /* Mixer channels: one beside the selected drum, all of them in the panel */
 .strip { display: flex; flex-direction: column; gap: 8px; }
+.amp-switch { display: flex; gap: 4px; margin-bottom: 8px; }
+.amp-switch button { min-height: 32px; padding: 0 12px; }
+.amp-switch[hidden], #loop-amp[hidden], #loop-strip[hidden], #loop-tone label[hidden] { display: none; }
+#loop-amp .title { display: flex; justify-content: flex-start; gap: 8px; width: auto; margin-bottom: 12px; }
+#loop-amp .knobs { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px 20px; }
 .strip strong { font-size: 14px; font-weight: 600; }
 .strip small { flex: 1; min-width: 0; font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .knobs label { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--label); color: var(--soft); white-space: nowrap; }
@@ -246,7 +251,10 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 #strips .meter i { width: 100%; height: var(--level, 0); }
 #strips .meter.marked::after { left: 0; top: auto; bottom: var(--full); width: 100%; height: 2px; }
 #strips .homing::before { left: -1px; right: -1px; top: auto; bottom: calc(7px + var(--home) * (100% - 16px)); width: auto; height: 2px; }
-#strips .shared { grid-template-columns: 1fr; align-content: start; }
+#strips .shared { grid-template-columns: minmax(0, 1fr); align-content: start; }
+#strips .chosen strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#strips .chosen p { margin: 0 0 8px; font-size: 12px; line-height: 1.4; color: var(--dim); }
+#strips .amp-type { min-width: 0; flex: 1; padding: 0 4px 0 8px; font-size: 13px; }
 .shared .title strong { flex: 1; }
 .shared h3 { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
 .shared .field { justify-content: space-between; font-size: var(--label); color: var(--soft); }
@@ -255,7 +263,7 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 /* Melody */
 .loop-item { display: flex; align-items: center; margin-bottom: 4px; }
 .loop-item .source { flex: 1; min-width: 0; }
-.melody .palette { width: 216px; padding-top: 8px; }
+.melody .palette { width: var(--loops-width); padding-top: 8px; }
 #jam-to-song { width: 100%; margin-top: 8px; }
 #loop-style, #loop-progression, #loop-instrument { max-width: 176px; }
 #loop-empty { flex: 1; min-width: 0; overflow-y: auto; padding: 24px; }
@@ -294,8 +302,19 @@ dialog.browse h2 { margin: 0; }
 #projects-dialog[open] { display: flex; flex-direction: column; }
 #projects-dialog h3 { margin: 20px 0 8px; font-size: var(--label); color: var(--dim); }
 #projects-dialog .cards { grid-template-columns: minmax(0, 1fr); padding: 2px 0; }
-#projects-list { flex: 0 1 auto; }
+#projects-list { flex: 0 1 auto; min-height: 66px; }
+#projects-list:empty { display: none; }
+/* Two saved projects stay in view next to the open example songs. */
+#projects-list:has(> :nth-child(2)) { min-height: 134px; }
 #projects-empty { color: var(--dim); }
+#projects-examples { flex: none; margin-top: 20px; }
+#projects-examples > summary { padding: 4px 0; border-radius: var(--round-s); font-size: var(--label); font-weight: 600; color: var(--dim); cursor: pointer; }
+#projects-examples > summary:hover { color: var(--text); }
+#projects-demos { --others: 580px; max-height: max(150px, 100dvh - var(--others)); margin-top: 4px; }
+#projects-list:empty ~ #projects-examples #projects-demos { --others: 485px; }
+#projects-demos button { min-height: 48px; padding: 6px 12px; }
+#projects-demos button:focus-visible { outline-offset: -2px; }
+#projects-demos .bpm { text-align: right; }
 .project, #projects-current { display: flex; align-items: center; gap: 4px; }
 .project > :first-child, .open-project { flex: 1; min-width: 0; }
 .cards .project button.icon { display: grid; grid-template-columns: auto; place-items: center; width: 40px; min-height: 40px; padding: 0; }
@@ -358,8 +377,18 @@ dialog.browse h2 { margin: 0; }
 
 /* Song */
 .song, .melody { display: flex; flex-direction: column; }
-.song-body { flex: 1; display: flex; min-height: 0; }
-.palette { flex: none; width: 168px; padding: 0 8px 8px; border-right: 1px solid var(--line); overflow-y: auto; }
+.song-body { position: relative; flex: 1; display: flex; min-height: 0; }
+/* The edge of a panel that can be dragged. It lies over the border and takes no room of its own. */
+.stage { position: relative; }
+.resizer { position: relative; z-index: 5; flex: none; width: 8px; margin: 0 -4px; cursor: col-resize; touch-action: none; outline: none; }
+.resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; border-radius: 2px; background: var(--accent); opacity: 0; }
+.resizer:hover::after { opacity: .6; }
+.resizer:is(:focus-visible, .held)::after { opacity: 1; }
+.resizer:is(.rows, .tracks) { position: absolute; top: 0; bottom: 0; margin: 0; }
+.resizer.rows { left: calc(var(--rows-width) - 6px); }
+.resizer.tracks { left: calc(var(--sources-width) + var(--tracks-width) - 6px); }
+.resizer:has(+ #inspector[hidden]) { display: none; }
+.palette { flex: none; width: var(--sources-width); padding: 0 8px 8px; border-right: 1px solid var(--line); overflow-y: auto; }
 #sources { display: flex; flex-direction: column; gap: 4px; }
 #sources h3 { margin: 12px 4px 2px; font-size: var(--label); font-weight: 600; color: var(--soft); }
 .source { text-align: left; overflow: hidden; text-overflow: ellipsis; }
@@ -371,7 +400,7 @@ dialog.browse h2 { margin: 0; }
 .palette .add { width: 100%; margin-top: 4px; text-align: left; }
 .ghost { position: fixed; left: 0; top: 0; z-index: 20; padding: 6px 12px; border-radius: 8px; background: var(--hover); pointer-events: none; }
 #song-scroller { flex: 1; min-width: 0; overflow: auto; }
-.song-sheet { position: relative; width: calc(var(--track-head) + var(--time)); --track-head: 252px; }
+.song-sheet { position: relative; width: calc(var(--track-head) + var(--time)); --track-head: var(--tracks-width); }
 .song-ruler { display: flex; height: 28px; position: sticky; top: 0; z-index: 4; background: var(--panel); }
 #song-ruler { position: relative; width: var(--time); cursor: pointer; touch-action: pan-x; overflow: hidden; }
 #song-ruler span { position: absolute; top: 6px; padding-left: 5px; font-size: var(--label); font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -401,7 +430,7 @@ dialog.browse h2 { margin: 0; }
 .track.silent .clip { opacity: .4; }
 .song-lane #song-take, .song-lane #song-take:hover { background: #d3302f; cursor: default; filter: none; z-index: 1; }
 #song-playhead { position: absolute; top: 0; bottom: 0; left: var(--track-head); width: 2px; background: #fff; pointer-events: none; z-index: 2; }
-#inspector { flex: none; width: 248px; padding: 12px; border-left: 1px solid var(--line); overflow-y: auto; }
+#inspector { flex: none; width: var(--inspector-width); padding: 12px; border-left: 1px solid var(--line); overflow-y: auto; }
 #inspector .title { justify-content: space-between; }
 #block-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #block-close { width: var(--control); padding: 0; flex: none; font-size: 18px; }
@@ -411,14 +440,16 @@ dialog.browse h2 { margin: 0; }
 .tiles button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; height: 54px; padding: 0 2px; font-size: var(--small); }
 .tiles svg { flex: none; color: var(--soft); }
 .tiles [aria-pressed="true"] svg { color: var(--accent); }
+#block-audio { display: grid; gap: 10px; margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--well); }
+#block-audio[hidden] { display: none; }
 #block-settings section { margin-top: 8px; padding: 8px 12px 12px; border-radius: 8px; background: var(--well); display: grid; gap: 8px; }
 #block-settings section[hidden] { display: none; }
 #block-settings h4 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--small); font-weight: 600; }
 #block-settings h4 svg { width: 16px; height: 16px; color: var(--accent); }
-#block-settings label { display: grid; gap: 4px; font-size: var(--small); font-weight: 500; color: var(--soft); }
-#block-settings label[hidden] { display: none; }
-#block-settings label > span { display: flex; justify-content: space-between; }
-#block-settings b { font-weight: 500; color: var(--dim); }
+.adjust label { display: grid; gap: 4px; font-size: var(--small); font-weight: 500; color: var(--soft); }
+.adjust label[hidden] { display: none; }
+.adjust label > span { display: flex; justify-content: space-between; }
+.adjust b { font-weight: 500; color: var(--dim); }
 #block-fades { display: grid; gap: 4px; }
 #block-fades button { display: flex; align-items: center; gap: 8px; }
 #block-fades svg { width: 16px; height: 16px; color: var(--soft); }
@@ -466,6 +497,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
 .choices label:first-child { grid-column: 1 / -1; }
 #mic-dialog { width: min(480px, calc(100vw - 24px)); }
 #mic-dialog .help { color: var(--dim); margin-top: 6px; }
+#mic-dialog .help + .stacked { margin-top: 16px; }
 #mic-dialog #mic-status:not(:empty) { margin-top: 12px; font-weight: 600; }
 .stacked { display: flex; flex-direction: column; gap: 6px; font-weight: 500; color: var(--soft); }
 .stacked > span { display: flex; justify-content: space-between; }
@@ -540,7 +572,8 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   * { overscroll-behavior-y: none; }
   main { min-height: 0; }
   .rack, .song, .melody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .rack .scroller { flex: 1; min-height: 0; overflow: auto; }
+  .stage { flex: 1; min-height: 0; display: flex; }
+  .rack .scroller { flex: 1; min-width: 0; overflow: auto; }
   body.mixing .editor { display: none; }
 }
 @media (max-width: 760px) {
@@ -621,6 +654,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   :is(.editor, #strips) .knob::before { content: ""; position: absolute; inset: -5px; }
   #strips .fader, #strips .meter { height: 252px; }
   #strips .title button:not(.icon) { padding: 0 8px; }
+  .resizer { display: none; }
   .song-body { flex-direction: column; }
   #inspector { position: fixed; inset: auto 0 0; z-index: 8; width: auto; max-height: 45vh; border: 0; border-top: 1px solid var(--hairline); border-radius: 14px 14px 0 0; background: var(--panel); box-shadow: 0 -12px 32px #00000080; overscroll-behavior: contain; }
   #inspector .title { position: sticky; top: -12px; margin: -12px 0 0; padding-top: 12px; background: var(--panel); }

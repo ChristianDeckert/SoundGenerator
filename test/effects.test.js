@@ -33,13 +33,14 @@ test('projects of versions 1 to 3 are upgraded once, with neutral sends', () => 
     p.version = version;
     p.mixer.strips = { 3: { ...FX.NEUTRAL_STRIP, drive: 0.4 } };
     delete p.mixer.reverb; delete p.mixer.delay;
-    if (version < 3) { delete p.loops; delete p.loop; delete p.withBeat; }
+    if (version < 3) { delete p.loops; delete p.loop; }
     if (version < 2) { delete p.song; delete p.mixer; }
     return JSON.parse(JSON.stringify(p));
   };
   for (const version of [1, 2, 3]) {
     const p = P.validate(make(version)), text = JSON.stringify(p);
-    assert.equal(p.version, 4);
+    assert.equal(p.version, 6);
+    assert.ok(!('withBeat' in p));
     assert.deepEqual({ reverb: p.mixer.reverb, delay: p.mixer.delay }, FX.SHARED);
     if (version > 1) assert.deepEqual(p.mixer.strips[3], { ...FX.NEUTRAL_CHANNEL, drive: 0.4 });
     assert.ok(!('reverb' in p.mixer.master));

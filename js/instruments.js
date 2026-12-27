@@ -440,18 +440,107 @@ function createInstruments(SR) {
     return out;
   }
 
+  // A real string: it swings in two directions that fade at different speeds and beat against each other, its stiffness stretches the overtones,
+  // and it starts a little sharp, because plucking tightens it. `soft`: how many overtones are as strong as the note itself.
+  // `stiff`: stretch of the overtones. `pickup`: where along the string it is heard. `glide`: cents it starts sharp. `click`: noise of the pick or finger.
+  function string({ f, v, n, bright, ring, mute, rng }, s) {
+    const w = (TAU * f) / SR, period = SR / f, out = new Float32Array(n), vary = (x, by) => x * (1 + (rng() - 0.5) * by);
+    const sustain = (mute ? s.muted[0] : s.sustain * (110 / f) ** 0.5) * 2 ** ((ring - 0.5) * 2), shine = (mute ? s.muted[1] : s.shine) * 2 ** ((bright - 0.5) * 2);
+    const size = Math.round(period), burst = new Float32Array(size), at = clamp(Math.round(size * vary(s.place, 0.25)), 1, size - 1);
+    burst[0] = 1; burst[at] -= 0.95;
+    for (let i = 0; i < size; i++) burst[i] += (rng() * 2 - 1) * s.rough / Math.sqrt(size);
+    // Twice around, so the start of the period is filtered like its end.
+    const twice = new Float32Array(size * 2), slope = 1 - Math.exp((-TAU * f * s.soft * 2 ** ((bright - 0.5) * 1.5)) / SR);
+    for (let i = 0, y = 0; i < size * 2; i++) { y += slope * (burst[i % size] - y); twice[i] = y; }
+    filter(twice, 'low', (s.open * (0.45 + 0.8 * v)) * 2 ** ((bright - 0.5) * 2) + f, 0.6);
+    const middle = twice.subarray(size).reduce((a, b) => a + b, 0) / size;
+    for (const [amount, cents, last] of [[0.72, 0, 0.5], [0.38, vary(s.beat ?? 0.8, 0.8), 1.25]]) {
+      const own = period / 2 ** (cents / 1200), t60 = sustain * last, t4k = Math.min(shine * last, t60);
+      const lost = (1 - 10 ** ((-6 * own) / SR / t4k)) / (2 * (1 - Math.cos((TAU * 4000) / SR)));
+      const smooth = lost >= 0.25 ? 0.5 : (1 - Math.sqrt(1 - 4 * lost)) / 2, keep = 10 ** ((-3 * own) / SR / t60);
+      const wait = 1 + period * s.stiff, a = (1 - wait) / (1 + wait), stages = new Float64Array(8);
+      const allpassDelay = (Math.atan2(Math.sin(w), a + Math.cos(w)) - Math.atan2(a * Math.sin(w), 1 + a * Math.cos(w))) / w;
+      const rest = own - 4 * allpassDelay - Math.atan2(smooth * Math.sin(w), 1 - smooth + smooth * Math.cos(w)) / w;
+      let whole = Math.floor(rest), part = rest - whole;
+      if (part < 0.3) { part += 1; whole--; }
+      const tune = (1 - part) / (1 + part), line = new Float64Array(whole);
+      let k = 0, last1 = 0, tuneIn = 0, tuneOut = 0;
+      for (let i = 0; i < n; i++) {
+        const y = line[k] + (i < size ? (twice[size + i] - middle) * amount : 0);
+        let x = keep * ((1 - smooth) * y + smooth * last1);
+        last1 = y;
+        for (let m = 0; m < 8; m += 2) { const z = a * (x - stages[m + 1]) + stages[m]; stages[m] = x; stages[m + 1] = z; x = z; }
+        tuneOut = tune * (x - tuneOut) + tuneIn; tuneIn = x;
+        line[k] = tuneOut + 1e-20;
+        if (++k === whole) k = 0;
+        out[i] += y;
+      }
+    }
+    let heard = out;
+    if (s.pickup) {
+      const away = Math.max(1, Math.round(period * s.pickup));
+      heard = out.map((y, i) => y - 0.85 * (out[i - away] ?? 0));
+    }
+    // Reads a little faster at first, which is the glide down into the note.
+    const glide = (s.glide * v * (mute ? 1.5 : 1)) / 1200 * Math.LN2;
+    let read = 0;
+    const bentIn = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const k = Math.floor(read), x = read - k;
+      if (k + 1 < n) bentIn[i] = heard[k] * (1 - x) + heard[k + 1] * x;
+      read += 1 + glide * Math.exp(-i / SR / 0.07);
+    }
+    const [loud, center, seconds] = s.click, m = Math.min(n, Math.round(seconds * 7 * SR)), click = new Float32Array(m), top = bentIn.subarray(0, 3000).reduce((a, y) => Math.max(a, Math.abs(y)), 0);
+    for (let i = 0; i < m; i++) click[i] = (rng() * 2 - 1) * Math.exp(-i / SR / seconds) * (1 - Math.exp(-i / SR / 0.0004));
+    filter(filter(click, 'low', center * 1.5), 'high', center * 0.6);
+    for (let i = 0; i < m; i++) bentIn[i] += click[i] * top * loud * (0.4 + 0.8 * v);
+    // The contact takes a moment, so nothing starts with a jump.
+    for (let i = 0; i < Math.min(n, 40); i++) bentIn[i] *= i / 40;
+    return bentIn;
+  }
+
   const both = (x) => [x, x];
   const guitar = (settings, body) => (note) => both(body(pluck(note, settings), note));
-  const STEEL = { sustain: 5, shine: 0.75, muted: 0.09, width: 0.00009, noise: 0.35, place: 0.16, open: 2600 };
-  const NYLON = { sustain: 3.2, shine: 0.22, muted: 0.09, width: 0.00025, noise: 0.18, place: 0.24, open: 1500 };
-  const BACHATA = { sustain: 2.6, shine: 0.5, muted: 0.08, width: 0.00008, noise: 0.25, place: 0.1, open: 3200 };
   const CLEAN = { sustain: 6, shine: 0.6, muted: 0.1, width: 0.00012, noise: 0.15, place: 0.13, open: 2400 };
   const ROCK = { sustain: 9, shine: 0.5, muted: 0.22, width: 0.00015, noise: 0.12, place: 0.12, open: 2200 };
   const FINGER = { sustain: 5, shine: 0.16, muted: 0.09, width: 0.0006, noise: 0.05, place: 0.2, open: 700 };
   const PICK = { sustain: 5, shine: 0.35, muted: 0.09, width: 0.0002, noise: 0.15, place: 0.12, open: 1600 };
   const SLAP = { sustain: 4.5, shine: 0.6, muted: 0.06, width: 0.00008, noise: 0.3, place: 0.08, open: 3200 };
   const PIZZICATO = { sustain: 1.5, shine: 0.14, muted: 0.08, width: 0.0003, noise: 0.15, place: 0.22, open: 1500 };
-  const wood = (x) => filter(filter(filter(filter(x, 'peak', 108, 2.2, 6), 'peak', 205, 2.4, 5), 'peak', 420, 1.6, 2), 'high', 75);
+  const ACOUSTIC = { sustain: 5, shine: 0.7, muted: [0.13, 0.06], soft: 7, rough: 0.5, stiff: 0.003, place: 0.17, open: 4200, glide: 5, click: [0.16, 3200, 0.003] };
+  const SPANISH = { sustain: 3, shine: 0.2, muted: [0.12, 0.05], soft: 3.5, rough: 0.25, stiff: 0.0008, place: 0.26, open: 2300, glide: 4, click: [0.1, 1100, 0.004] };
+  const REQUINTO = { sustain: 2.8, shine: 0.42, muted: [0.1, 0.05], soft: 6, rough: 0.35, stiff: 0.002, place: 0.12, open: 3800, glide: 4, click: [0.14, 2800, 0.003] };
+  const ELECTRIC = { sustain: 7, shine: 0.75, muted: [0.13, 0.06], soft: 5, rough: 0.25, stiff: 0.002, place: 0.15, open: 4000, pickup: 0.21, glide: 6, click: [0.08, 2600, 0.003] };
+  const HUMBUCKER = { sustain: 9, shine: 0.55, muted: [0.2, 0.045], soft: 4, rough: 0.2, stiff: 0.002, place: 0.13, open: 3400, pickup: 0.09, glide: 7, click: [0.1, 2200, 0.004] };
+  const DROPPED = { sustain: 9, shine: 0.6, muted: [0.17, 0.035], soft: 5, rough: 0.25, stiff: 0.0025, place: 0.1, open: 3800, pickup: 0.06, glide: 9, click: [0.16, 2400, 0.004] };
+  const FINGERS = { sustain: 6, shine: 0.2, muted: [0.14, 0.04], soft: 1.4, rough: 0.12, stiff: 0.006, place: 0.2, open: 1200, pickup: 0.17, glide: 9, beat: 0.5, click: [0.1, 700, 0.006] };
+  const PLECTRUM = { sustain: 6, shine: 0.4, muted: [0.13, 0.045], soft: 2.2, rough: 0.2, stiff: 0.006, place: 0.12, open: 2300, pickup: 0.13, glide: 9, beat: 0.5, click: [0.16, 2000, 0.004] };
+  const THUMB = { sustain: 5, shine: 0.75, muted: [0.07, 0.03], soft: 2.6, rough: 0.3, stiff: 0.006, place: 0.05, open: 5200, pickup: 0.11, glide: 14, beat: 0.5, click: [0.45, 2600, 0.005] };
+  const UPRIGHT = { sustain: 1.9, shine: 0.1, muted: [0.12, 0.04], soft: 1.7, rough: 0.2, stiff: 0.003, place: 0.24, open: 1100, glide: 14, beat: 1.2, click: [0.22, 420, 0.012] };
+
+  const picked = (settings, body) => (note) => body(string(note, settings), note);
+  // The coil of a pickup rings a little just below where it stops hearing.
+  const coil = (f, q) => (x) => both(filter(filter(x, 'high', 45), 'low', f, q));
+  // Two microphones in front of a wooden body. The second hears a moment later and more of the neck.
+  function miked(x, body, edge) {
+    const L = resonate(x, body), R = new Float32Array(L.length), late = Math.round(0.0005 * SR);
+    for (let i = late; i < R.length; i++) R[i] = L[i - late];
+    filter(L, 'peak', edge, 0.8, 3); filter(R, 'peak', edge * 0.55, 0.8, 3); filter(R, 'peak', 220, 1, -2);
+    return [L, R];
+  }
+  const FLATTOP = [[101, 5, 7], [196, 5, 7], [290, 5, -3], [390, 5, 4], [560, 4, 3], [760, 3, -4], [1250, 2, -3], [9000, 0.7, -5]];
+  const CLASSICAL = [[96, 5, 7], [185, 4, 7], [300, 4, 3], [430, 4, -3], [620, 3, 3], [1500, 1.2, -4], [7000, 0.7, -8]];
+  const SMALL = [[125, 4, 5], [240, 4, 6], [480, 3, 3], [800, 2, -3], [9000, 0.7, -5]];
+  const DOUBLE = [[62, 4, 5], [98, 4, 6], [170, 3, 4], [320, 2, -3], [700, 1.5, 3], [3500, 0.7, -8]];
+  const acoustic = (settings, body, edge) => picked(settings, (x) => miked(filter(x, 'high', 55), body, edge));
+
+  // The thumb throws the string against the frets, which flattens the first swings.
+  function slapped(note) {
+    const x = string(note, THUMB), top = x.subarray(0, 3000).reduce((a, y) => Math.max(a, Math.abs(y)), 0);
+    for (let i = 0; i < x.length; i++) { const hard = 1.2 * note.v * Math.exp(-i / SR / 0.09) + 0.15; const y = x[i] / top; x[i] = y * (1 - 0.5 * hard) + 0.5 * hard * clamp(y * 2.2, -0.55, 0.8); }
+    return both(filter(filter(filter(x, 'high', 35), 'peak', 480, 0.8, -7), 'low', 6000, 0.8));
+  }
+
   const lowEnd = (x) => filter(filter(x, 'high', 32), 'peak', 90, 0.8, 4);
 
   // Three players pluck the same note almost together.
@@ -472,19 +561,26 @@ function createInstruments(SR) {
     return both(filter(filter(x, 'peak', 500, 0.9, -6), 'peak', 3200, 0.9, 5));
   }
 
-  // release: how fast a note stops. level: loudness in the mix. late: seconds until a slow note is at its strongest. centered: removes the offset that Drive adds to lopsided waves. amp: which amplifier the loop runs through.
+  // release: how fast a note stops. level: loudness in the mix. late: seconds until a slow note is at its strongest. centered: removes the offset that Drive adds to lopsided waves. amp: the amplifier the whole loop runs through, so chords distort together. Guitars choose theirs in their settings. turns: how many different versions of a note take turns. lift: noise of the finger leaving the string. direct: turned down by this much without an amplifier. was: its earlier name, which keeps its random details as they were.
   const SOUNDS = {
     piano: { play: piano, release: 0.09, level: 0.095 }, epiano: { play: epiano, release: 0.11, level: 0.105 }, organ: { play: organ, release: 0.012, level: 0.13, sustained: true, leslie: true },
     strings: { play: strings, release: 0.22, level: 0.075, sustained: true }, brass: { play: brass, release: 0.07, level: 0.12, sustained: true },
-    steel: { play: guitar(STEEL, (x) => filter(wood(x), 'peak', 5000, 0.8, 3)), release: 0.06, level: 0.09 },
-    nylon: { play: guitar(NYLON, wood), release: 0.07, level: 0.14 },
-    bachata: { play: guitar(BACHATA, (x) => filter(filter(filter(x, 'high', 150), 'peak', 2600, 0.8, 5), 'peak', 240, 1.2, 2)), release: 0.045, level: 0.105 },
-    clean: { play: guitar(CLEAN, (x) => filter(filter(filter(x, 'high', 100), 'peak', 2200, 0.8, 4), 'low', 5200)), release: 0.03, level: 0.13 },
-    rock: { play: guitar(ROCK, (x) => filter(filter(x, 'high', 90), 'low', 5000)), release: 0.02, level: 0.2, amp: 'rock' },
-    finger: { play: guitar(FINGER, lowEnd), release: 0.035, level: 0.19 }, pick: { play: guitar(PICK, (x) => filter(lowEnd(x), 'peak', 1500, 0.8, 4)), release: 0.03, level: 0.18 },
+    steel: { play: acoustic(ACOUSTIC, FLATTOP, 5200), release: 0.06, level: 0.086, turns: 4, lift: 0.03 },
+    nylon: { play: acoustic(SPANISH, CLASSICAL, 3000), release: 0.07, level: 0.155, turns: 4, lift: 0.02 },
+    bachata: { play: acoustic(REQUINTO, SMALL, 3600), release: 0.045, level: 0.12, turns: 4, lift: 0.02 },
+    retroClean: { was: 'clean', play: guitar(CLEAN, (x) => filter(filter(filter(x, 'high', 100), 'peak', 2200, 0.8, 4), 'low', 5200)), release: 0.03, level: 0.13 },
+    rock: { play: guitar(ROCK, (x) => filter(filter(x, 'high', 90), 'low', 5000)), release: 0.02, level: 0.2, direct: 0.5 },
+    clean: { play: picked(ELECTRIC, coil(4300, 1.6)), release: 0.03, level: 0.13, turns: 4, lift: 0.03 },
+    crunch: { play: picked(HUMBUCKER, coil(3300, 1.3)), release: 0.025, level: 0.2, direct: 0.5, turns: 4 },
+    metal: { play: picked(DROPPED, coil(3700, 1.4)), release: 0.014, level: 0.2, direct: 0.5, turns: 4 },
+    finger: { play: picked(FINGERS, coil(2600, 0.9)), release: 0.045, level: 0.265, amp: bassAmp, turns: 4, lift: 0.05 },
+    pick: { play: picked(PLECTRUM, coil(3600, 1.1)), release: 0.035, level: 0.225, amp: bassAmp, turns: 4, lift: 0.04 },
+    slap: { play: slapped, release: 0.022, level: 0.215, amp: bassAmp, turns: 4, lift: 0.05 },
+    upright: { play: picked(UPRIGHT, (x) => both(resonate(filter(x, 'high', 38), DOUBLE))), release: 0.06, level: 0.215, turns: 4, lift: 0.06 },
+    retroFinger: { was: 'finger', play: guitar(FINGER, lowEnd), release: 0.035, level: 0.19 }, retroPick: { was: 'pick', play: guitar(PICK, (x) => filter(lowEnd(x), 'peak', 1500, 0.8, 4)), release: 0.03, level: 0.18 },
     violin: { play: violin, release: 0.08, level: 0.08, sustained: true, late: 0.1 }, violins: { play: violins, release: 0.13, level: 0.077, sustained: true, late: 0.15 }, orchestra: { play: orchestra, release: 0.18, level: 0.068, sustained: true, late: 0.2 },
     spiccato: { play: spiccato, release: 0.06, level: 0.07, sustained: true }, pizzicato: { play: pizzicato, release: 0.12, level: 0.068 }, tremolo: { play: tremolo, release: 0.15, level: 0.071, sustained: true, late: 0.1 }, cello: { play: cello, release: 0.09, level: 0.078, sustained: true, late: 0.1 },
-    slap: { play: slap, release: 0.02, level: 0.18 }, synth: { play: synthBass, release: 0.02, level: 0.17, sustained: true },
+    retroSlap: { was: 'slap', play: slap, release: 0.02, level: 0.18 }, synth: { play: synthBass, release: 0.02, level: 0.17, sustained: true },
     bass808: { play: bass808, release: 0.05, level: 0.19, sustained: true }, reese: { play: reese, release: 0.04, level: 0.17, sustained: true, centered: true },
     sawLead: { play: sawLead, release: 0.07, level: 0.085, sustained: true, centered: true }, squareLead: { play: squareLead, release: 0.06, level: 0.09, sustained: true }, supersaw: { play: supersaw, release: 0.12, level: 0.087, sustained: true },
     megaSaw: { play: megaSaw, release: 0.09, level: 0.087, sustained: true }, hoover: { play: hoover, release: 0.09, level: 0.087, sustained: true, centered: true }, hardLead: { play: hardLead, release: 0.06, level: 0.07, sustained: true, centered: true },
@@ -502,7 +598,7 @@ function createInstruments(SR) {
     if (found) cache.delete(key);
     if (!found || found.seconds < seconds) {
       const length = [0.5, 1, 2, 4, 8, 16].find((s) => s >= seconds) ?? seconds;
-      const seed = [...key].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261), rng = random(seed);
+      const seed = [...key.replace(id, SOUNDS[id].was ?? id)].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261), rng = random(seed);
       const f = hz(pitch) * 2 ** (((rng() - 0.5) * (SOUNDS[id].sustained ? 0 : 3)) / 1200);
       const channels = SOUNDS[id].play({ f, pitch, v: layer / 5, n: Math.round(length * SR), bright: tone.brightness, ring: tone.ring, mute, rng });
       // Even loudness over the keyboard: measured while the note is at its strongest.
@@ -526,6 +622,111 @@ function createInstruments(SR) {
     for (let i = 0; i < y.length; i++) y[i] = Math.tanh(y[i] * (1.2 + drive * 1.8));
     filter(y, 'low', 4700, 0.9, 0, rate); filter(y, 'low', 5600, 0.7, 0, rate); filter(y, 'peak', 2600, 1, 4, rate); filter(y, 'peak', 420, 0.9, -4, rate); filter(y, 'peak', 115, 1.1, 4, rate); filter(y, 'high', 75, 0.707, 0, rate);
     for (let i = 0; i < x.length; i++) x[i] = y[2 * i] * 0.15;
+  }
+
+  // Runs a loop through `act` at four times the sample rate, so the added overtones do not fold back as wrong notes.
+  function oversampled(x, act) {
+    const y = new Float32Array(x.length * 4), rate = SR * 4;
+    for (let i = 0; i < x.length; i++) y[4 * i] = x[i] * 4;
+    filter(filter(y, 'low', 15000, 0.54, 0, rate), 'low', 15000, 1.31, 0, rate);
+    act(y, rate);
+    filter(filter(y, 'low', 15000, 0.54, 0, rate), 'low', 15000, 1.31, 0, rate);
+    for (let i = 0; i < x.length; i++) x[i] = y[4 * i];
+  }
+
+  // A tube bends one side of the wave earlier than the other. The high-pass takes out the offset this leaves.
+  function tube(y, gain, lean, rate) {
+    const rest = Math.tanh(lean);
+    for (let i = 0; i < y.length; i++) y[i] = Math.tanh(y[i] * gain + lean) - rest;
+    filter(y, 'high', 35, 0.6, 0, rate);
+  }
+
+  // A loudspeaker in its box with a microphone in front: nothing above 5 kHz, which is what separates a guitar from a buzz.
+  // The echoes from the rim of the cone give it the fine ripples of a recording.
+  function cabinet(x, { thump, honk, edge, top, take }) {
+    const dry = x.slice(), side = take ? 1.09 : 1;
+    for (const [ms, g] of [[0.31, 0.22], [0.74, -0.16], [1.35, 0.1], [2.6, -0.07]]) { const d = Math.round((ms * side * SR) / 1000); for (let i = d; i < x.length; i++) x[i] += dry[i - d] * g; }
+    filter(x, 'high', 72, 0.8); filter(x, 'peak', 112 * side, 1.4, thump); filter(x, 'peak', 430 * side, 0.9, honk); filter(x, 'peak', 2500 / side, 0.9, edge); filter(x, 'peak', 3700 * side, 3, -4);
+    filter(x, 'low', top / side, 0.52); filter(x, 'low', top / side, 0.71); filter(x, 'low', top / side, 1.6);
+  }
+
+  // Loud passages pull the supply voltage down, so chords bloom after the attack instead of standing still.
+  function sag(x, amount) {
+    let level = 0;
+    const up = 1 - Math.exp(-1 / (0.012 * SR)), down = 1 - Math.exp(-1 / (0.16 * SR));
+    for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); level += (a > level ? up : down) * (a - level); x[i] /= 1 + amount * level; }
+  }
+
+  function crunchAmp(x, drive, take) {
+    filter(x, 'high', 85); filter(x, 'peak', 700, 0.6, 2);
+    oversampled(x, (y, rate) => {
+      tube(y, 2.2 * 9 ** drive, 0.25, rate); filter(y, 'low', 6500, 0.6, 0, rate);
+      tube(y, 1.1 + 1.6 * drive, -0.2, rate);
+    });
+    sag(x, 0.5);
+    cabinet(x, { thump: 6, honk: -3, edge: 5, top: 4700, take });
+    // Turning Gain changes the distortion, not how loud the guitar is in the mix.
+    const even = 0.23 * 10 ** (((0.5 - drive) * (drive < 0.5 ? 12 : 5)) / 20);
+    for (let i = 0; i < x.length; i++) x[i] *= even;
+  }
+
+  // Little bass goes in and much comes out, which keeps fast muted notes tight.
+  function metalAmp(x, drive, take) {
+    filter(x, 'high', 170, 0.6); filter(x, 'peak', 850, 0.6, 7); filter(x, 'low', 5200);
+    oversampled(x, (y, rate) => {
+      tube(y, 7 * 12 ** drive, 0.2, rate); filter(y, 'high', 90, 0.6, 0, rate); filter(y, 'low', 6000, 0.6, 0, rate);
+      tube(y, 2 + 2.5 * drive, -0.25, rate); filter(y, 'low', 7000, 0.6, 0, rate);
+      tube(y, 1.4, 0.1, rate);
+    });
+    filter(x, 'peak', 750, 0.5, -9); filter(x, 'peak', 150, 0.6, 7);
+    sag(x, 0.35);
+    cabinet(x, { thump: 5, honk: -2, edge: 3, top: 4900, take });
+    for (let i = 0; i < x.length; i++) x[i] *= 0.28;
+  }
+
+  // Four tubes in a row flatten everything. Each stage loses some treble before the next one, so it gets thicker instead of fizzier.
+  // So much gain lifts even the last bit of a stopped string, so a gate follows the clean string and shuts in the pauses.
+  function megaAmp(x, drive, take) {
+    const open = new Float32Array(x.length), fall = Math.exp(-1 / (0.012 * SR));
+    for (let i = 0, level = 0, g = 0; i < x.length; i++) { level = Math.max(Math.abs(x[i]), level * fall); g += 0.004 * (Math.min(1, (level / 0.02) ** 2) - g); open[i] = g; }
+    filter(x, 'high', 130, 0.6); filter(x, 'peak', 600, 0.5, 6); filter(x, 'low', 4500);
+    oversampled(x, (y, rate) => {
+      tube(y, 30 * 10 ** drive, 0.3, rate); filter(y, 'high', 80, 0.6, 0, rate); filter(y, 'low', 5000, 0.6, 0, rate);
+      tube(y, 6, -0.3, rate); filter(y, 'low', 4500, 0.6, 0, rate);
+      tube(y, 5, 0.25, rate); filter(y, 'low', 5000, 0.6, 0, rate);
+      tube(y, 2.5, -0.1, rate);
+    });
+    filter(x, 'peak', 130, 0.6, 7);
+    sag(x, 0.3);
+    cabinet(x, { thump: 6, honk: -3, edge: 2, top: 4500, take });
+    for (let i = 0; i < x.length; i++) x[i] *= 0.135 * open[i];
+  }
+
+  function comboAmp(x, drive) {
+    oversampled(x, (y, rate) => tube(y, 0.8 + 6 * drive ** 1.5, 0.15, rate));
+    const level = 1.15 / (0.8 + 6 * drive ** 1.5) ** 0.8;
+    sag(x, 0.4);
+    cabinet(x, { thump: 2, honk: -3, edge: 3, top: 5600 });
+    for (let i = 0; i < x.length; i++) x[i] *= level;
+  }
+
+  // Only what lies above the low notes is driven. They stay clean and round below it, like an amplifier and a direct line mixed together.
+  function bassAmp(x, drive) {
+    const low = filter(x.slice(), 'low', 220, 0.6), gain = 1 + 9 * drive ** 1.4;
+    for (let i = 0; i < x.length; i++) x[i] -= low[i];
+    oversampled(x, (y, rate) => tube(y, gain * 1.5, 0.2, rate));
+    for (let i = 0; i < x.length; i++) x[i] = low[i] + (x[i] / 1.5 / gain ** 0.75);
+    sag(x, 1.6);
+    filter(x, 'high', 34, 0.8); filter(x, 'peak', 85, 0.9, 2); filter(x, 'peak', 330, 0.9, -3); filter(x, 'peak', 1100, 0.8, 2); filter(x, 'low', 4300, 0.6); filter(x, 'low', 5200, 0.8);
+    for (let i = 0; i < x.length; i++) x[i] *= 1.15;
+  }
+
+  // double: recorded twice and spread left and right, which makes it wide.
+  const AMPS = { none: {}, clean: { run: comboAmp }, crunch: { run: crunchAmp, double: true }, lead: { run: metalAmp, double: true }, mega: { run: megaAmp, double: true }, punk: { run: rockAmp, double: true } };
+  // The tone knobs of the amplifier: field, center, width. The middle position changes nothing.
+  const AMP_KNOBS = [['bass', 110, 0.6], ['middle', 650, 0.6], ['treble', 2300, 0.7], ['presence', 4000, 1]];
+  function toneStack(x, tone) {
+    for (const [field, f, q] of AMP_KNOBS) if (tone[field] !== undefined && tone[field] !== 0.5) filter(x, 'peak', f, q, (tone[field] - 0.5) * 24);
   }
 
   function warm(x, drive) {
@@ -571,25 +772,32 @@ function createInstruments(SR) {
     const sound = SOUNDS[instrument];
     if (!sound) throw new Error('Unknown instrument: ' + instrument);
     const loose = humanize / 100, tail = sound.release * 6 + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
-    // Rock guitars are recorded twice and spread left and right, which makes them wide.
-    const takes = sound.amp ? 2 : 1;
+    const amp = tone.amp ? AMPS[tone.amp] : { run: sound.amp };
+    if (!amp) throw new Error('Unknown amplifier: ' + tone.amp);
+    const takes = amp.double ? 2 : 1, turns = sound.turns ?? 2, stereo = !amp.run;
     const sides = Array.from({ length: takes }, (_, take) => {
-      const rng = random(77 + take * 1000), L = new Float32Array(n), R = takes > 1 ? null : new Float32Array(n);
+      const rng = random(77 + take * 1000), L = new Float32Array(n), R = stereo ? new Float32Array(n) : null, noise = random(501 + take);
       notes.forEach((note, index) => {
         const late = note.t % 48 === 24 ? (swing / 100) * 8 : 0, jitter = (rng() - 0.5) * (0.014 * loose + 0.012 * take), force = 1 + (rng() - 0.5) * 0.3 * loose;
         const at = Math.max(0, Math.round(((note.t + late) * spt + jitter + (note.d ?? 0) / 1000) * SR)), v = clamp((note.v / 127) * force, 0.02, 1);
         const held = Math.max(0.03, (note.l - late) * spt), layer = clamp(Math.round(v * 5), 1, 5);
-        const { channels, gain } = noteSound(instrument, note.p, layer, Boolean(note.m), take * 2 + (index % 2), tone, held + sound.release * 6);
-        const level = gain * sound.level * v ** 1.3, hold = Math.round(held * SR), fall = Math.exp(-1 / (sound.release * SR)), length = Math.min(n - at, channels[0].length, hold + Math.round(sound.release * 6 * SR));
+        const { channels, gain } = noteSound(instrument, note.p, layer, Boolean(note.m), take * turns + (index % turns), tone, held + sound.release * 6);
+        const level = gain * sound.level * (amp.run ? 1 : sound.direct ?? 1) * v ** 1.3, hold = Math.round(held * SR), fall = Math.exp(-1 / (sound.release * SR)), length = Math.min(n - at, channels[0].length, hold + Math.round(sound.release * 6 * SR));
         let g = level;
         for (let i = 0; i < length; i++) {
           if (i > hold) g *= fall;
           L[at + i] += channels[0][i] * g;
           if (R) R[at + i] += channels[1][i] * g;
         }
+        if (sound.lift && !note.m) for (let i = 0, y = 0, end = Math.min(700, n - at - hold); i < end; i++) {
+          y += 0.12 * (noise() * 2 - 1 - y);
+          const x = y * 3 * sound.lift * sound.level * v * Math.sin((Math.PI * i) / 700);
+          L[at + hold + i] += x;
+          if (R) R[at + hold + i] += x;
+        }
       });
-      if (sound.amp) rockAmp(L, tone.drive);
-      return [L, R];
+      if (amp.run) amp.run(L, tone.drive, take);
+      return [L, R ?? L.slice()];
     });
     let L, R;
     if (takes > 1) {
@@ -598,8 +806,9 @@ function createInstruments(SR) {
       R = b.map((y, i) => y * 0.95 + a[i] * 0.22);
     } else {
       [L, R] = sides[0];
-      if (tone.drive > 0) { warm(L, tone.drive ** 2); warm(R, tone.drive ** 2); if (sound.centered) for (const x of [L, R]) filter(x, 'high', 25); }
+      if (tone.drive > 0 && !amp.run) { warm(L, tone.drive ** 2); warm(R, tone.drive ** 2); if (sound.centered) for (const x of [L, R]) filter(x, 'high', 25); }
     }
+    toneStack(L, tone); toneStack(R, tone);
     if (tone.chorus > 0) chorus([L, R], tone.chorus, sound.leslie);
     if (tone.space > 0) space([L, R], tone.space);
     const fade = Math.min(n, Math.round(0.05 * SR));
@@ -607,7 +816,7 @@ function createInstruments(SR) {
     return { left: L, right: R, sampleRate: SR };
   }
 
-  return { renderLoop, SOUNDS };
+  return { renderLoop, SOUNDS, AMPS };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { createInstruments };

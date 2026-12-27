@@ -16,7 +16,7 @@
   };
   const STEPS = { 8: { name: '8th notes', ticks: 48 }, 16: { name: '16th notes', ticks: 24 }, triplet: { name: 'Triplets', ticks: 32 } };
   const DEFAULT_VELOCITY = 100;
-  const VERSION = 4;
+  const VERSION = 6;
   const TRACK_COLORS = ['#7d4a6b', '#4f6f86', '#4d7a58', '#86683f', '#5d5a92', '#3f7a78', '#8a5548', '#6b7440'];
   const FIRST_AUDIO_MIXER = 21;
   const FIRST_LOOP_MIXER = 41;
@@ -113,7 +113,7 @@
 
   // A single beat or loop to keep for later, as a small project of its own.
   function excerpt(project, parts) {
-    return structuredClone({ ...project, id: newId('j'), kits: project.kits.filter((k) => k.id === project.sound), solo: null, metronome: false, mixer: newMixer(), song: newSong(), rows: [], loops: [], loop: null, withBeat: true, ...parts });
+    return structuredClone({ ...project, id: newId('j'), kits: project.kits.filter((k) => k.id === project.sound), solo: null, metronome: false, mixer: newMixer(), song: newSong(), rows: [], loops: [], loop: null, ...parts });
   }
   const rowsWithSteps = (project, pattern) => project.rows.filter((r) => Object.keys(pattern.notes[r.id] ?? {}).length);
   function beatAlone(project, pattern) {
@@ -122,7 +122,7 @@
   }
   function loopAlone(project, loop) {
     const pattern = newPattern({ patterns: [] });
-    return excerpt(project, { patterns: [pattern], current: pattern.id, loops: [{ ...loop, muted: false }], loop: loop.id });
+    return excerpt(project, { patterns: [pattern], current: pattern.id, loops: [{ ...loop, along: false }], loop: loop.id });
   }
 
   // Like a starter beat, a kept beat is played by the drums of the project. Only drums it does not have are added.
@@ -149,7 +149,7 @@
   const keptLoop = (project, kept, name) => ({ ...structuredClone(kept.loops[0]), id: newId('l'), name, mixer: freeLoopMixer(project) });
 
   // For comparing: what was made, without what is only selected or switched on for listening.
-  const contentOf = ({ id, current, loop, solo, metronome, ...content }) => JSON.stringify(content);
+  const contentOf = ({ id, current, loop, solo, metronome, loops, ...content }) => JSON.stringify({ ...content, loops: loops.map(({ along, ...l }) => l) });
   function sameContent(a, b) {
     const plain = (p) => { const ids = new Map(); return contentOf(p).replace(/"[a-z][0-9a-z]{9,}"/g, (id) => ids.get(id) ?? (ids.set(id, `"#${ids.size}"`), ids.get(id))); };
     return plain(a) === plain(b);
@@ -165,7 +165,7 @@
     const loop = {
       id: newId('l'), name: t(starter.name), instrument: starter.instrument, style: starter.style, key, mode: like?.mode ?? mode, progression, bars,
       chords: like ? [...like.chords] : M.fitChords(chords, bars), meter: like?.meter ?? '4/4', energy: 0.5, octave: 0, seed: 1, edited: false,
-      tone: M.toneOf(starter.instrument), pan: 0, volume: 1, mixer: freeLoopMixer(project), muted: false, notes: [],
+      tone: M.toneOf(starter.instrument), pan: 0, volume: 1, mixer: freeLoopMixer(project), along: false, notes: [],
     };
     writeLoop(loop);
     return loop;
@@ -195,7 +195,7 @@
   }
 
   function newProject(kits = []) {
-    const project = { version: VERSION, id: newId('j'), mixer: newMixer(), song: newSong(), bpm: 120, swing: 0, humanize: 15, metronome: false, sound: '80s', kits, solo: null, rows: [], patterns: [], current: null, loops: [], loop: null, withBeat: true };
+    const project = { version: VERSION, id: newId('j'), mixer: newMixer(), song: newSong(), bpm: 120, swing: 0, humanize: 15, metronome: false, sound: '80s', kits, solo: null, rows: [], patterns: [], current: null, loops: [], loop: null };
     for (const id of ['kick', 'snare', 'hatClosed', 'hatOpen', 'tomHigh', 'tomMid', 'tomFloor', 'crash', 'ride', 'sideStick']) project.rows.push(newRow(id, project));
     addStarter(project, STARTERS[0]);
     return project;
@@ -298,6 +298,19 @@
     return out.sort((a, b) => a.tick - b.tick || a.at - b.at);
   }
 
+  // boost: extra volume of an audio block in decibels.
+  const audioLevel = (clip) => 10 ** ((clip.boost ?? 0) / 20);
+
+  // Moves the sound inside an audio block by `ms` milliseconds compared to how it was recorded; positive is earlier. The block stays in place,
+  // unless there is no sound left before its beginning: then it begins later by `late` seconds.
+  function shiftAudio(project, clip, ms) {
+    const spt = secondsPerTick(project), old = clip.timing ?? { ms: 0, late: 0 }, exact = (x) => Math.max(0, Math.round(x * 1e6) / 1e6);
+    const from = clip.from - old.late + (ms - old.ms) / 1000, late = exact(-from);
+    clip.from = exact(from);
+    if (late || old.late) clip.start = exact(clip.start + (late - old.late) / spt);
+    if (ms) clip.timing = { ms, late }; else delete clip.timing;
+  }
+
   const songAudio = (project, wanted = () => true) => project.song.clips.filter((c) => c.audio && wanted(c)).map((clip) => ({ clip, track: trackPlays(project, clip.track) })).filter((c) => c.track);
 
   // One entry for each time a loop is played. `from` is where it starts inside the loop. `length` is set when the block ends before the loop does.
@@ -323,24 +336,25 @@
       return loop.notes.filter((n) => n.t >= from && n.t < end).map((n) => ({ loop, at: start + n.t - from + loopSwing(project, n.t), length: Math.min(n.l, end - n.t), pitch: n.p, velocity: Math.max(1, n.v * gainAt(envelope, (into + n.t - from) * spt)) }));
     });
   }
-  // What plays together outside a song: every loop that is switched on, and the current pattern if it joins in.
-  // `include` is a loop that plays along even while it is switched off, because it is being recorded into.
-  function jamOf(project, include = null) {
-    const loops = project.loops.filter((l) => !l.muted || l.id === include), pattern = project.withBeat ? project.patterns.find((p) => p.id === project.current) : null;
-    return { loops, pattern, ticks: Math.max(0, ...loops.map(loopTicks), pattern ? patternTicks(pattern) : 0) };
+  // What the given song blocks play, and the mixer channels it goes through: drums in the order of their rows, then loops, then audio.
+  function heardIn(project, clips) {
+    const patterns = project.patterns.filter((p) => clips.some((c) => c.pattern === p.id)), loops = project.loops.filter((l) => clips.some((c) => c.loop === l.id));
+    const rows = project.rows.filter((r) => patterns.some((p) => Object.keys(p.notes[r.id] ?? {}).length)), tracks = project.song.tracks.filter((k) => clips.some((c) => c.audio && c.track === k.id));
+    return { patterns, loops, tracks, channels: [...new Set([...rows, ...loops, ...tracks].map((x) => x.mixer))] };
+  }
+
+  // What plays in the Melody tab: the open loop, and the loops that are switched on to play along with it.
+  function jamOf(project) {
+    const loops = project.loops.filter((l) => l.along || l.id === project.loop);
+    return { loops, ticks: Math.max(0, ...loops.map(loopTicks)) };
   }
   function passesUntil(loop, ticks) {
     const out = [], size = loopTicks(loop);
     for (let start = 0; start < ticks; start += size) out.push({ loop, start, from: 0, length: start + size > ticks ? ticks - start : null, level: 1 });
     return out;
   }
-  const jamPasses = (project, include) => { const { loops, ticks } = jamOf(project, include); return loops.flatMap((l) => passesUntil(l, ticks)); };
+  const jamPasses = (project) => { const { loops, ticks } = jamOf(project); return loops.flatMap((l) => passesUntil(l, ticks)); };
   const loopPasses = (project) => project.loops.filter((l) => l.id === project.loop).flatMap((l) => passesUntil(l, loopTicks(l)));
-  function jamEvents(project, include) {
-    const { pattern, ticks } = jamOf(project, include), out = [];
-    if (pattern) for (const e of events(project, pattern)) for (let shift = 0; e.tick + shift < ticks; shift += patternTicks(pattern)) out.push({ ...e, tick: e.tick + shift, at: e.at + shift });
-    return out;
-  }
   const loopSwing = (project, tick) => (tick % (PPQ / 2) === PPQ / 4 ? ((project.swing / 100) * PPQ) / 12 : 0);
 
   // Bar, beat and step (16ths) at a tick, all counted from 1.
@@ -373,12 +387,22 @@
 
   function upgrade(p) {
     if (p?.version === 1) Object.assign(p, { version: 2, mixer: newMixer(), song: newSong() });
-    if (p?.version === 2) Object.assign(p, { version: 3, loops: [], loop: null, withBeat: true });
+    if (p?.version === 2) Object.assign(p, { version: 3, loops: [], loop: null });
     if (p?.version === 3) {
       p.version = 4;
       Object.assign(p.mixer ?? {}, structuredClone(SHARED));
       for (const s of Object.values(p.mixer?.strips ?? {})) if (s) Object.assign(s, { reverb: 0, delay: 0 });
     }
+    // Guitars from before they had an amplifier get the one that suits them. Its settings come last, as in a new loop, because sameContent compares the order too.
+    if (Array.isArray(p?.loops)) for (const l of p.loops) if (l?.tone && M.hasAmp(l.instrument)) {
+      const { amp, bass, middle, treble, presence, ...rest } = { ...M.ampOf(l.instrument), ...l.tone };
+      l.tone = { ...rest, amp, bass, middle, treble, presence };
+    }
+    if (p?.version === 4) {
+      p.version = 5;
+      if (Array.isArray(p.loops)) for (const l of p.loops) if (l) { delete l.muted; l.along = false; }
+    }
+    if (p?.version === 5) { p.version = 6; delete p.withBeat; }
     return p;
   }
 
@@ -417,7 +441,7 @@
     check(reverb && within(reverb.size, 0, 1) && within(reverb.tone, 0, 1), 'reverb');
     check(delay && Object.hasOwn(DELAY_TICKS, delay.time) && within(delay.repeats, 0, 1) && within(delay.tone, 0, 1), 'delay');
     check(Array.isArray(p.loops) && p.loops.every((l) => typeof l.id === 'string' && Object.hasOwn(METERS, l.meter) && M.validLoop(l, within)) && new Set(p.loops.map((l) => l.id)).size === p.loops.length, 'loops');
-    check(typeof p.withBeat === 'boolean' && (p.loops.length ? p.loops.some((l) => l.id === p.loop) : p.loop === null), 'current loop');
+    check(p.loops.length ? p.loops.some((l) => l.id === p.loop) : p.loop === null, 'current loop');
     const { song } = p, texts = (list, ...keys) => Array.isArray(list) && list.every((x) => keys.every((k) => typeof x[k] === 'string'));
     check(song && Object.hasOwn(METERS, song.meter) && song.loop && typeof song.loop.on === 'boolean' && within(song.loop.start, 0, 1e7) && within(song.loop.end, song.loop.start + 1, 1e7), 'song settings');
     check(texts(song.tracks, 'id', 'name', 'color') && song.tracks.length > 0 && song.tracks.every((k) => /^#[0-9a-f]{6}$/i.test(k.color) && within(k.volume, 0, 1.5) && typeof k.muted === 'boolean' && Number.isInteger(k.mixer) && within(k.mixer, 1, 99)), 'song tracks');
@@ -427,14 +451,14 @@
     const effectsOk = (list) => list === undefined || (Array.isArray(list) && list.length > 0 && new Set(list).size === list.length && list.every((e) => typeof e === 'string' && Object.hasOwn(BLOCK_EFFECTS, e)));
     check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && fadeOk(c.fadeIn) && fadeOk(c.fadeOut) && effectsOk(c.effects) && (c.settings === undefined || validSettings(c.settings)) && (c.pattern || c.loop
       ? (c.loop ? loops.has(c.loop) : patterns.has(c.pattern)) && within(c.length, 1, 1e7) && within(c.offset, 0, 1e7)
-      : audio.has(c.audio) && within(c.seconds, 0.001, 3600) && within(c.from, 0, 3600))), 'song blocks');
+      : audio.has(c.audio) && within(c.seconds, 0.001, 3600) && within(c.from, 0, 3600) && (c.boost === undefined || within(c.boost, -12, 24)) && (c.timing === undefined || (c.timing && within(c.timing.ms, -1000, 1000) && within(c.timing.late, 0, 2))))), 'song blocks');
     return p;
   }
 
   const ROW_KEYS = 'asdfghjkl', SELECTED_KEY = 'b';
   const rowOfKey = (project, key, selected) => project.rows.find((row, i) => (key === SELECTED_KEY ? row.id === selected : key === ROW_KEYS[i]));
 
-  const api = { ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, sameContent, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { heardIn, ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, audioLevel, shiftAudio, sameContent, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

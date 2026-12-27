@@ -41,12 +41,12 @@ test('a kept beat keeps two rows of the same drum and imported audio apart', () 
 
 test('a kept loop keeps its notes and sound', () => {
   const from = P.newProject(), loop = P.newLoop(from, M.STARTERS[0]);
-  loop.muted = true; loop.tone.drive = 0.7;
+  loop.along = true; loop.tone.drive = 0.7;
   from.loops.push(loop); from.loop = loop.id;
   const kept = P.validate(copy(P.loopAlone(from, loop))), to = P.newProject(), added = P.keptLoop(to, kept, 'Mine');
   to.loops.push(added); to.loop = added.id;
   P.validate(copy(to));
-  assert.deepEqual([added.notes, added.tone, added.muted, added.name], [loop.notes, loop.tone, false, 'Mine']);
+  assert.deepEqual([added.notes, added.tone, added.along, added.name], [loop.notes, loop.tone, false, 'Mine']);
   assert.notEqual(added.id, loop.id);
 });
 
@@ -60,4 +60,17 @@ test('unsaved changes are noticed, but choosing something is none', () => {
   p.bpm = 99;
   assert.notEqual(P.contentOf(p), before);
   assert.ok(!P.isUntouched(p));
+});
+
+test('in older projects only the open loop plays, and that is not a change to save', () => {
+  const p = P.newProject(), loop = P.newLoop(p, M.STARTERS[0]), other = P.newLoop(p, M.STARTERS[0]);
+  p.loops.push(loop, other); p.loop = loop.id;
+  const old = copy(p);
+  Object.assign(old, { version: 4, withBeat: true });
+  for (const l of old.loops) { delete l.along; l.muted = false; }
+  P.validate(old);
+  assert.deepEqual(P.jamOf(old).loops.map((l) => l.id), [loop.id]);
+  assert.ok(!('withBeat' in old));
+  old.loops[1].along = true;
+  assert.equal(P.contentOf(old), P.contentOf(p));
 });

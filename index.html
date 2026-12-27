@@ -31,7 +31,7 @@
     </button>
     <div class="record-pair">
       <button id="record" data-state="idle" aria-pressed="false" aria-label="Record beat" title="Record beat: play with the keys A to L, B for the selected row, or click the sound names (R)"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle class="icon-dot" cx="9" cy="9" r="6.5"/><rect class="icon-halt" x="3.5" y="3.5" width="11" height="11" rx="1.5"/></svg></button>
-      <button id="record-options" aria-haspopup="menu" aria-label="Recording options" title="Recording options" data-hint="Recording options: count-in, replacing rounds, or clearing everything"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
+      <button id="record-options" aria-haspopup="menu" aria-label="Recording options" title="Recording options" data-hint="Recording options: count-in, replacing rounds, microphone, or clearing everything"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
     </div>
     <div class="display" role="group" aria-label="Transport display">
       <div class="readout" data-hint="Where you are right now: bar, beat and step"><span class="digits" id="position">1.1.1</span><small class="swap"><span>Bar.Beat.Step</span><span>Recording</span></small></div>
@@ -70,6 +70,7 @@
         <label class="field" data-hint="Humanize: small differences in timing and volume, like a real player">Humanize <input type="range" id="humanize" min="0" max="100"></label>
       </div></details>
     </div>
+    <div class="stage">
     <div class="scroller">
       <div class="sheet" id="sheet">
         <div class="ruler"><div class="head labels" aria-hidden="true"><span>On</span><span>Pan</span><span>Vol</span><span>Mix</span><span>Sound</span></div><div class="lane" id="ruler" aria-hidden="true"></div></div>
@@ -78,6 +79,8 @@
         <div class="velocity"><div class="head"><button data-add="generated" class="add" aria-haspopup="menu" title="Add a sound that the app calculates itself, like a kick, snare or shaker">+ Generated sound</button><button data-add="sample" class="add" aria-haspopup="dialog" title="Add a ready-made sound from the sample library or your own WAV or MP3 file">+ Sample</button><span id="graph-name"></span></div><div class="lane" id="graph" data-hint="Drag up or down to set how hard each step hits"></div></div>
         <div id="playhead" hidden></div>
       </div>
+    </div>
+    <div class="resizer rows" data-pane="rows" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the sound names" data-hint="Drag to make this panel wider or narrower. Double-click to reset"></div>
     </div>
   </section>
   <section class="panel melody" aria-label="Melody">
@@ -95,8 +98,9 @@
       <button id="loop-to-song" title="Put this loop on its own track in the song">Add to song</button>
     </div>
     <div class="song-body">
-      <div class="palette"><div id="loop-list"></div><button id="loop-add" class="quiet add" aria-haspopup="dialog" title="Add a piano, guitar, string, bass or synth loop">+ Add loop</button><button id="jam-to-song" title="Put the beat and all loops that are switched on at the end of the song, together">Add all to song</button></div>
-      <div id="loop-empty"><h2>Pick a loop to start with</h2><p>It plays together with your beat. You can change everything afterwards.</p></div>
+      <div class="palette"><div id="loop-list"></div><button id="loop-add" class="quiet add" aria-haspopup="dialog" title="Add a piano, guitar, string, bass or synth loop">+ Add loop</button><button id="jam-to-song" title="Put the selected melody and everything that plays along at the end of the song">Add to song</button></div>
+      <div class="resizer loops" data-pane="loops" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the loop list" data-hint="Drag to make this panel wider or narrower. Double-click to reset"></div>
+      <div id="loop-empty"><h2>Pick a loop to start with</h2><p>You can change everything afterwards.</p></div>
       <div class="scroller" id="roll-scroller"><div class="roll-sheet">
         <div class="roll-top"><span class="roll-corner"></span><div id="roll-chords"></div></div>
         <div class="roll-main"><canvas id="roll-keys" aria-hidden="true" title="Press a key to hear it"></canvas><canvas id="roll" tabindex="0" role="application" aria-label="Notes of this loop. Arrow keys move the selected note, Alt and arrow keys select another one" data-hint="Click: add a note. Drag: move it. Right-click: delete it. Light rows fit the chord"></canvas><div id="roll-playhead" hidden></div></div>
@@ -115,19 +119,23 @@
     </div>
     <div class="song-body">
       <div class="palette"><div id="sources"></div><button id="song-sample" class="add" aria-haspopup="dialog" title="Add a ready-made sound from the sample library or your own WAV or MP3 file">+ Sample</button><button id="import-song" class="quiet add" title="Add your own WAV and MP3 files">+ Add audio</button></div>
+      <div class="resizer sources" data-pane="sources" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the pattern list" data-hint="Drag to make this panel wider or narrower. Double-click to reset"></div>
       <div class="scroller" id="song-scroller"><div class="song-sheet" id="song-sheet">
         <div class="song-ruler"><div class="track-head labels" aria-hidden="true"><span>On</span><span>Track</span><span>Vol</span><span>Mix</span></div><div id="song-ruler" title="Click: set the start. Drag: loop a section"></div></div>
         <div id="tracks" data-hint="Click: place a block. Drag: move it, its edges change the length, its dots fade it"></div>
         <button id="add-track" class="quiet add" data-hint="Add an empty row for more blocks">+ Add track</button>
         <div id="song-playhead" hidden></div>
       </div></div>
+      <div class="resizer tracks" data-pane="tracks" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the track names" data-hint="Drag to make this panel wider or narrower. Double-click to reset"></div>
+      <div class="resizer inspector" data-pane="inspector" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the block panel" data-hint="Drag to make this panel wider or narrower. Double-click to reset"></div>
       <aside id="inspector" aria-label="Selected block" hidden>
         <div class="title"><h2 id="block-name"></h2><button id="block-close" class="quiet" aria-label="Close" title="Close and select nothing (Esc)">×</button></div>
         <p id="block-info"></p>
         <div class="tiles"><button data-song="edit" data-hint="Open the beat or melody of this block">Edit</button><button data-song="repeat" data-hint="Put a copy right behind the selected blocks">Repeat</button><button data-song="split" data-hint="Cut the selected blocks in two at the start marker">Split</button><button data-song="copy" data-hint="Remember the selected blocks, so you can paste them">Copy</button><button data-song="remove" data-hint="Delete the selected blocks. Undo brings them back">Delete</button></div>
+        <div id="block-audio" class="adjust" hidden></div>
         <h3>Effects</h3>
         <div class="tiles" id="block-effects"></div>
-        <div id="block-settings"></div>
+        <div id="block-settings" class="adjust"></div>
         <h3>Fade</h3>
         <div id="block-fades"></div>
       </aside>
@@ -149,14 +157,18 @@
       <div id="loop-controls"></div>
     </div>
     <div class="column"><div class="title"><h2>Sound</h2></div><div class="controls" id="loop-tone"></div></div>
-    <div class="column beside" id="loop-strip"></div>
+    <div class="column beside">
+      <div class="amp-switch" id="amp-switch" role="group" aria-label="Amp or effects" hidden><button data-pane="amp">Amp</button><button data-pane="effects">Effects</button></div>
+      <div id="loop-amp" hidden></div>
+      <div id="loop-strip"></div>
+    </div>
   </section>
   <section class="panel mixer-view" id="mixer-view" aria-label="Mixer" hidden><div id="strips"></div></section>
 </main>
 <footer class="bottom">
   <p id="status" role="status"></p>
   <p id="hint" aria-hidden="true"></p>
-  <button id="mixer-toggle" aria-pressed="false" title="Show or hide the mixer with all channels (M)">Mixer <kbd>M</kbd></button>
+  <button id="mixer-toggle" aria-pressed="false" title="Show or hide the mixer (M)">Mixer <kbd>M</kbd></button>
   <button id="help" class="quiet" title="Show all shortcuts (?)">Shortcuts <kbd>?</kbd></button>
   <a href="https://github.com/ChristianDeckert/SoundGenerator/blob/main/LICENSE.md" title="Free for noncommercial use">© 2026 Christian Deckert</a>
 </footer>
@@ -179,21 +191,25 @@
 </dialog>
 <dialog id="library-dialog" aria-labelledby="library-title">
   <h2 id="library-title">Sample library</h2>
-  <div class="library-top"><input type="search" id="library-search" placeholder="Search" aria-label="Search"><button id="library-import" title="Import audio file (WAV, MP3)">Own file</button></div>
+  <div class="library-top"><input type="search" id="library-search" placeholder="Search" aria-label="Search"><button id="library-import" title="Import audio file (WAV, MP3)">Own file</button><button id="library-record" title="Sing or play along and keep it here (V)">Record vocals</button></div>
   <div class="group" id="library-categories" role="group" aria-label="Categories"></div>
   <div id="library-list"></div>
   <p id="library-empty" hidden>No sound matches this search.</p>
-  <div class="dialog-end"><p id="library-status" role="status"></p><button id="library-close">Close</button><button id="library-use" class="primary"></button></div>
+  <div class="dialog-end"><p id="library-status" role="status"></p><button id="library-options" class="quiet icon" aria-haspopup="menu" aria-label="Options" title="Rename, save as WAV or delete this recording">⋯</button><button id="library-close">Close</button><button id="library-use" class="primary"></button></div>
 </dialog>
 <dialog id="projects-dialog" aria-labelledby="projects-title">
   <h2 id="projects-title">My projects</h2>
   <button id="projects-close" class="quiet icon" title="Close" aria-label="Close">×</button>
-  <div class="files"><button id="projects-new">+ New project</button><button id="projects-demo">Example song</button></div>
+  <div class="files"><button id="projects-new">+ New project</button></div>
   <h3>Open now</h3>
   <div id="projects-current"></div>
   <h3 id="projects-others">Saved projects</h3>
   <div id="projects-list" class="cards"></div>
   <p id="projects-empty">Projects you save appear here.</p>
+  <details id="projects-examples">
+    <summary>Example songs</summary>
+    <div id="projects-demos" class="cards" role="group" aria-label="Example songs"></div>
+  </details>
   <div class="files"><button id="projects-open-file">Open file</button><button id="projects-save-file">Save as file</button></div>
   <p id="projects-hint" role="status"></p>
 </dialog>
@@ -226,7 +242,7 @@
     <button id="loop-star" class="star quiet icon" title="Favorite" aria-label="Favorite" hidden></button>
     <button id="loop-delete" class="quiet" hidden>Delete</button>
     <button id="loop-rename" hidden>Rename</button>
-      <button id="loop-pick" data-hint="Add the chosen loop. It plays together with your beat" class="primary" disabled>Add loop</button>
+      <button id="loop-pick" data-hint="Add the chosen loop to your project" class="primary" disabled>Add loop</button>
     </div>
   </div>
 </dialog>
@@ -234,7 +250,9 @@
   <h2 id="mic-title">Microphone</h2>
   <label class="stacked">Microphone <select id="mic-device"></select></label>
   <div class="mic-check"><button id="mic-test" aria-pressed="false" title="See how loud your microphone is">Test microphone</button><div class="meter" id="mic-level" role="meter" aria-label="Input level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div><span id="mic-loud"></span></div>
-  <label class="stacked" title="Double-click to reset"><span>Timing correction <output id="mic-shift-value"></output></span><input type="range" id="mic-shift" min="-200" max="200" step="5" aria-describedby="mic-help"></label>
+  <label class="stacked" title="Double-click to reset"><span>Microphone volume <output id="mic-boost-value"></output></span><input type="range" id="mic-boost" min="-12" max="24" step="1" aria-describedby="mic-boost-help"></label>
+  <p class="help" id="mic-boost-help">If recordings are too quiet, move this to the right. Test the microphone and sing: the bar should almost fill</p>
+  <label class="stacked" title="Double-click to reset"><span>Timing correction <output id="mic-shift-value"></output></span><input type="range" id="mic-shift" min="-1000" max="1000" step="5" aria-describedby="mic-help"></label>
   <p class="help" id="mic-help">If recordings sound late, move this to the left</p>
   <p class="help">Use headphones, or the microphone also records the beat. Nothing is uploaded</p>
   <p id="mic-status" role="status"></p>
@@ -242,14 +260,14 @@
 </dialog>
 <dialog id="export-dialog" aria-labelledby="export-title">
   <h2 id="export-title">Export</h2>
-  <div class="choices"><label>What <select id="export-scope"><option value="pattern"></option><option value="loop"></option><option value="jam">Beat and loops together</option><option value="song">Whole song</option></select></label></div>
+  <div class="choices"><label>What <select id="export-scope"><option value="pattern"></option><option value="loop"></option><option value="jam">Loops that play together</option><option value="song">Whole song</option></select></label></div>
   <label class="check"><input type="checkbox" id="loop" checked> Seamless loop (ring-out continues at the start)</label>
   <div class="offer"><div><strong>Mix</strong><p>Everything as one stereo file, with all mixer effects</p></div><button data-export="mix" class="primary">Export WAV</button></div>
   <div class="offer"><div><strong>One WAV per mixer number</strong><p>Separate tracks in a ZIP, without the master effects</p></div><button data-export="stems">Export ZIP</button></div>
   <div class="offer"><div><strong>MIDI</strong><p>The notes, to edit in FL Studio</p></div><button data-export="midi">Export MIDI</button></div>
   <h3>Single sounds</h3>
   <div class="choices">
-    <label>Which <select id="kit-which"><option value="rack">My rows, with their settings</option><option value="all">All 31 instruments</option></select></label>
+    <label>Which <select id="kit-which"><option value="rack">My rows, with their settings</option><option value="all">All 32 instruments</option></select></label>
     <label>Velocity layers <select id="kit-layers"><option>1</option><option>2</option><option selected>4</option></select></label>
     <label>Variations <select id="kit-variations"><option>1</option><option>2</option><option selected>3</option></select></label>
   </div>
@@ -267,6 +285,7 @@
 <script src="js/melody.js"></script>
 <script src="js/blockfx.js"></script>
 <script src="js/project.js"></script>
+<script src="js/demosongs.js"></script>
 <script src="js/demo.js"></script>
 <script src="js/exports.js"></script>
 <script src="js/take.js"></script>
@@ -277,6 +296,8 @@
 <script src="js/blocks.js"></script>
 <script src="js/player.js"></script>
 <script src="library/index.js"></script>
+<script src="js/panes.js"></script>
+<script src="js/recordings.js"></script>
 <script src="js/library.js"></script>
 <script src="js/shelf.js"></script>
 <script src="js/projects.js"></script>

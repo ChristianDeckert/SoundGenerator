@@ -119,6 +119,7 @@ function createDrumEngine() {
     handSlap: { name: 'Hand drum slap', category: 'Percussions', peak: 0.7, voice: 'tom', synth: synthHandSlap },
     bass808: { name: '808 bass', category: '808', peak: 0.88, voice: 'low', synth: synth808, tuned: true },
     bass808Hard: { name: '808 distorted', category: '808', peak: 0.85, voice: 'low', synth: synth808Hard, tuned: true },
+    rumble808: { name: '808 rumble', category: '808', peak: 0.9, voice: 'low', synth: synth808Rumble, tuned: true },
     synthBass: { name: 'Synth bass', category: 'Bass', peak: 0.75, voice: 'low', synth: synthBass, tuned: true },
     pluckedBass: { name: 'Plucked bass', category: 'Bass', peak: 0.8, voice: 'low', synth: synthPluckedBass, tuned: true },
     bell: { name: 'Bell', category: 'Instruments', peak: 0.6, voice: 'tone', synth: synthBell, tuned: true },
@@ -476,6 +477,21 @@ function createDrumEngine() {
     filter(x, 'peak', 190, 0.6, 7);
     mix(unit(x), burst(x.length, hit, 0.005, 1900, 0.7), 1.2 * p.click * tweak.attack * v);
     return filter(filter(x, 'high', 18), 'low', 0.6 * p.top * hit.bright);
+  }
+
+  // The tone holds for a moment, then flutters: fast at first, slower while it fades.
+  function synth808Rumble(p, hit) {
+    const { velocity: v, tweak } = hit, tau = p.tau * 1.4 * tweak.decay;
+    const x = saturate(glide808(p, hit, tau), Math.pow(p.drive, 1.5) * (1 + 1.5 * v), 0.3);
+    let phase = 0;
+    for (let i = 0; i < x.length; i++) {
+      const t = Math.max(0, i / SR - 0.12), depth = 0.95 * (1 - Math.exp(-t / 0.04));
+      x[i] *= (1 - depth * (0.5 - 0.5 * Math.cos(phase))) * Math.exp(-t / tau);
+      phase += t && (TAU * (10 + 7 * Math.exp(-t / 0.5))) / SR;
+    }
+    filter(x, 'peak', 110, 0.7, 4);
+    mix(unit(x), burst(x.length, hit, 0.005, 1500, 0.7), p.click * tweak.attack * v);
+    return filter(filter(x, 'high', 18), 'low', 0.35 * p.top * hit.bright);
   }
 
   function synthBass(p, hit) {

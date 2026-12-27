@@ -8,23 +8,25 @@
   // A take must fit into one imported file, which may be 600 seconds long.
   const LONGEST = 599, FILE_LIMIT = 599.9, SHORTEST = 0.3, FAINT = 0.003, LEAD = 0.5;
   // Everything that could change the project in the middle of a take. The playing surfaces, Record, Play and the tabs stay in use.
-  const LOCKED = '.toolbar, .palette, .editor, .mixer-view, .rack .ruler, .rack #below-rows, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track, #inspector';
+  const LOCKED = '.toolbar, .palette, .editor, .mixer-view, .rack .ruler, .rack #below-rows, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track, #inspector, .resizer';
   const DISABLED = ['bpm', 'meter', 'tap', 'metronome', 'undo', 'redo', 'project', 'save', 'export', 'mixer-toggle', 'help', 'record-options'];
 
   // Records drums into the current pattern, notes into the open loop, or the microphone onto the timeline, depending on the workspace.
   function createRecorder(app) {
     const { report, player, mic, preferences } = app;
     // state: 'idle', 'wait' (loading or asking for the microphone), 'count' (count-in), 'on', or 'save' (storing a microphone take).
-    let state = 'idle', take = null, voice = null, run = null, ending = null, lastTrack = null, warned = new Set();
+    // Every microphone take is kept in the library. singing: it was recorded outside the song, so it is not put on the timeline.
+    let state = 'idle', singing = false, take = null, voice = null, run = null, ending = null, lastTrack = null, warned = new Set();
 
     const project = () => app.project();
     const LABELS = {
       beat: () => [t('Record beat'), t('Record beat: play with the keys A to L, B for the selected row, or click the sound names (R)')],
       melody: () => [t('Record notes'), t('Record notes: play with the letter keys or the keys on the left (R)')],
-      song: () => [t('Record microphone'), t('Record your microphone at the start marker (R)')],
+      song: () => [t('Record vocals'), t('Record vocals: sing along from the start marker. Takes are also kept in the library (R)')],
     };
 
-    function unavailable() {
+    function unavailable(vocals) {
+      if (vocals) return mic.supported() ? '' : t('This browser cannot record a microphone here');
       if (app.tab() === 'beat') return project().rows.length ? '' : t('Add a sound first');
       if (app.tab() === 'melody') return app.loop() ? '' : t('Add a loop first, then record into it');
       return mic.supported() ? '' : t('This browser cannot record a microphone here');
@@ -34,8 +36,8 @@
       const button = $('record'), [label, title] = LABELS[app.tab()]();
       button.setAttribute('aria-label', label);
       button.title = title;
-      button.setAttribute('aria-pressed', state !== 'idle');
       button.setAttribute('aria-disabled', state === 'idle' && Boolean(unavailable()));
+      button.setAttribute('aria-pressed', state !== 'idle');
       button.dataset.state = state === 'idle' ? 'idle' : state === 'on' ? 'on' : 'ready';
       document.body.classList.toggle('recording', state === 'on');
     }
@@ -62,18 +64,19 @@
 
     // ---- Start ----
 
-    async function start() {
-      const kind = app.tab(), why = unavailable();
+    async function start(vocals = false) {
+      const kind = app.tab(), why = unavailable(vocals);
       if (why) return report(why);
+      singing = vocals && kind !== 'song';
       if (document.activeElement.matches('input, select, textarea')) document.activeElement.blur();
       app.closeMenu();
       const mine = (run = {}), wanted = () => run === mine;
-      const joins = kind !== 'song' && player.playing && player.mode === app.scope();
+      const joins = !vocals && kind !== 'song' && player.playing && player.mode === app.scope();
       if (player.playing && !joins) player.stop();
       warned = new Set();
       try {
-        if (kind === 'song') { enter('wait'); return await startVoice(wanted); }
-        const loop = kind === 'melody' ? app.loop() : null, include = loop?.id;
+        if (vocals || kind === 'song') { enter('wait'); return await startVoice(wanted); }
+        const loop = kind === 'melody' ? app.loop() : null;
         take = loop ? T.noteTake(project(), loop, preferences.snap, preferences.overwrite) : T.stepTake(project(), app.pattern(), preferences.overwrite);
         if (loop) app.loopView.prepareKeys(); else player.prepareRows(app.velocity());
         if (joins && !loop) { player.record(take); return begun(); }
@@ -84,11 +87,11 @@
           // While the loop was switched off, changes to it were not rendered.
           await player.warm('loop');
           if (!wanted()) return;
-          player.record(take, include);
+          player.record(take);
           return begun();
         }
-        if ((await player.play(app.scope(), 0, { countIn: preferences.countIn ? (loop ?? app.pattern()).meter : null, wanted, include })) === null) return;
-        player.record(take, include);
+        if ((await player.play(app.scope(), 0, { countIn: preferences.countIn ? (loop ?? app.pattern()).meter : null, wanted })) === null) return;
+        player.record(take);
         counting();
       } catch (error) {
         if (!wanted()) { console.warn(error); return; }
@@ -109,10 +112,9 @@
     function begun() {
       if (state === 'on') return;
       enter('on');
-      app.hold(voice ? message(t('Recording the microphone. R stops, Backspace starts over. Headphones keep the beat out of it'), t('Recording. Tap the red button to stop'))
+      app.hold(singing ? message(t('Recording vocals. R stops, Backspace starts over'), t('Recording. Tap the red button to stop')) : voice ? message(t('Recording the microphone. R stops, Backspace starts over. Headphones keep the beat out of it'), t('Recording. Tap the red button to stop'))
         : take.kind === 'steps' ? message(t('Recording the beat. Play A to L, B for the selected row. R stops, Backspace starts over'), t('Recording the beat. Tap the sound names, the red button stops'))
           : message(t('Recording notes. Play the letter keys, R stops, Backspace starts over'), t('Recording notes. Tap the keys, the red button stops')));
-      if (take?.kind === 'notes') app.loopView.renderList();
       if (take?.full) finish(t('The loop is full, so recording stopped'));
     }
 
@@ -129,10 +131,19 @@
       });
       if (!session) return;
       app.hold(t('Preparing the sound'));
-      const start = app.songView.cursor, { meter } = project().song, spt = P.secondsPerTick(project()), bar = P.meterTicks(meter) * spt;
-      const marker = await player.play('song', start, { countIn: preferences.countIn ? meter : null, lead: preferences.countIn ? undefined : LEAD, wanted, straight: true });
+      const spt = P.secondsPerTick(project()), scope = singing ? app.scope() : 'song', start = scope === 'song' ? app.songView.cursor : 0;
+      if (!preferences.music || (scope === 'jam' && !P.jamOf(project()).ticks)) {
+        const marker = player.now();
+        tape.trim(Math.floor((marker - LEAD) * SR));
+        voice = { tape, session, start, marker, spt, shift: 0 };
+        return begun();
+      }
+      const { meter } = scope === 'song' ? project().song : (scope === 'jam' && P.jamOf(project()).loops[0]) || app.pattern(), bar = P.meterTicks(meter) * spt;
+      // A correction to later uses sound from before the marker.
+      const early = LEAD + Math.max(0, -preferences.shift / 1000);
+      const marker = await player.play(scope, start, { countIn: preferences.countIn ? meter : null, lead: preferences.countIn ? undefined : early, wanted, straight: true });
       if (marker === null) return;
-      tape.trim(Math.floor((marker - (preferences.countIn ? bar : 0) - LEAD) * SR));
+      tape.trim(Math.floor((marker - (preferences.countIn ? bar : 0) - early) * SR));
       voice = { tape, session, start, marker, spt };
       // Without a count-in there is still a short lead, and stopping before the marker means there is no take yet.
       if (preferences.countIn) counting(); else app.hold(t('Get ready'));
@@ -174,7 +185,7 @@
 
     function reset() {
       if (voice) app.songView.showTake(null);
-      run = null; take = null; voice = null;
+      run = null; take = null; voice = null; singing = false;
       mic.release();
       app.hold('');
       enter('idle');
@@ -209,14 +220,32 @@
     // Throws the take away and begins again.
     async function startOver() {
       if (state === 'idle' || state === 'save') return;
+      const again = singing;
       player.stop(); reset();
       app.repaint();
-      await start();
+      await start(again);
+    }
+
+    const remarks = (peak) => [
+      ...(peak > 1 ? [t('The microphone was too loud, so the recording was turned down')] : []),
+      ...(peak < FAINT ? [t('The recording is silent. Check the microphone settings')] : []),
+    ];
+
+    async function saveInLibrary(name, sound) {
+      const item = { id: P.newId('v'), name, saved: Date.now(), seconds: sound.length / SR };
+      return { item, stored: await app.recordings.put(item, root.encodeWav24({ mono: sound, sampleRate: SR })) };
+    }
+
+    function showVocals({ item, stored }, peak, reason, problem) {
+      reset();
+      app.openRecording(item);
+      const result = stored ? t('{name} is saved. Click it to listen', { name: item.name }) : t('{name} works until you close this page, because the browser could not store it. Save it as WAV with the button ⋯', { name: item.name });
+      report([reason, result, ...remarks(peak)].filter(Boolean).join('. '), problem || !stored || peak < FAINT);
     }
 
     async function saveVoice(reason, problem) {
       const { tape, session, start, marker, spt } = voice, stop = player.now(), target = project();
-      const shift = player.outputDelay() + session.delay + player.masterDelay() + preferences.shift / 1000;
+      const shift = voice.shift ?? player.outputDelay() + session.delay + player.masterDelay() + preferences.shift / 1000;
       enter('save');
       player.stop();
       app.hold(t('Saving the recording'));
@@ -228,10 +257,11 @@
       if (seconds < SHORTEST) { reset(); return report([reason, t('Nothing was recorded')].filter(Boolean).join('. '), problem); }
       const peak = T.level(sound);
       if (!peak) { reset(); return report([reason, t('The recording is silent, so nothing was added. Check the microphone settings')].filter(Boolean).join('. '), true); }
-      const names = new Set(target.song.audio.map((a) => a.name)), id = P.newId('s'), problems = [];
+      const names = new Set([...target.song.audio, ...app.recordings.list()].map((a) => a.name)), id = P.newId('s'), problems = [];
       let n = 1;
-      while (names.has(t('Recording {n}', { n }))) n++;
-      const name = t('Recording {n}', { n });
+      while (names.has(t('Vocals {n}', { n }))) n++;
+      const name = t('Vocals {n}', { n }), kept = await saveInLibrary(name, sound.subarray(Math.round(from * SR), Math.round((from + seconds) * SR)));
+      if (singing) return showVocals(kept, peak, reason, problem);
       const stored = await app.importFile(id, new File([root.encodeWav24({ mono: sound, sampleRate: SR })], name), true, problems);
       if (project() !== target) throw new Error(t('the project changed while the recording was being stored'));
       reset();
@@ -239,19 +269,21 @@
       const ticks = seconds / spt, found = T.trackFor(target, start, ticks, lastTrack), track = found ?? P.newTrack(target.song);
       if (!found) target.song.tracks.push(track);
       lastTrack = track.id;
-      app.songView.addTake({ id, name, start, from, seconds, track: track.id });
+      app.songView.addTake({ id, name, recording: kept.item.id, start, from, seconds, track: track.id });
       const notes = [
-        ...(peak > 1 ? [t('The microphone was too loud, so the recording was turned down')] : []),
-        ...(peak < FAINT ? [t('The recording is silent. Check the microphone settings')] : []),
+        ...remarks(peak),
+        ...(kept.stored ? [] : [t('The library could not keep it')]),
         ...(target.song.solo && target.song.solo !== track.id ? [t('Its track is silent while another track plays solo')] : []),
       ];
-      report([reason, ...problems, t('{name} added at bar {bar}. Undo removes it', { name, bar: P.songPosition(target, start).bar }), ...notes].filter(Boolean).join('. '), problem || problems.length > 0 || peak < FAINT);
+      report([reason, ...problems, t('{name} added at bar {bar}. Undo removes it', { name, bar: P.songPosition(target, start).bar }), ...notes].filter(Boolean).join('. '), problem || problems.length > 0 || !kept.stored || peak < FAINT);
     }
 
     // The block that grows on the timeline while the microphone records.
     function animate(tick) {
-      if (state !== 'on' || !voice) return;
-      const end = Math.max(voice.start, tick ?? voice.start), ticks = end - voice.start;
+      if (state !== 'on' || !voice || singing) return;
+      // Without music there is no playback position.
+      const now = voice.shift === undefined ? tick ?? voice.start : voice.start + (player.now() - voice.marker) / voice.spt;
+      const end = Math.max(voice.start, now), ticks = end - voice.start;
       app.songView.showTake({ start: voice.start, ticks, track: T.trackFor(project(), voice.start, Math.max(1, ticks), lastTrack) });
     }
 

@@ -125,7 +125,6 @@
     // New notes go to the end, because the small random differences of the others depend on their order.
     loop.notes = [...loop.notes.filter((n) => !fresh.has(`${n.t}/${n.p}`)), ...notes.map((n) => ({ t: n.tick, l: n.l, p: n.id, v: n.v }))];
     loop.edited = true;
-    loop.muted = false;
     return notes.length;
   }
 

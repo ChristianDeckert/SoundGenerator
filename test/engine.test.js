@@ -69,7 +69,7 @@ function pitchNear(x, expected, from) {
 }
 
 test('tuned sounds are in C and follow the tuning', () => {
-  const C1 = 440 * 2 ** (-45 / 12), notes = { bass808: [C1, 0.3], bass808Hard: [C1, 0.3], synthBass: [2 * C1, 0.02], pluckedBass: [2 * C1, 0.12], bell: [16 * C1, 0.02], pluck: [8 * C1, 0.02], minorStab: [8 * C1, 0.02] };
+  const C1 = 440 * 2 ** (-45 / 12), notes = { bass808: [C1, 0.3], bass808Hard: [C1, 0.3], rumble808: [C1, 0.3], synthBass: [2 * C1, 0.02], pluckedBass: [2 * C1, 0.12], bell: [16 * C1, 0.02], pluck: [8 * C1, 0.02], minorStab: [8 * C1, 0.02] };
   assert.deepEqual(Object.keys(INSTRUMENTS).filter((id) => INSTRUMENTS[id].tuned), Object.keys(notes));
   for (const style of Object.keys(STYLES)) for (const [id, [base, from]] of Object.entries(notes)) for (const tune of [0, -7, 7]) {
     const f = base * 2 ** (tune / 12), cents = 1200 * Math.log2(pitchNear(render(id, style, { tweak: { tune, room: 0 } }).left, f, from) / f);
@@ -77,7 +77,7 @@ test('tuned sounds are in C and follow the tuning', () => {
   }
 });
 
-const NEW = ['handClap', 'fingerSnap', 'tambourine', 'cowbell', 'claves', 'bass808', 'bass808Hard', 'synthBass', 'pluckedBass', 'bell', 'pluck', 'minorStab'];
+const NEW = ['handClap', 'fingerSnap', 'tambourine', 'cowbell', 'claves', 'bass808', 'bass808Hard', 'rumble808', 'synthBass', 'pluckedBass', 'bell', 'pluck', 'minorStab'];
 
 test('claps, percussion, basses and tones start at once and follow every control', () => {
   const energy = (x) => x.reduce((e, y) => e + y * y, 0);
@@ -108,6 +108,15 @@ test('a hand clap is several bursts, and distortion thickens the 808', () => {
   for (const style of Object.keys(STYLES)) {
     const [clean, hard] = ['bass808', 'bass808Hard'].map((id) => brightness(render(id, style).left.subarray(0.1 * SR)));
     assert.ok(hard > 1.2 * clean, style);
+  }
+});
+
+test('the 808 rumble holds its tone first and then flutters', () => {
+  for (const style of Object.keys(STYLES)) {
+    const x = render('rumble808', style, { tweak: { room: 0, tune: 12 } }).left, C2 = 880 * 2 ** (-45 / 12), size = Math.round(SR / C2);
+    const swing = (from, to) => { const all = []; for (let i = Math.round(from * SR); i < to * SR; i += size) all.push(rms(x.subarray(i, i + size))); return Math.max(...all) / Math.min(...all); };
+    assert.ok(swing(0.05, 0.11) < 2, `${style} start: ${swing(0.05, 0.11)}`);
+    assert.ok(swing(0.25, 0.4) > 3, `${style} flutter: ${swing(0.25, 0.4)}`);
   }
 });
 

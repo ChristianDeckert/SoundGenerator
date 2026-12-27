@@ -74,16 +74,21 @@
 
     function renderPalette() {
       const item = (kind, id, name, menu) => {
-        const b = element('button', { className: `source ${kind}`, textContent: name, title: t('Click it, then click on a track. Or drag it there') });
+        const b = element('button', { className: `source ${kind}`, textContent: name, title: name });
+        b.dataset.hint = t(kind === 'audio' ? 'Click it, then click on a track. Or drag it there' : 'Click it, then click on a track. Or drag it there. Double-click to edit it');
         b.setAttribute('aria-pressed', isBrush(kind, id));
         b.onpointerdown = (e) => startPaletteDrag(e, { kind, id });
-        b.onclick = () => { brush = { kind, id }; renderPalette(); };
+        b.onclick = (e) => {
+          if (e.detail === 2 && kind !== 'audio' && !app.phone.matches) return edit({ [kind]: id });
+          brush = { kind, id };
+          renderPalette();
+        };
         b.oncontextmenu = (e) => { e.preventDefault(); app.openMenu(menu, e.clientX, e.clientY); };
         return b;
       };
       $('sources').replaceChildren(
         element('h3', { textContent: t('Patterns') }),
-        ...app.project().patterns.map((p) => item('pattern', p.id, patternName(p), [
+        ...app.project().patterns.map((p) => item('pattern', p.id, p.name, [
           [t('Edit pattern'), () => app.editPattern(p.id)],
           [t('Rename'), () => app.renamePattern(p)],
         ])),
@@ -154,9 +159,10 @@
     }
 
     // A finished microphone recording: its audio, its block and the change to the project in one step.
-    function addTake({ id, name, start, from, seconds, track }) {
+    // recording: its id in the library, so both can be deleted together.
+    function addTake({ id, name, recording, start, from, seconds, track }) {
       const clip = { id: P.newId('c'), track, start, audio: id, from, seconds };
-      song().audio.push({ id, name });
+      song().audio.push({ id, name, recording });
       song().clips.push(clip);
       selected = new Set([clip.id]);
       commit();
@@ -172,7 +178,8 @@
       led.setAttribute('aria-pressed', plays);
       led.onclick = () => { if (song().solo) { song().solo = null; track.muted = false; } else track.muted = !track.muted; commit(); renderTimeline(); };
       led.oncontextmenu = (e) => { e.preventDefault(); song().solo = song().solo === track.id ? null : track.id; commit(); renderTimeline(); };
-      const name = element('button', { className: 'track-name', textContent: label, title: t('Track options') });
+      const name = element('button', { className: 'track-name', textContent: label, title: label });
+      name.dataset.hint = t('Track options');
       const menu = (x, y) => app.openMenu([
         [t('Rename'), async () => { const next = await app.askName(t('Rename track'), label); if (next) { track.name = next; commit(); renderTimeline(); } }],
         [t('Change color'), () => { track.color = P.TRACK_COLORS[(P.TRACK_COLORS.indexOf(track.color) + 1) % P.TRACK_COLORS.length]; commit(); renderTimeline(); }],
@@ -265,12 +272,13 @@
         }
         return;
       }
-      const peaks = samples.peaks(clip.audio);
+      const peaks = samples.peaks(clip.audio), level = P.audioLevel(clip);
       if (!peaks) return;
       const perPixel = (clip.seconds * root.DrumEngine.SR) / samples.PEAK_SIZE / w, first = (clip.from * root.DrumEngine.SR) / samples.PEAK_SIZE;
       for (let x = 0; x < w; x++) {
         let peak = 0;
         for (let k = Math.floor(first + x * perPixel); k <= first + (x + 1) * perPixel && k < peaks.length; k++) peak = Math.max(peak, peaks[k]);
+        peak = Math.min(1, peak * level);
         g.fillRect(x, (h / 2) * (1 - peak), 1, Math.max(1, h * peak));
       }
     }
@@ -278,6 +286,7 @@
     function showSelection() {
       for (const el of $('tracks').querySelectorAll('.clip')) el.setAttribute('aria-pressed', selected.has(el.dataset.clip));
       showInspector();
+      app.mixer.follow();
       document.querySelector('[data-song=paste]').hidden = !clipboard.length;
     }
 
@@ -321,10 +330,8 @@
     }
 
     function appendJam() {
-      const project = app.project(), bar = P.songBarTicks(project), start = Math.ceil(P.songTicks(project) / bar) * bar, { loops, pattern, ticks } = P.jamOf(project);
-      if (!ticks) return report(t('Nothing is switched on. Click a light in the list first'));
-      const parts = [...(pattern ? [{ kind: 'pattern', id: pattern.id }] : []), ...loops.map((l) => ({ kind: 'loop', id: l.id }))];
-      for (const part of parts) song().clips.push({ ...make(part, trackFor(part.kind, part.id, start), start), length: ticks });
+      const project = app.project(), bar = P.songBarTicks(project), start = Math.ceil(P.songTicks(project) / bar) * bar, { loops, ticks } = P.jamOf(project);
+      for (const { id } of loops) song().clips.push({ ...make({ kind: 'loop', id }, trackFor('loop', id, start), start), length: ticks });
       commit();
       report(t('Everything that plays was added to the song at bar {bar}', { bar: start / bar + 1 }));
     }
@@ -436,23 +443,47 @@
       return () => { const clips = having(); b.hidden = clips.length < 2; b.setAttribute('aria-pressed', joined(clips)); };
     }
 
+    // A labelled slider that changes the selected blocks while it moves and is stored when it is let go.
+    function adjuster({ name, hint, min, max, step, value, show, owner, snap }, apply) {
+      const input = element('input', { type: 'range', min, max, step }), marked = app.homing(input, snap), text = element('b');
+      app.setHome(input, value);
+      input.setAttribute('aria-label', `${owner}, ${t(name)}`);
+      const draw = (v) => { input.value = v; text.textContent = show(v); input.setAttribute('aria-valuetext', text.textContent); };
+      input.oninput = () => { const v = Number(input.value); apply(v); draw(v); };
+      input.onchange = () => changed();
+      const label = element('label', { title: t('Double-click to reset') }, element('span', { textContent: t(name) }, text), marked);
+      app.explain(label, t(name), t(hint));
+      return { label, draw };
+    }
+
+    // Corrections of single recordings, for what the microphone settings did not get right.
+    const loudness = adjuster({ name: 'Volume', hint: 'makes a quiet recording louder', min: -12, max: 24, step: 1, value: 0, owner: t('Recording'), show: (db) => app.percent(P.audioLevel({ boost: db })) }, (v) => {
+      for (const c of chosen()) if (c.audio) { if (v) c.boost = v; else delete c.boost; }
+    });
+    const timing = adjuster({ name: 'Timing correction', hint: 'if the recording sounds late, move this to the left', min: -1000, max: 1000, step: 5, value: 0, snap: 0.005, owner: t('Recording'), show: (v) => app.mic.shiftText(-v) }, (v) => {
+      for (const c of chosen()) if (c.audio) P.shiftAudio(app.project(), c, -v);
+    });
+    $('block-audio').append(loudness.label, timing.label, element('button', { textContent: t('Microphone settings'), onclick: () => app.mic.openSettings() }));
+    const discard = element('button', { textContent: t('Delete recording'), onclick: app.guarded(async () => {
+      const audio = song().audio.find((a) => a.id === chosen()[0].audio);
+      if (!(await app.favorites.confirmRemoval(audio.name))) return;
+      await app.recordings.remove({ id: audio.recording });
+      removeAudio(audio);
+      report(t('Deleted {name} from the song and the library', { name: audio.name }));
+    }) });
+    app.explain(discard, t('Delete recording'), t('removes it from the song and from the library'));
+    const settings = $('block-audio').lastChild;
+    $('block-audio').append(discard);
+    app.explain(settings, t('Microphone settings'), t('choose the microphone, its volume and timing for the next recordings'));
+
     // The sliders of all effects. Only those of effects that are switched on are shown.
     const showValue = { percent: app.percent, count: (v) => String(v), beats: (v) => sizeInBeats(v) };
     const effectSettings = Object.entries(BLOCK_EFFECTS).filter(([, effect]) => Object.keys(effect.settings).length).map(([name, effect]) => {
       const box = element('section', {}, element('h4', {}, icon(name), element('span', { textContent: t(effect.name) })));
-      const sliders = Object.entries(effect.settings).map(([key, { name: title, hint, min, max, step, value, show, single }]) => {
-        const input = element('input', { type: 'range', min, max, step }), marked = app.homing(input), text = element('b');
-        app.setHome(input, value);
-        input.setAttribute('aria-label', `${t(effect.name)}, ${t(title)}`);
-        const draw = (v) => { input.value = v; text.textContent = showValue[show](v); input.setAttribute('aria-valuetext', text.textContent); };
-        input.oninput = () => {
-          const v = Number(input.value);
+      const sliders = Object.entries(effect.settings).map(([key, { single, ...setting }]) => {
+        const { label, draw } = adjuster({ ...setting, owner: t(effect.name), show: showValue[setting.show] }, (v) => {
           for (const c of chosen()) if (hasEffect(c, name)) c.settings = { ...c.settings, [name]: { ...c.settings?.[name], [key]: v } };
-          draw(v);
-        };
-        input.onchange = () => changed();
-        const label = element('label', { title: t('Double-click to reset') }, element('span', { textContent: t(title) }, text), marked);
-        app.explain(label, t(title), t(hint));
+        });
         box.append(label);
         return (clip) => { draw(settingOf(clip, name, key)); label.hidden = Boolean(single) && chosen().length > 1; };
       });
@@ -485,6 +516,14 @@
       $('block-info').textContent = one ? `${trackName(song().tracks.find((k) => k.id === first.track))} · ${t('Bar {bar}', { bar: at.beat === 1 && at.step === 1 ? at.bar : `${at.bar}.${at.beat}.${at.step}` })} · ${sizeText(length(first))}` : t('Changes apply to all of them');
       document.querySelector('[data-song=edit]').hidden = !one || Boolean(first.audio);
       for (const [name, b] of effectButtons) b.setAttribute('aria-pressed', clips.every((c) => hasEffect(c, name)));
+      const recorded = clips.filter((c) => c.audio);
+      $('block-audio').hidden = !recorded.length;
+      if (recorded.length) {
+        loudness.draw(recorded[0].boost ?? 0);
+        timing.draw(-(recorded[0].timing?.ms ?? 0));
+        timing.label.hidden = recorded.some(isReversed);
+        discard.hidden = !one || !song().audio.find((a) => a.id === first.audio)?.recording;
+      }
       for (const { name, box, draw } of effectSettings) {
         const clip = clips.find((c) => hasEffect(c, name));
         box.hidden = !clip;
@@ -759,7 +798,22 @@
       if (added.length) { commit(); render(); }
       app.reportImport(added, problems);
     }
-    $('song-sample').onclick = () => app.openLibrary((file) => addAudio([file]), () => $('song-file').click());
+    $('song-sample').onclick = () => app.openLibrary(addSound, () => $('song-file').click());
+
+    const addSound = (file, sound) => (sound.recording ? addRecording(file, sound) : addAudio([file]));
+
+    // A recording begins where its music began, so it is placed at the start marker, from where the song was sung along to.
+    async function addRecording(file, { recording }) {
+      const id = P.newId('s'), problems = [], name = P.uniqueName(app.titleOf(file), song().audio), start = cursor;
+      if (!(await app.importFile(id, file, true, problems))) return report(problems.join('. '), true);
+      await app.recorder.finish();
+      const project = app.project(), { duration } = samples.buffer(id), ticks = duration / P.secondsPerTick(project);
+      let track = root.DrumTake.trackFor(project, start, ticks, null);
+      if (!track) project.song.tracks.push((track = P.newTrack(project.song)));
+      addTake({ id, name, recording: recording.id, start, from: 0, seconds: duration, track: track.id });
+      await app.openTab('song');
+      report([...problems, t('{name} added at bar {bar}. Undo removes it', { name, bar: P.songPosition(project, start).bar })].join('. '), problems.length > 0);
+    }
     $('import-song').onclick = () => $('song-file').click();
     $('song-file').onchange = app.guarded(async (e) => {
       const files = [...e.target.files];
@@ -768,8 +822,10 @@
     });
 
     return {
-      render, keydown, deselect, append, appendLoop, appendJam, showTake, addTake,
+      render, keydown, deselect, append, appendLoop, appendJam, showTake, addTake, addSound,
       get cursor() { return cursor; },
+      get chosen() { const clips = chosen(); return { clips, title: clips.length === 1 ? clipName(clips[0]) : t('{n} blocks', { n: clips.length }) }; },
+      editSource(clip) { edit(clip); },
       showPlayhead(tick) {
         const head = $('song-playhead');
         head.hidden = tick === null;
