@@ -455,8 +455,9 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
 #library-search { padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: 8px; }
 #library-categories { gap: 4px; }
 #library-categories button { height: var(--control); }
-#library-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); align-content: start; gap: 4px; padding: 2px; }
-#library-list button { height: 36px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#library-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); align-content: start; gap: 4px; padding: 2px; }
+#library-list button { height: auto; min-height: 48px; padding: 6px 12px; display: grid; align-content: center; gap: 1px; text-align: left; }
+#library-list :is(span, small) { overflow: hidden; text-overflow: ellipsis; }
 #library-list small { font-size: var(--small); font-weight: 500; opacity: .65; }
 #library-status { flex: 1; align-self: center; }
 

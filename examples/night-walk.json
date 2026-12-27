@@ -1,0 +1,964 @@
+{
+ "version": 4,
+ "id": "jmy5xt44w0",
+ "mixer": {
+  "master": {
+   "low": 0,
+   "mid": 0,
+   "midFreq": 450,
+   "high": 0,
+   "drive": 0,
+   "comp": 0,
+   "volume": 1,
+   "limiter": true
+  },
+  "strips": {},
+  "reverb": {
+   "size": 0.5,
+   "tone": 0.5
+  },
+  "delay": {
+   "time": "1/8.",
+   "repeats": 0.35,
+   "tone": 0.5
+  }
+ },
+ "song": {
+  "meter": "4/4",
+  "loop": {
+   "on": false,
+   "start": 0,
+   "end": 1536
+  },
+  "solo": null,
+  "tracks": [
+   {
+    "id": "tmy5xt44w1",
+    "name": "Drums",
+    "color": "#7d4a6b",
+    "volume": 1,
+    "muted": false,
+    "mixer": 21
+   },
+   {
+    "id": "tmy5xt44w2",
+    "name": "Bass",
+    "color": "#4f6f86",
+    "volume": 1,
+    "muted": false,
+    "mixer": 22
+   },
+   {
+    "id": "tmy5xt44w3",
+    "name": "Synth",
+    "color": "#4d7a58",
+    "volume": 1,
+    "muted": false,
+    "mixer": 23
+   },
+   {
+    "id": "tmy5xt44w4",
+    "name": "Pad",
+    "color": "#86683f",
+    "volume": 1,
+    "muted": false,
+    "mixer": 24
+   },
+   {
+    "id": "tmy5xt44w5",
+    "name": "",
+    "color": "#5d5a92",
+    "volume": 1,
+    "muted": false,
+    "mixer": 25
+   },
+   {
+    "id": "tmy5xt44w6",
+    "name": "",
+    "color": "#3f7a78",
+    "volume": 1,
+    "muted": false,
+    "mixer": 26
+   },
+   {
+    "id": "tmy5xt44w7",
+    "name": "",
+    "color": "#8a5548",
+    "volume": 1,
+    "muted": false,
+    "mixer": 27
+   },
+   {
+    "id": "tmy5xt44w8",
+    "name": "",
+    "color": "#6b7440",
+    "volume": 1,
+    "muted": false,
+    "mixer": 28
+   }
+  ],
+  "audio": [],
+  "clips": [
+   {
+    "id": "cmy5xt44xp",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xk",
+    "start": 0,
+    "length": 1152,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xq",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xl",
+    "start": 1152,
+    "length": 384,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xr",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xk",
+    "start": 1536,
+    "length": 1152,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xs",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xl",
+    "start": 2688,
+    "length": 384,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xt",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xk",
+    "start": 3072,
+    "length": 1152,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xu",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xl",
+    "start": 4224,
+    "length": 384,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xv",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xk",
+    "start": 4608,
+    "length": 1152,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xw",
+    "track": "tmy5xt44w1",
+    "pattern": "pmy5xt44xl",
+    "start": 5760,
+    "length": 384,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xx",
+    "track": "tmy5xt44w2",
+    "loop": "lmy5xt44xm",
+    "start": 768,
+    "length": 768,
+    "offset": 768
+   },
+   {
+    "id": "cmy5xt44xy",
+    "track": "tmy5xt44w2",
+    "loop": "lmy5xt44xm",
+    "start": 1536,
+    "length": 4608,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44xz",
+    "track": "tmy5xt44w3",
+    "loop": "lmy5xt44xn",
+    "start": 1536,
+    "length": 4608,
+    "offset": 0
+   },
+   {
+    "id": "cmy5xt44x10",
+    "track": "tmy5xt44w4",
+    "loop": "lmy5xt44xo",
+    "start": 3072,
+    "length": 3072,
+    "offset": 0,
+    "fadeIn": {
+     "size": 384,
+     "curve": "linear"
+    },
+    "fadeOut": {
+     "size": 384,
+     "curve": "curve"
+    }
+   }
+  ]
+ },
+ "bpm": 117,
+ "swing": 0,
+ "humanize": 8,
+ "metronome": false,
+ "sound": "80s",
+ "kits": [],
+ "solo": null,
+ "rows": [
+  {
+   "id": "rmy5xt44w9",
+   "instrument": "kick",
+   "name": "Kick",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 1,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xa",
+   "instrument": "snare",
+   "name": "Snare",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 2,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xb",
+   "instrument": "hatClosed",
+   "name": "Hi-hat closed",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 3,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xc",
+   "instrument": "hatOpen",
+   "name": "Hi-hat open",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 4,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xd",
+   "instrument": "tomHigh",
+   "name": "Tom high",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 5,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xe",
+   "instrument": "tomMid",
+   "name": "Tom mid",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 6,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xf",
+   "instrument": "tomFloor",
+   "name": "Floor tom",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 7,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xg",
+   "instrument": "crash",
+   "name": "Crash",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 8,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xh",
+   "instrument": "ride",
+   "name": "Ride",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 9,
+   "muted": false,
+   "tweaks": {}
+  },
+  {
+   "id": "rmy5xt44xi",
+   "instrument": "sideStick",
+   "name": "Side stick",
+   "pan": 0,
+   "volume": 1,
+   "mixer": 10,
+   "muted": false,
+   "tweaks": {}
+  }
+ ],
+ "patterns": [
+  {
+   "meter": "4/4",
+   "steps": "16",
+   "bars": 1,
+   "notes": {
+    "rmy5xt44xb": {
+     "0": 122,
+     "48": 100,
+     "96": 100,
+     "144": 100,
+     "192": 122,
+     "240": 100,
+     "288": 100,
+     "336": 100
+    },
+    "rmy5xt44xa": {
+     "96": 122,
+     "288": 122
+    },
+    "rmy5xt44w9": {
+     "0": 122,
+     "192": 122
+    }
+   },
+   "id": "pmy5xt44xk",
+   "name": "Groove"
+  },
+  {
+   "meter": "4/4",
+   "steps": "16",
+   "bars": 1,
+   "notes": {
+    "rmy5xt44xb": {
+     "0": 122,
+     "48": 100,
+     "96": 100,
+     "144": 100,
+     "192": 122,
+     "240": 100,
+     "288": 100
+    },
+    "rmy5xt44xa": {
+     "96": 122,
+     "288": 122,
+     "360": 100
+    },
+    "rmy5xt44w9": {
+     "0": 122,
+     "192": 122
+    },
+    "rmy5xt44xc": {
+     "336": 122
+    }
+   },
+   "id": "pmy5xt44xl",
+   "name": "Turn"
+  }
+ ],
+ "current": "pmy5xt44xk",
+ "loops": [
+  {
+   "id": "lmy5xt44xm",
+   "name": "Night walk bass",
+   "instrument": "synth",
+   "style": "own",
+   "key": 6,
+   "mode": "minor",
+   "progression": null,
+   "bars": 4,
+   "chords": [
+    "i",
+    "iv",
+    "bVI",
+    "v"
+   ],
+   "meter": "4/4",
+   "energy": 0.5,
+   "octave": 0,
+   "seed": 1,
+   "edited": true,
+   "tone": {
+    "brightness": 0.5,
+    "ring": 0.5,
+    "drive": 0.3,
+    "chorus": 0,
+    "space": 0
+   },
+   "pan": 0,
+   "volume": 1,
+   "mixer": 41,
+   "muted": false,
+   "notes": [
+    {
+     "t": 0,
+     "l": 44,
+     "p": 30,
+     "v": 112
+    },
+    {
+     "t": 48,
+     "l": 34,
+     "p": 30,
+     "v": 88
+    },
+    {
+     "t": 96,
+     "l": 34,
+     "p": 33,
+     "v": 100
+    },
+    {
+     "t": 144,
+     "l": 34,
+     "p": 30,
+     "v": 88
+    },
+    {
+     "t": 192,
+     "l": 34,
+     "p": 37,
+     "v": 100
+    },
+    {
+     "t": 240,
+     "l": 34,
+     "p": 35,
+     "v": 88
+    },
+    {
+     "t": 288,
+     "l": 34,
+     "p": 33,
+     "v": 100
+    },
+    {
+     "t": 336,
+     "l": 34,
+     "p": 30,
+     "v": 88
+    },
+    {
+     "t": 384,
+     "l": 44,
+     "p": 35,
+     "v": 112
+    },
+    {
+     "t": 432,
+     "l": 34,
+     "p": 35,
+     "v": 88
+    },
+    {
+     "t": 480,
+     "l": 34,
+     "p": 38,
+     "v": 100
+    },
+    {
+     "t": 528,
+     "l": 34,
+     "p": 35,
+     "v": 88
+    },
+    {
+     "t": 576,
+     "l": 34,
+     "p": 42,
+     "v": 100
+    },
+    {
+     "t": 624,
+     "l": 34,
+     "p": 40,
+     "v": 88
+    },
+    {
+     "t": 672,
+     "l": 34,
+     "p": 38,
+     "v": 100
+    },
+    {
+     "t": 720,
+     "l": 34,
+     "p": 35,
+     "v": 88
+    },
+    {
+     "t": 768,
+     "l": 44,
+     "p": 38,
+     "v": 112
+    },
+    {
+     "t": 816,
+     "l": 34,
+     "p": 38,
+     "v": 88
+    },
+    {
+     "t": 864,
+     "l": 34,
+     "p": 42,
+     "v": 100
+    },
+    {
+     "t": 912,
+     "l": 34,
+     "p": 38,
+     "v": 88
+    },
+    {
+     "t": 960,
+     "l": 34,
+     "p": 45,
+     "v": 100
+    },
+    {
+     "t": 1008,
+     "l": 34,
+     "p": 44,
+     "v": 88
+    },
+    {
+     "t": 1056,
+     "l": 34,
+     "p": 42,
+     "v": 100
+    },
+    {
+     "t": 1104,
+     "l": 34,
+     "p": 38,
+     "v": 88
+    },
+    {
+     "t": 1152,
+     "l": 44,
+     "p": 37,
+     "v": 112
+    },
+    {
+     "t": 1200,
+     "l": 34,
+     "p": 37,
+     "v": 88
+    },
+    {
+     "t": 1248,
+     "l": 34,
+     "p": 40,
+     "v": 100
+    },
+    {
+     "t": 1296,
+     "l": 34,
+     "p": 37,
+     "v": 88
+    },
+    {
+     "t": 1344,
+     "l": 34,
+     "p": 35,
+     "v": 100
+    },
+    {
+     "t": 1392,
+     "l": 34,
+     "p": 37,
+     "v": 88
+    },
+    {
+     "t": 1440,
+     "l": 34,
+     "p": 38,
+     "v": 100
+    },
+    {
+     "t": 1488,
+     "l": 34,
+     "p": 40,
+     "v": 88
+    }
+   ]
+  },
+  {
+   "id": "lmy5xt44xn",
+   "name": "Synth stabs",
+   "instrument": "polySynth",
+   "style": "own",
+   "key": 6,
+   "mode": "minor",
+   "progression": null,
+   "bars": 4,
+   "chords": [
+    "i",
+    "iv",
+    "bVI",
+    "v"
+   ],
+   "meter": "4/4",
+   "energy": 0.5,
+   "octave": 0,
+   "seed": 1,
+   "edited": true,
+   "tone": {
+    "brightness": 0.5,
+    "ring": 0.5,
+    "drive": 0,
+    "chorus": 0.4,
+    "space": 0.3
+   },
+   "pan": 0.2,
+   "volume": 0.6,
+   "mixer": 42,
+   "muted": false,
+   "notes": [
+    {
+     "t": 96,
+     "l": 40,
+     "p": 54,
+     "v": 98
+    },
+    {
+     "t": 96,
+     "l": 40,
+     "p": 57,
+     "v": 98
+    },
+    {
+     "t": 96,
+     "l": 40,
+     "p": 61,
+     "v": 98
+    },
+    {
+     "t": 240,
+     "l": 30,
+     "p": 54,
+     "v": 84
+    },
+    {
+     "t": 240,
+     "l": 30,
+     "p": 57,
+     "v": 84
+    },
+    {
+     "t": 240,
+     "l": 30,
+     "p": 61,
+     "v": 84
+    },
+    {
+     "t": 336,
+     "l": 30,
+     "p": 54,
+     "v": 84
+    },
+    {
+     "t": 336,
+     "l": 30,
+     "p": 57,
+     "v": 84
+    },
+    {
+     "t": 336,
+     "l": 30,
+     "p": 61,
+     "v": 84
+    },
+    {
+     "t": 480,
+     "l": 40,
+     "p": 59,
+     "v": 98
+    },
+    {
+     "t": 480,
+     "l": 40,
+     "p": 62,
+     "v": 98
+    },
+    {
+     "t": 480,
+     "l": 40,
+     "p": 66,
+     "v": 98
+    },
+    {
+     "t": 624,
+     "l": 30,
+     "p": 59,
+     "v": 84
+    },
+    {
+     "t": 624,
+     "l": 30,
+     "p": 62,
+     "v": 84
+    },
+    {
+     "t": 624,
+     "l": 30,
+     "p": 66,
+     "v": 84
+    },
+    {
+     "t": 720,
+     "l": 30,
+     "p": 59,
+     "v": 84
+    },
+    {
+     "t": 720,
+     "l": 30,
+     "p": 62,
+     "v": 84
+    },
+    {
+     "t": 720,
+     "l": 30,
+     "p": 66,
+     "v": 84
+    },
+    {
+     "t": 864,
+     "l": 40,
+     "p": 57,
+     "v": 98
+    },
+    {
+     "t": 864,
+     "l": 40,
+     "p": 62,
+     "v": 98
+    },
+    {
+     "t": 864,
+     "l": 40,
+     "p": 66,
+     "v": 98
+    },
+    {
+     "t": 1008,
+     "l": 30,
+     "p": 57,
+     "v": 84
+    },
+    {
+     "t": 1008,
+     "l": 30,
+     "p": 62,
+     "v": 84
+    },
+    {
+     "t": 1008,
+     "l": 30,
+     "p": 66,
+     "v": 84
+    },
+    {
+     "t": 1104,
+     "l": 30,
+     "p": 57,
+     "v": 84
+    },
+    {
+     "t": 1104,
+     "l": 30,
+     "p": 62,
+     "v": 84
+    },
+    {
+     "t": 1104,
+     "l": 30,
+     "p": 66,
+     "v": 84
+    },
+    {
+     "t": 1248,
+     "l": 40,
+     "p": 56,
+     "v": 98
+    },
+    {
+     "t": 1248,
+     "l": 40,
+     "p": 61,
+     "v": 98
+    },
+    {
+     "t": 1248,
+     "l": 40,
+     "p": 64,
+     "v": 98
+    },
+    {
+     "t": 1392,
+     "l": 30,
+     "p": 56,
+     "v": 84
+    },
+    {
+     "t": 1392,
+     "l": 30,
+     "p": 61,
+     "v": 84
+    },
+    {
+     "t": 1392,
+     "l": 30,
+     "p": 64,
+     "v": 84
+    },
+    {
+     "t": 1488,
+     "l": 30,
+     "p": 56,
+     "v": 84
+    },
+    {
+     "t": 1488,
+     "l": 30,
+     "p": 61,
+     "v": 84
+    },
+    {
+     "t": 1488,
+     "l": 30,
+     "p": 64,
+     "v": 84
+    }
+   ]
+  },
+  {
+   "id": "lmy5xt44xo",
+   "name": "Night pad",
+   "instrument": "warmPad",
+   "style": "own",
+   "key": 6,
+   "mode": "minor",
+   "progression": null,
+   "bars": 4,
+   "chords": [
+    "i",
+    "iv",
+    "bVI",
+    "v"
+   ],
+   "meter": "4/4",
+   "energy": 0.5,
+   "octave": 0,
+   "seed": 1,
+   "edited": true,
+   "tone": {
+    "brightness": 0.5,
+    "ring": 0.5,
+    "drive": 0,
+    "chorus": 0.45,
+    "space": 0.5
+   },
+   "pan": -0.15,
+   "volume": 0.4,
+   "mixer": 43,
+   "muted": false,
+   "notes": [
+    {
+     "t": 0,
+     "l": 372,
+     "p": 66,
+     "v": 62
+    },
+    {
+     "t": 0,
+     "l": 372,
+     "p": 69,
+     "v": 62
+    },
+    {
+     "t": 0,
+     "l": 372,
+     "p": 73,
+     "v": 62
+    },
+    {
+     "t": 384,
+     "l": 372,
+     "p": 71,
+     "v": 62
+    },
+    {
+     "t": 384,
+     "l": 372,
+     "p": 74,
+     "v": 62
+    },
+    {
+     "t": 384,
+     "l": 372,
+     "p": 78,
+     "v": 62
+    },
+    {
+     "t": 768,
+     "l": 372,
+     "p": 69,
+     "v": 62
+    },
+    {
+     "t": 768,
+     "l": 372,
+     "p": 74,
+     "v": 62
+    },
+    {
+     "t": 768,
+     "l": 372,
+     "p": 78,
+     "v": 62
+    },
+    {
+     "t": 1152,
+     "l": 372,
+     "p": 68,
+     "v": 62
+    },
+    {
+     "t": 1152,
+     "l": 372,
+     "p": 73,
+     "v": 62
+    },
+    {
+     "t": 1152,
+     "l": 372,
+     "p": 76,
+     "v": 62
+    }
+   ]
+  }
+ ],
+ "loop": "lmy5xt44xm",
+ "withBeat": true,
+ "audio": {}
+}

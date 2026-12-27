@@ -9,7 +9,9 @@
   root.DrumLibrary = { deliver(key, data) { waiting.get(key)?.(data); } };
 
   const SAMPLES = root.DRUM_LIBRARY.flatMap(({ kit, category, files }) => files.map((name) => ({ kit, category, name, key: `${kit}/${category}/${name}` })));
-  const CATEGORIES = [...new Set(SAMPLES.map((s) => s.category))];
+  const ORDER = ['Kick', 'Snare', 'Clap', 'HiHat', 'Cymbal', 'Toms', 'Sticks', 'Percussions', '808', 'Bass', 'Instruments', 'FX'];
+  // A category that is not in the list comes last.
+  const CATEGORIES = [...new Set(SAMPLES.map((s) => s.category))].sort((a, b) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
 
   const loads = new Map();
   function load({ key, name }) {
