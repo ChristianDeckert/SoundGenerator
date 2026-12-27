@@ -20,17 +20,17 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 
 ## Features
 
-- **19 instruments:** kick, snare, rimshot, side stick, stick click, three toms, four hi-hats, crash, ride, ride bell, china, shaker and two hand drums
+- **19 generated sounds:** kick, snare, rimshot, side stick, stick click, three toms, four hi-hats, crash, ride, ride bell, china, shaker and two hand drums
 - **Playback follows you:** switch between Beat, Melody and Song while playing, and the new workspace plays from its start
-- **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per drum and savable as your own
-- **Sample library:** 798 single drum, 808, bass and instrument sounds with preview and search, for drum rows and the song
-- **Your own audio:** import WAV or MP3 files of up to 30 seconds as drum rows
+- **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per sound and savable as your own
+- **Sample library:** 798 single drum, 808, bass and instrument sounds with preview and search, for beat rows and the song
+- **Your own audio:** import WAV or MP3 files of up to 30 seconds as beat rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists. Filter them by decade and style or search, and listen before you add one
 - **Melody loops:** 74 ready-made loops for keys, guitar (rock, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient), with 41 instruments and 63 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
 - **Song timeline:** arrange patterns, loops and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, fade them in or out (linear or as a curve), and loop a section
-- **Recording:** one button (R) for everything. In Beat you play drums into the pattern, in Melody notes into the open loop, and in Song your microphone onto the timeline (up to 10 minutes). It counts in one bar, the metronome keeps ticking, and what you played repeats. When you play again in the next round, that round replaces the one before, so you can keep trying until it fits (switch this off in the options to add up rounds instead). **Start over** throws the take away and counts in again. One undo removes the whole take. The arrow next to the button has the options, including a level test and a timing correction for the microphone. Recordings stay on your computer
-- **Mixer:** the selected drum's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
+- **Recording:** one button (R) for everything. In Beat you play sounds into the pattern, in Melody notes into the open loop, and in Song your microphone onto the timeline (up to 10 minutes). It counts in one bar, the metronome keeps ticking, and what you played repeats. When you play again in the next round, that round replaces the one before, so you can keep trying until it fits (switch this off in the options to add up rounds instead). **Start over** throws the take away and counts in again. One undo removes the whole take. The arrow next to the button has the options, including a level test and a timing correction for the microphone. Recordings stay on your computer
+- **Mixer:** the selected sound's effects below its sound settings, and all channels in a panel (M): three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter
 - **Reverb and delay:** shared by all channels, with a knob on each for how much goes in. The delay follows the tempo
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
 - **Saving:** save projects in the browser, including imported audio. Click the project's name at the top left to open, copy, rename or delete them. **Save as file** writes a backup or takes a project to another computer

@@ -187,6 +187,11 @@ body.locked #song-hint { visibility: hidden; }
 .step.odd:hover { background: #60504d; }
 .step.on, .step.on:hover { background: #d3e3ee; opacity: calc(.5 + .5 * var(--v)); }
 .step.on.odd, .step.on.odd:hover { background: #f2bba9; }
+#below-rows { flex: 1 0 var(--row); }
+#below-rows .head { height: var(--row); width: max-content; opacity: 0; transition: opacity .12s; }
+#below-rows:is(:hover, :focus-within) .head { opacity: 1; }
+body.locked #below-rows .head { opacity: 0; }
+@media (hover: none) { #below-rows { display: none; } }
 .velocity { flex: none; height: 64px; margin-top: auto; padding-bottom: 8px; position: sticky; bottom: 0; z-index: 3; background: var(--panel); border-top: 1px solid var(--line); }
 .velocity .head { justify-content: space-between; padding-right: 16px; font-size: 12px; font-weight: 500; color: var(--dim); }
 #graph { align-items: stretch; touch-action: none; cursor: ns-resize; padding-top: 6px; }
@@ -452,7 +457,8 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
 #library-dialog { width: min(760px, calc(100vw - 24px)); }
 #library-dialog[open] { display: flex; flex-direction: column; gap: 12px; height: min(640px, calc(100vh - 24px)); }
 #library-dialog h2, #library-dialog .dialog-end { margin: 0; }
-#library-search { padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: 8px; }
+.library-top { display: flex; gap: 8px; }
+#library-search { flex: 1; min-width: 0; padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: 8px; }
 #library-categories { gap: 4px; }
 #library-categories button { height: var(--control); }
 #library-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); align-content: start; gap: 4px; padding: 2px; }
@@ -568,7 +574,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   .head .knob, .head .mixer { display: none; }
   .pick { margin-right: 4px; }
   .lane { flex-basis: calc(var(--steps) * 34px); }
-  .velocity { height: 104px; position: static; }
+  .velocity { height: 132px; position: static; }
   .velocity .head { flex-direction: column; align-items: flex-start; padding: 8px 4px; }
   #graph-name { padding-left: 12px; }
   .editor { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 12px; }

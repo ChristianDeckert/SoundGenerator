@@ -8,7 +8,7 @@
   // A take must fit into one imported file, which may be 600 seconds long.
   const LONGEST = 599, FILE_LIMIT = 599.9, SHORTEST = 0.3, FAINT = 0.003, LEAD = 0.5;
   // Everything that could change the project in the middle of a take. The playing surfaces, Record, Play and the tabs stay in use.
-  const LOCKED = '.toolbar, .palette, .editor, .mixer-view, .rack .ruler, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track';
+  const LOCKED = '.toolbar, .palette, .editor, .mixer-view, .rack .ruler, .rack #below-rows, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track';
   const DISABLED = ['bpm', 'meter', 'tap', 'metronome', 'undo', 'redo', 'project', 'save', 'export', 'mixer-toggle', 'help', 'record-options'];
 
   // Records drums into the current pattern, notes into the open loop, or the microphone onto the timeline, depending on the workspace.
@@ -19,13 +19,13 @@
 
     const project = () => app.project();
     const LABELS = {
-      beat: () => [t('Record drums'), t('Record drums: play with the keys A to L or click the drum names (R)')],
+      beat: () => [t('Record beat'), t('Record beat: play with the keys A to L or click the sound names (R)')],
       melody: () => [t('Record notes'), t('Record notes: play with the letter keys or the keys on the left (R)')],
       song: () => [t('Record microphone'), t('Record your microphone at the start marker (R)')],
     };
 
     function unavailable() {
-      if (app.tab() === 'beat') return project().rows.length ? '' : t('Add a drum first');
+      if (app.tab() === 'beat') return project().rows.length ? '' : t('Add a sound first');
       if (app.tab() === 'melody') return app.loop() ? '' : t('Add a loop first, then record into it');
       return mic.supported() ? '' : t('This browser cannot record a microphone here');
     }
@@ -110,7 +110,7 @@
       if (state === 'on') return;
       enter('on');
       app.hold(voice ? message(t('Recording the microphone. R stops, Backspace starts over. Headphones keep the beat out of it'), t('Recording. Tap the red button to stop'))
-        : take.kind === 'steps' ? message(t('Recording drums. Play A to L, R stops, Backspace starts over'), t('Recording drums. Tap the drum names, the red button stops'))
+        : take.kind === 'steps' ? message(t('Recording the beat. Play A to L, R stops, Backspace starts over'), t('Recording the beat. Tap the sound names, the red button stops'))
           : message(t('Recording notes. Play the letter keys, R stops, Backspace starts over'), t('Recording notes. Tap the keys, the red button stops')));
       if (take?.kind === 'notes') app.loopView.renderList();
       if (take?.full) finish(t('The loop is full, so recording stopped'));

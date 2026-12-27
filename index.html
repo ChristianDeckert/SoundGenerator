@@ -30,7 +30,7 @@
       <span id="play-label">Play beat</span>
     </button>
     <div class="record-pair">
-      <button id="record" data-state="idle" aria-pressed="false" aria-label="Record drums" title="Record drums: play with the keys A to L or click the drum names (R)"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle class="icon-dot" cx="9" cy="9" r="6.5"/><rect class="icon-halt" x="3.5" y="3.5" width="11" height="11" rx="1.5"/></svg></button>
+      <button id="record" data-state="idle" aria-pressed="false" aria-label="Record beat" title="Record beat: play with the keys A to L or click the sound names (R)"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle class="icon-dot" cx="9" cy="9" r="6.5"/><rect class="icon-halt" x="3.5" y="3.5" width="11" height="11" rx="1.5"/></svg></button>
       <button id="record-options" aria-haspopup="menu" aria-label="Recording options" title="Recording options" data-hint="Recording options: count-in, replacing rounds, or clearing everything"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
     </div>
     <div class="display" role="group" aria-label="Transport display">
@@ -61,7 +61,7 @@
       <button id="pattern-to-song" title="Put this pattern at the end of the song">Add to song</button>
       <button id="starter" aria-haspopup="dialog" title="Listen to ready-made beats and add one">Starter beats</button>
       <span class="spacer"></span>
-      <div id="sound-anchor"><label class="field" id="sound-field" data-hint="Sound: changes the character of all drums at once">Sound <select id="sound"></select></label></div>
+      <div id="sound-anchor"><label class="field" id="sound-field" data-hint="Sound: changes the character of all generated sounds at once">Sound <select id="sound"></select></label></div>
       <details class="fold"><summary>Rhythm</summary><div class="group">
         <label class="field" data-hint="Bars: how long this pattern is before it repeats">Bars <select id="bars"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
         <label class="field" data-hint="Steps: how finely each bar is divided. More steps allow faster hits">Steps <select id="steps"></select></label>
@@ -72,9 +72,10 @@
     </div>
     <div class="scroller">
       <div class="sheet" id="sheet">
-        <div class="ruler"><div class="head labels" aria-hidden="true"><span>On</span><span>Pan</span><span>Vol</span><span>Mix</span><span>Drum</span></div><div class="lane" id="ruler" aria-hidden="true"></div></div>
+        <div class="ruler"><div class="head labels" aria-hidden="true"><span>On</span><span>Pan</span><span>Vol</span><span>Mix</span><span>Sound</span></div><div class="lane" id="ruler" aria-hidden="true"></div></div>
         <div id="rows" data-hint="Click or drag to set steps, right-click to clear them"></div>
-        <div class="velocity"><div class="head"><button id="add" class="quiet add" aria-haspopup="menu" title="Add an instrument, a library sound or your own WAV or MP3 file">+ Add drum</button><span id="graph-name"></span></div><div class="lane" id="graph" data-hint="Drag up or down to set how hard each step hits"></div></div>
+        <div id="below-rows"><div class="head"><button class="add" data-add="generated" tabindex="-1" aria-haspopup="menu" title="Add a sound that the app calculates itself, like a kick, snare or shaker">+ Generated sound</button><button class="add" data-add="sample" tabindex="-1" aria-haspopup="dialog" title="Add a ready-made sound from the sample library or your own WAV or MP3 file">+ Sample</button></div></div>
+        <div class="velocity"><div class="head"><button data-add="generated" class="add" aria-haspopup="menu" title="Add a sound that the app calculates itself, like a kick, snare or shaker">+ Generated sound</button><button data-add="sample" class="add" aria-haspopup="dialog" title="Add a ready-made sound from the sample library or your own WAV or MP3 file">+ Sample</button><span id="graph-name"></span></div><div class="lane" id="graph" data-hint="Drag up or down to set how hard each step hits"></div></div>
         <div id="playhead" hidden></div>
       </div>
     </div>
@@ -120,7 +121,7 @@
       <span class="spacer"></span>
     </div>
     <div class="song-body">
-      <div class="palette"><div id="sources"></div><button id="import-song" class="quiet add" aria-haspopup="menu" title="Add sounds from the library or your own WAV and MP3 files">+ Add audio</button></div>
+      <div class="palette"><div id="sources"></div><button id="song-sample" class="add" aria-haspopup="dialog" title="Add a ready-made sound from the sample library or your own WAV or MP3 file">+ Sample</button><button id="import-song" class="quiet add" title="Add your own WAV and MP3 files">+ Add audio</button></div>
       <div class="scroller" id="song-scroller"><div class="song-sheet" id="song-sheet">
         <div class="song-ruler"><div class="track-head labels" aria-hidden="true"><span>On</span><span>Track</span><span>Vol</span><span>Mix</span></div><div id="song-ruler" title="Click: set the start. Drag: loop a section"></div></div>
         <div id="tracks" data-hint="Click: place a block. Drag: move it, its edges change the length, its dots fade it"></div>
@@ -132,8 +133,8 @@
   </section>
   <section class="panel editor" aria-label="Sound editor">
     <div class="column">
-      <div class="title"><h2 id="selected"></h2><span class="info" id="info"></span><button id="row-options" aria-haspopup="menu" data-hint="Rename, replace, copy or delete this drum">Options</button></div>
-      <canvas id="wave" data-hint="A picture of the sound: loud at the start, then it fades" role="img" aria-label="Waveform of the selected drum"></canvas>
+      <div class="title"><h2 id="selected"></h2><span class="info" id="info"></span><button id="row-options" aria-haspopup="menu" data-hint="Rename, replace, copy or delete this sound">Options</button></div>
+      <canvas id="wave" data-hint="A picture of the sound: loud at the start, then it fades" role="img" aria-label="Waveform of the selected sound"></canvas>
       <div id="row-controls"></div>
     </div>
     <div class="column"><div class="title"><h2>Sound</h2></div><div class="controls" id="controls"></div></div>
@@ -175,7 +176,7 @@
 </dialog>
 <dialog id="library-dialog" aria-labelledby="library-title">
   <h2 id="library-title">Sample library</h2>
-  <input type="search" id="library-search" placeholder="Search" aria-label="Search">
+  <div class="library-top"><input type="search" id="library-search" placeholder="Search" aria-label="Search"><button id="library-import" title="Import audio file (WAV, MP3)">Own file</button></div>
   <div class="group" id="library-categories" role="group" aria-label="Categories"></div>
   <div id="library-list"></div>
   <p id="library-empty" hidden>No sound matches this search.</p>

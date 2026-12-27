@@ -381,7 +381,7 @@
   }
 
   function validate(p) {
-    const check = (ok, what) => { if (!ok) throw new Error(t('This is not a valid drum project ({what})', { what })); };
+    const check = (ok, what) => { if (!ok) throw new Error(t('This is not a valid project ({what})', { what })); };
     upgrade(p);
     // Projects from before they could be saved in the browser have no id.
     if (p && typeof p === 'object') p.id ??= newId('j');

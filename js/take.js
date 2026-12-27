@@ -115,7 +115,7 @@
     if (!notes.length) return 0;
     if (kind === 'steps') {
       const pattern = project.patterns.find((p) => p.id === id);
-      if (!pattern || notes.some((n) => !project.rows.some((r) => r.id === n.id))) throw new Error('the pattern or drum you recorded into no longer exists');
+      if (!pattern || notes.some((n) => !project.rows.some((r) => r.id === n.id))) throw new Error('the pattern or sound you recorded into no longer exists');
       for (const n of notes) (pattern.notes[n.id] ??= {})[n.tick] = n.v;
       return notes.length;
     }

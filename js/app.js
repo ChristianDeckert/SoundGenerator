@@ -15,11 +15,11 @@
   const seconds = (v) => `${v.toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} s`;
   const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
   const CONTROLS = [
-    { id: 'tune', label: 'Tuning', min: -7, max: 7, step: 0.5, show: (v) => t('{n} semitones', { n: signed(v) }), hint: 'makes the drum sound higher or lower' },
-    { id: 'decay', label: 'Decay', min: 0.4, max: 2.5, step: 0.05, show: percent, hint: 'how long the drum rings. Short sounds tight, long sounds big' },
+    { id: 'tune', label: 'Tuning', min: -7, max: 7, step: 0.5, show: (v) => t('{n} semitones', { n: signed(v) }), hint: 'makes the sound higher or lower' },
+    { id: 'decay', label: 'Decay', min: 0.4, max: 2.5, step: 0.05, show: percent, hint: 'how long the sound rings. Short is tight, long is big' },
     { id: 'attack', label: 'Attack', min: 0, max: 2, step: 0.05, show: percent, hint: 'how hard the very start of the hit clicks' },
     { id: 'brightness', label: 'Brightness', min: -1.5, max: 1, step: 0.1, show: signed, hint: 'makes the sound duller or brighter' },
-    { id: 'room', label: 'Room', min: 0, max: 4, step: 0.1, show: percent, hint: 'how much you hear the room the drum stands in' },
+    { id: 'room', label: 'Room', min: 0, max: 4, step: 0.1, show: percent, hint: 'how much room you hear around the sound' },
   ];
 
   let project, savedState, active, clipboard = null, preview = null, auditionVelocity = 110;
@@ -318,7 +318,7 @@
 
   const showPan = (v) => (v ? t(v < 0 ? '{n}% left' : '{n}% right', { n: Math.round(Math.abs(v) * 100) }) : t('center'));
   const panKnob = (row) => knob(row, 'pan', t('Pan'), { min: -1, max: 1, neutral: 0, show: showPan, owner: nameOf(row), hint: t('moves the sound to the left or right speaker') });
-  const volumeKnob = (row) => knob(row, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: percent, owner: nameOf(row), hint: row.notes ? t('how loud this loop is compared to the rest') : t('how loud this drum is compared to the others') });
+  const volumeKnob = (row) => knob(row, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: percent, owner: nameOf(row), hint: row.notes ? t('how loud this loop is compared to the rest') : t('how loud this sound is compared to the others') });
 
   function mixerBox(target, owner, hint = t('Mixer number: everything with the same number shares one mixer channel')) {
     const input = element('input', { type: 'number', className: 'mixer-number', min: 1, max: 99, value: target.mixer });
@@ -590,11 +590,6 @@
     await useFiles(files, importInto);
   });
 
-  const audioChoices = (row = null) => [
-    [t('Sample library'), () => openLibrary((file) => useFiles([file], row?.id), Boolean(row))],
-    [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)],
-  ];
-
   function duplicateRow(row) {
     const copy = { ...structuredClone(row), id: P.newId('r'), name: `${nameOf(row)} 2` };
     project.rows.splice(project.rows.indexOf(row) + 1, 0, copy);
@@ -673,7 +668,7 @@
     const again = (items) => () => openMenu(items, x, y);
     openMenu([
       [t('Rename'), async () => { const name = await askName(t('Rename row'), nameOf(row)); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
-      [t('Replace sound'), again([...audioChoices(row), null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])])],
+      [t('Replace sound'), again([[t('Sample library'), () => openLibrary((file) => useFiles([file], row.id), () => chooseAudio(row), true)], [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => replaceRow(row, id)])])],
       [t('Reset sound'), () => { delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); }],
       [t('Download WAV'), () => downloadRow(row)],
       null,
@@ -735,7 +730,7 @@
     showSelection();
     renderGraph();
     mixerView.renderRow();
-    $('selected').textContent = row ? nameOf(row) : t('No drum selected');
+    $('selected').textContent = row ? nameOf(row) : t('No sound selected');
     for (const id of ['row-options', ...CONTROLS.map((c) => c.id)]) $(id).disabled = !row;
     $('row-controls').replaceChildren(...(row && phone.matches ? [[t('Pan'), panKnob(row)], [t('Volume'), volumeKnob(row)], [t('Mixer'), mixerBox(row, nameOf(row))]] : [])
       .map(([label, control]) => element('span', {}, control, label)));
@@ -1013,7 +1008,7 @@
     e.target.value = '';
     if (!file) return;
     let data;
-    try { data = JSON.parse(await file.text()); } catch { throw new Error(t('{name} is not a drum project file', { name: file.name })); }
+    try { data = JSON.parse(await file.text()); } catch { throw new Error(t('{name} is not a project file', { name: file.name })); }
     const { audio = {}, ...next } = P.validate(data);
     // A file may be older than the project saved in the browser, so it never replaces that one.
     next.id = P.newId('j');
@@ -1055,7 +1050,7 @@
   const options = (select, entries) => select.append(...entries.map(([value, textContent]) => element('option', { value, textContent })));
   options($('meter'), Object.keys(P.METERS).map((m) => [m, m]));
   options($('steps'), Object.entries(P.STEPS).map(([id, s]) => [id, t(s.name)]));
-  addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1, hint: 'how hard a drum hits when you try it. Your beat stays as it is' }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null);
+  addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1, hint: 'how hard a sound hits when you try it. Your beat stays as it is' }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null);
   $('velocity').value = $('velocity-value').textContent = auditionVelocity;
   for (const c of CONTROLS) addSlider(c, (v) => {
     const row = activeRow(), { tweak } = P.soundOf(project, row);
@@ -1114,8 +1109,9 @@
     const facts = { beat: starter.artist ? t('Like {artist}: {track}', starter) : starter.item ? starter.name : t(starter.name), name: added.name, bpm: starter.bpm };
     report(retime ? t('{beat} added as pattern {name}, tempo set to {bpm} BPM', facts) : starter.bpm ? t('{beat} added as pattern {name}. It was made for {bpm} BPM', facts) : t('{beat} added as pattern {name}', facts));
   }
-  // Safari opens a file window only from a click, so importing cannot be an entry of a select.
-  $('add').onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu([...audioChoices(), null, ...Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => addRow(id)])], x, y));
+  // The same two buttons are below the last row and at the bottom of the grid.
+  for (const b of document.querySelectorAll('[data-add=generated]')) b.onclick = (e) => openBelow(e.currentTarget, (x, y) => openMenu(Object.entries(INSTRUMENTS).map(([id, i]) => [t(i.name), () => addRow(id)]), x, y));
+  for (const b of document.querySelectorAll('[data-add=sample]')) b.onclick = () => openLibrary((file) => useFiles([file]), chooseAudio);
   $('pattern-to-song').onclick = () => songView.append(pattern());
   $('audio-file').onchange = importAudio;
   $('sound').onchange = (e) => {
@@ -1192,14 +1188,17 @@
       [t('Move the selected note'), '←', '→', '↑', '↓'], [t('Select another note'), '⌥ ←', '⌥ →'], [t('Loop options'), t('Right-click the name')],
     ]],
     [t('Beat'), [
-      [t('Play one of the first nine drums'), 'A – L'], [t('Set steps'), t('Click or drag')], [t('Clear steps'), t('Right-click')],
-      [t('Move between steps'), '←', '→', '↑', '↓'], [t('Set or clear the focused step'), t('Enter')], [t('Solo a drum'), t('Right-click the light')], [t('Row options'), t('Right-click the name')],
+      [t('Play one of the first nine sounds'), 'A – L'], [t('Set steps'), t('Click or drag')], [t('Clear steps'), t('Right-click')],
+      [t('Move between steps'), '←', '→', '↑', '↓'], [t('Set or clear the focused step'), t('Enter')], [t('Solo a sound'), t('Right-click the light')], [t('Row options'), t('Right-click the name')],
       [t('Select several rows'), t('⇧ click the selector')], [t('Rename a pattern'), t('Double-click its name')], [t('Copy or paste rows'), `${mod} C`, `${mod} V`], [t('Clear selected rows'), t('Delete key')], [t('Move a row'), '⌥ ↑', '⌥ ↓'],
     ]],
     [t('Song'), [
       [t('Place the chosen block'), t('Click a track')], [t('Edit a pattern'), t('Double-click')], [t('Copy while moving'), t('⌥ drag')], [t('Select several blocks'), t('⇧ click')], [t('Fade a block in or out'), t('Drag its dots')],
       [t('Repeat blocks'), `${mod} D`], [t('Copy or paste blocks'), `${mod} C`, `${mod} V`], [t('Select all blocks'), `${mod} A`], [t('Delete blocks'), t('Delete key')],
       [t('Move the focused block'), '←', '→', '↑', '↓'], [t('Loop a section'), t('Drag in the ruler')], [t('Back to the start'), t('Home key')],
+    ]],
+    [t('Sample library'), [
+      [t('Next or previous sound'), '←', '→', '↑', '↓'], [t('Play the sound again'), t('Space')], [t('Add the sound'), t('Enter')],
     ]],
   ];
   $('shortcuts').replaceChildren(...SHORTCUTS.map(([title, entries]) => element('section', {}, element('h3', { textContent: title }),

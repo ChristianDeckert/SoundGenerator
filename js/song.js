@@ -63,7 +63,7 @@
         ...(app.project().loops.length ? [element('h3', { textContent: t('Melody') })] : []),
         ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)]])),
         element('h3', { textContent: t('Audio') }),
-        ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a drum row'), () => {}]] : [
+        ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a beat row'), () => {}]] : [
           [t('Rename'), async () => { const name = await app.askName(t('Rename audio'), a.name); if (name) { a.name = name; commit(); render(); } }],
           [t('Remove from song'), () => removeAudio(a)],
         ])));
@@ -631,10 +631,8 @@
       if (added.length) { commit(); render(); }
       app.reportImport(added, problems);
     }
-    $('import-song').onclick = (e) => app.openBelow(e.currentTarget, (x, y) => app.openMenu([
-      [t('Sample library'), () => app.openLibrary((file) => addAudio([file]))],
-      [t('Import audio file (WAV, MP3)'), () => $('song-file').click()],
-    ], x, y));
+    $('song-sample').onclick = () => app.openLibrary((file) => addAudio([file]), () => $('song-file').click());
+    $('import-song').onclick = () => $('song-file').click();
     $('song-file').onchange = app.guarded(async (e) => {
       const files = [...e.target.files];
       e.target.value = '';
