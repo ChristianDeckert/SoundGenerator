@@ -155,6 +155,31 @@
     };
   }
 
+  // Adds a placed hit to L and R. After `cut` samples another hit silences it. `round`: length of a loop, whose end continues at its start.
+  function lay(L, R, h, gain, cut, round = 0) {
+    const [ll, lr, rl, rr] = h.pan === undefined ? [1, 0, 0, 1] : panGains(h.pan), fade = Math.min(FADE, h.count / 2), volume = h.envelope && envelopeReader(h.envelope, h.into);
+    for (let i = 0; i < h.count; i++) {
+      let g = i > cut ? gain * Math.exp(-(i - cut) / SR / CHOKE_SECONDS) : gain;
+      if (i > cut && g < 1e-6) break;
+      if (h.fadeIn && i < fade) g *= i / fade;
+      if (h.fadeOut && h.count - i < fade) g *= (h.count - i) / fade;
+      if (volume) g *= volume(i);
+      const l = h.left[h.from + i] * g, r = h.right[h.from + i] * g, at = round ? (h.at + i) % round : h.at + i;
+      L[at] += l * ll + r * lr; R[at] += l * rl + r * rr;
+    }
+  }
+
+  // Joins what one sound plays in a block to one piece of `length` samples. hits: like those of `mixdown`, but with `at` in samples and all sounds of the block for the chokes.
+  function layBlock(hits, wanted, length) {
+    const left = new Float32Array(length), right = new Float32Array(length), cutOf = chokeFinder(hits, length, false);
+    for (const h of hits) {
+      if (!wanted(h)) continue;
+      const from = h.from ?? 0, count = Math.min(h.count ?? Infinity, h.left.length - from, length - h.at);
+      lay(left, right, { ...h, from, count }, h.gain, cutOf(h));
+    }
+    return { left, right };
+  }
+
   // hits: [{ mixer, name, seconds, gain, pan, left, right, from?, count?, fadeIn?, fadeOut?, envelope?, into?, chokes?, chokeable? }]
   // fadeIn and fadeOut only keep cut edges from clicking. envelope is the fade of the block, and into the seconds since its start.
   // One mixer number is rendered at a time, because a whole song of separate tracks would not fit in memory.
@@ -188,18 +213,7 @@
       for (const h of placed) {
         if (h.mixer !== number) continue;
         names.add(h.name);
-        const cut = cutOf(h), gain = h.gain * FX.HEADROOM, [ll, lr, rl, rr] = h.pan === undefined ? [1, 0, 0, 1] : panGains(h.pan);
-        const fade = Math.min(FADE, h.count / 2), volume = h.envelope && envelopeReader(h.envelope, h.into);
-        for (let i = 0; i < h.count; i++) {
-          let g = i > cut ? gain * Math.exp(-(i - cut) / SR / CHOKE_SECONDS) : gain;
-          if (i > cut && g < 1e-6) break;
-          if (h.fadeIn && i < fade) g *= i / fade;
-          if (h.fadeOut && h.count - i < fade) g *= (h.count - i) / fade;
-          if (volume) g *= volume(i);
-          const l = h.left[h.from + i] * g, r = h.right[h.from + i] * g;
-          const at = loop ? (h.at + i) % length : h.at + i;
-          left[at] += l * ll + r * lr; right[at] += l * rl + r * rr;
-        }
+        lay(left, right, h, h.gain * FX.HEADROOM, cutOf(h), loop ? length : 0);
       }
       const strip = FX.createStrip();
       strip.set(mixer.strips[number]);
@@ -236,7 +250,7 @@
     return { mix, peak: top };
   }
 
-  const api = { zip, midi, mixdown, panGains, GM, CHOKE_SECONDS };
+  const api = { zip, midi, mixdown, layBlock, panGains, GM, CHOKE_SECONDS };
   if (node) module.exports = api;
   else root.DrumExport = api;
 })(typeof self !== 'undefined' ? self : globalThis);

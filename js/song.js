@@ -3,6 +3,7 @@
 
   const P = root.DrumProject;
   const { t } = root.DrumText;
+  const { BLOCK_EFFECTS, toggleEffect, speedOf, isReversed } = root.DrumBlockEffects;
   const $ = (id) => document.getElementById(id);
   const BEAT = P.PPQ, STEP = P.PPQ / 4;
   const EXTRA_BARS = 8, MIN_BARS = 32;
@@ -24,6 +25,7 @@
     const patternName = (p) => t('Pattern {name}', { name: p.name });
     const audioName = (id) => library().find((a) => a.id === id)?.name ?? t('Missing audio');
     const clipName = (clip) => (clip.pattern ? patternName(P.patternOf(app.project(), clip)) : clip.loop ? P.loopOf(app.project(), clip).name : audioName(clip.audio));
+    const effectNames = (clip) => (clip.effects ?? []).map((e) => t(BLOCK_EFFECTS[e].name)).join(', ');
     const sourcesOf = (kind) => ({ pattern: () => app.project().patterns, loop: () => app.project().loops, audio: library })[kind]();
     const edit = (clip) => (clip.pattern ? app.editPattern(clip.pattern) : app.editLoop(clip.loop));
     const isBrush = (kind, id) => brush?.kind === kind && brush.id === id;
@@ -164,7 +166,7 @@
     }
 
     function clipElement(clip) {
-      const el = element('button', { className: `clip ${clip.pattern ? 'pattern' : clip.loop ? 'loop' : 'audio'}` }, element('span', { textContent: clipName(clip) }), element('canvas'), ...Object.keys(FADES).map(fadeHandle), element('i', { className: 'edge left' }), element('i', { className: 'edge right' }));
+      const el = element('button', { className: `clip ${clip.pattern ? 'pattern' : clip.loop ? 'loop' : 'audio'}` }, element('span', { textContent: clip.effects ? `${clipName(clip)} · ${effectNames(clip)}` : clipName(clip) }), element('canvas'), ...Object.keys(FADES).map(fadeHandle), element('i', { className: 'edge left' }), element('i', { className: 'edge right' }));
       el.dataset.clip = clip.id;
       placeClip(el, clip);
       return el;
@@ -181,7 +183,7 @@
       el.style.left = `${px(clip.start)}px`;
       el.style.width = `${width}px`;
       const at = P.songPosition(app.project(), clip.start);
-      el.setAttribute('aria-label', t('{name}, starts at bar {bar}', { name: clipName(clip), bar: at.bar }));
+      el.setAttribute('aria-label', t('{name}, starts at bar {bar}', { name: clip.effects ? `${clipName(clip)} (${effectNames(clip)})` : clipName(clip), bar: at.bar }));
       const [first, last] = el.querySelectorAll('.fade'), fadeEnd = Math.max(14, px(fadeTicks(clip, 'fadeIn'))), fadeStart = Math.min(width - 14, width - px(fadeTicks(clip, 'fadeOut')));
       // Two fades that meet would put one handle on top of the other.
       const apart = Math.max(0, 18 - (fadeStart - fadeEnd)) / 2, middle = Math.min(width - 23, Math.max(23, (fadeEnd + fadeStart) / 2));
@@ -199,6 +201,7 @@
       if (!envelope) return;
       const { width: w, height: h } = canvas, g = canvas.getContext('2d'), seconds = length(clip) * P.secondsPerTick(app.project());
       const line = [[0, envelope[0][1]], ...envelope, [seconds, envelope.at(-1)[1]]].map(([at, gain]) => [(at / seconds) * w, (1 - gain) * h]);
+      g.resetTransform();
       const trace = (points) => { g.beginPath(); points.forEach(([x, y]) => g.lineTo(x, y)); };
       g.globalAlpha = 1;
       g.fillStyle = '#000000a0'; g.strokeStyle = '#fff'; g.lineWidth = 3;
@@ -209,6 +212,8 @@
     function drawClip(canvas, clip, width) {
       const w = (canvas.width = Math.min(4000, Math.round(width * 2))), h = (canvas.height = 64), g = canvas.getContext('2d');
       g.fillStyle = '#ffffffd0';
+      if (isReversed(clip)) { g.translate(w, 0); g.scale(-1, 1); }
+      g.scale(1 / speedOf(clip), 1);
       if (clip.pattern) {
         const project = app.project(), pattern = P.patternOf(project, clip), size = P.patternTicks(pattern);
         const rows = project.rows.filter((r) => Object.keys(pattern.notes[r.id] ?? {}).some((k) => k < size)), scale = w / clip.length;
@@ -247,7 +252,7 @@
 
     function showSelection() {
       for (const el of $('tracks').querySelectorAll('.clip')) el.setAttribute('aria-pressed', selected.has(el.dataset.clip));
-      $('block-tools').hidden = !selected.size;
+      showInspector();
       document.querySelector('[data-song=paste]').hidden = !clipboard.length;
     }
 
@@ -366,7 +371,67 @@
       ], x, y);
     }
 
-    const fadeEntries = (x, y) => Object.entries(FADES).map(([side, name]) => [t(name), () => openFadeMenu(side, x, y)]);
+    // ---- Effects ----
+
+    const hasEffect = (clip, name) => Boolean(clip.effects?.includes(name));
+
+    // With several blocks, an effect that only some of them have is added to the others first.
+    function switchEffect(name) {
+      const clips = chosen(), all = clips.every((c) => hasEffect(c, name));
+      for (const c of clips) {
+        if (hasEffect(c, name) !== all) continue;
+        const next = toggleEffect(c.effects, name);
+        if (next.length) c.effects = next; else delete c.effects;
+      }
+      changed();
+    }
+
+    // ---- Panel of the selected blocks ----
+
+    const effectButtons = Object.entries(BLOCK_EFFECTS).map(([name, effect]) => {
+      const b = element('button', { textContent: t(effect.name), onclick: () => switchEffect(name) });
+      app.explain(b, t(effect.name), t(effect.hint));
+      return [name, b];
+    });
+    $('block-effects').append(...effectButtons.map(([, b]) => b));
+    const fadeButtons = Object.entries(FADES).map(([side, name]) => {
+      const value = element('b'), b = element('button', { onclick: () => app.openBelow(b, (x, y) => openFadeMenu(side, x, y)) }, element('span', { textContent: t(name) }), value);
+      b.setAttribute('aria-haspopup', 'menu');
+      app.explain(b, t(name), side === 'fadeIn' ? t('how long the block takes to get loud') : t('how long the block takes to get quiet'));
+      return [side, value, b];
+    });
+    $('block-fades').append(...fadeButtons.map(([, , b]) => b));
+
+    // A length in ticks in words: bars when it fits, else beats.
+    function sizeText(ticks) {
+      const bar = P.songBarTicks(app.project()), whole = Math.abs(ticks / bar - Math.round(ticks / bar)) < 1e-6 && ticks >= bar, n = whole ? Math.round(ticks / bar) : Number((ticks / BEAT).toFixed(2));
+      return n === 1 ? (whole ? t('1 bar') : t('1 beat')) : whole ? t('{n} bars', { n }) : t('{n} beats', { n: n.toLocaleString(document.documentElement.lang) });
+    }
+
+    function showInspector() {
+      const clips = chosen(), [first] = clips;
+      $('inspector').hidden = !first;
+      if (!first) return;
+      const one = clips.length === 1, at = P.songPosition(app.project(), Math.min(...clips.map((c) => c.start)));
+      $('block-name').textContent = one ? clipName(first) : t('{n} blocks', { n: clips.length });
+      $('block-info').textContent = one ? `${trackName(song().tracks.find((k) => k.id === first.track))} · ${t('Bar {bar}', { bar: at.beat === 1 && at.step === 1 ? at.bar : `${at.bar}.${at.beat}.${at.step}` })} · ${sizeText(length(first))}` : t('Changes apply to all of them');
+      document.querySelector('[data-song=edit]').hidden = !one || Boolean(first.audio);
+      for (const [name, b] of effectButtons) b.setAttribute('aria-pressed', clips.every((c) => hasEffect(c, name)));
+      for (const [side, value] of fadeButtons) {
+        const sizes = new Set(clips.map((c) => Math.round(fadeTicks(c, side))));
+        value.textContent = sizes.size > 1 ? t('Mixed') : [...sizes][0] ? sizeText([...sizes][0]) : t('Off');
+      }
+    }
+
+    function deselect() { selected.clear(); showSelection(); }
+
+    // Gives a block a new place and size, so that what stays of it sounds as before. A reversed block plays the end of its source first.
+    function reshape(clip, from, start, size) {
+      const spt = P.secondsPerTick(app.project()), gone = isReversed(from) ? from.start + length(from) - start - size : start - from.start, skip = gone * speedOf(from);
+      clip.start = start;
+      if (from.audio) Object.assign(clip, { from: Math.max(0, from.from + skip * spt), seconds: size * spt });
+      else { const whole = P.sourceTicks(app.project(), from); Object.assign(clip, { length: size, offset: (((from.offset + skip) % whole) + whole) % whole }); }
+    }
 
     const span = (clips) => [Math.min(...clips.map((c) => c.start)), Math.max(...clips.map((c) => c.start + length(c)))];
 
@@ -390,22 +455,15 @@
         inside.forEach((c) => split(c, cursor));
         changed();
       },
-      fade(e) { app.openBelow(e.currentTarget, (x, y) => app.openMenu(fadeEntries(x, y), x, y)); },
+      edit() { edit(chosen()[0]); },
       remove() { song().clips = song().clips.filter((c) => !selected.has(c.id)); selected.clear(); changed(); },
     };
 
     function split(clip, tick) {
-      const done = tick - clip.start, rest = { ...clip, id: P.newId('c'), start: tick };
+      const before = { ...clip }, end = clip.start + length(clip), rest = { ...clip, id: P.newId('c') };
       delete rest.fadeIn; delete clip.fadeOut;
-      if (!clip.audio) {
-        rest.length = clip.length - done;
-        rest.offset = (clip.offset + done) % P.sourceTicks(app.project(), clip);
-        clip.length = done;
-      } else {
-        const seconds = done * P.secondsPerTick(app.project());
-        Object.assign(rest, { from: clip.from + seconds, seconds: clip.seconds - seconds });
-        clip.seconds = seconds;
-      }
+      reshape(clip, before, clip.start, tick - clip.start);
+      reshape(rest, before, tick, end - tick);
       song().clips.push(rest);
     }
 
@@ -498,17 +556,14 @@
       const spt = P.secondsPerTick(app.project()), left = drag.mode === 'left';
       const edge = left ? main.start : main.start + length(main), by = snapTo(edge + raw) - edge;
       for (const c of chosen()) {
-        const o = drag.originals.get(c.id), size = length(o), least = Math.min(STEP, size);
-        if (left) {
-          let d = Math.min(size - least, Math.max(by, -o.start));
-          if (o.audio) d = Math.max(d, -o.from / spt);
-          c.start = o.start + d;
-          if (!o.audio) {
-            const whole = P.sourceTicks(app.project(), o);
-            Object.assign(c, { length: size - d, offset: (((o.offset + d) % whole) + whole) % whole });
-          } else Object.assign(c, { from: Math.max(0, o.from + d * spt), seconds: o.seconds - d * spt });
-        } else if (!o.audio) c.length = Math.max(least, size + by);
-        else c.seconds = Math.min((samples.buffer(o.audio)?.duration ?? o.from + o.seconds) - o.from, Math.max(least, size + by) * spt);
+        const o = drag.originals.get(c.id), size = length(o), least = Math.min(STEP, size), end = o.start + size;
+        let room = Infinity;
+        if (o.audio) {
+          const used = o.seconds * speedOf(o), whole = samples.buffer(o.audio)?.duration ?? o.from + used;
+          room = Math.max(0, left !== isReversed(o) ? o.from : whole - o.from - used) / spt / speedOf(o);
+        }
+        if (left) { const start = Math.max(0, end - size - room, Math.min(end - least, o.start + by)); reshape(c, o, start, end - start); }
+        else reshape(c, o, o.start, Math.min(size + room, Math.max(least, size + by)));
       }
     }
 
@@ -538,7 +593,6 @@
         ...(clip.audio ? [] : [[clip.pattern ? t('Edit pattern') : t('Edit loop'), () => edit(clip)]]),
         [t('Repeat'), TOOLS.repeat],
         ...(tick > clip.start && tick < clip.start + length(clip) ? [[t('Split here'), () => { split(clip, tick); changed(); }]] : []),
-        ...fadeEntries(x, y),
         [t('Copy'), TOOLS.copy],
         [t('Delete'), TOOLS.remove],
       ], x, y);
@@ -608,6 +662,7 @@
     // ---- Wiring ----
 
     document.querySelectorAll('[data-song]').forEach((b) => { b.onclick = TOOLS[b.dataset.song]; });
+    $('block-close').onclick = deselect;
     $('song-loop').onclick = () => { song().loop.on = !song().loop.on; changed(); };
     $('add-track').onclick = () => { song().tracks.push(P.newTrack(song())); changed(); };
     $('zoom').oninput = (e) => {
@@ -640,7 +695,7 @@
     });
 
     return {
-      render, keydown, append, appendLoop, appendJam, showTake, addTake,
+      render, keydown, deselect, append, appendLoop, appendJam, showTake, addTake,
       get cursor() { return cursor; },
       showPlayhead(tick) {
         const head = $('song-playhead');

@@ -8,7 +8,7 @@
   // A take must fit into one imported file, which may be 600 seconds long.
   const LONGEST = 599, FILE_LIMIT = 599.9, SHORTEST = 0.3, FAINT = 0.003, LEAD = 0.5;
   // Everything that could change the project in the middle of a take. The playing surfaces, Record, Play and the tabs stay in use.
-  const LOCKED = '.toolbar, .palette, .editor, .mixer-view, .rack .ruler, .rack #below-rows, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track';
+  const LOCKED = '.toolbar, .palette, .editor, .mixer-view, .rack .ruler, .rack #below-rows, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track, #inspector';
   const DISABLED = ['bpm', 'meter', 'tap', 'metronome', 'undo', 'redo', 'project', 'save', 'export', 'mixer-toggle', 'help', 'record-options'];
 
   // Records drums into the current pattern, notes into the open loop, or the microphone onto the timeline, depending on the workspace.

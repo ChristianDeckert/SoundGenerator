@@ -1181,7 +1181,7 @@
   const SHORTCUTS = [
     [t('Everywhere'), [
       [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
-      [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('Close a menu or window'), 'Esc'], [t('This list'), '?'],
+      [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('Close a menu, window or panel'), 'Esc'], [t('This list'), '?'],
     ]],
     [t('Melody'), [
       [t('Play notes'), 'A – L', 'W E', 'T Y U'], [t('Add a note'), t('Click')], [t('Move a note'), t('Drag')], [t('Change its length'), t('Drag its right edge')], [t('Delete notes'), t('Right-click')],
@@ -1222,7 +1222,8 @@
     e.stopPropagation();
     if (e.repeat) return;
     if (!$('menu').hidden) dismissMenu();
-    else document.querySelector('dialog[open]')?.close();
+    else if (document.querySelector('dialog[open]')) document.querySelector('dialog[open]').close();
+    else if (tab === 'song' && !recorder.active) songView.deselect();
   }, true);
   window.addEventListener('keydown', (e) => {
     const file = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && { s: projects.save, o: projects.browse }[e.key.toLowerCase()];

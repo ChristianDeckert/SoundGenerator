@@ -6,6 +6,7 @@
   const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
   const M = node ? require('./melody.js') : root.DrumMelody;
   const { t } = node ? require('./i18n.js') : root.DrumText;
+  const { BLOCK_EFFECTS } = node ? require('./blockfx.js') : root.DrumBlockEffects;
 
   const PPQ = 96;
   const Q = PPQ, E = PPQ / 2;
@@ -279,11 +280,11 @@
     return low + ((high - low) * (seconds - from)) / (to - from);
   }
 
-  // `into`: ticks since the start of the block, whose `envelope` applies.
-  function songEvents(project) {
+  // `into`: ticks since the start of the block, whose `envelope` applies. `wanted` picks blocks, here and in the next two functions.
+  function songEvents(project, wanted = () => true) {
     const out = [], parts = new Map();
     for (const clip of project.song.clips) {
-      const track = clip.pattern && trackPlays(project, clip.track);
+      const track = clip.pattern && wanted(clip) && trackPlays(project, clip.track);
       if (!track) continue;
       const pattern = patternOf(project, clip), size = patternTicks(pattern), envelope = envelopeOf(project, clip);
       if (!parts.has(pattern)) parts.set(pattern, events(project, pattern));
@@ -296,13 +297,13 @@
     return out.sort((a, b) => a.tick - b.tick || a.at - b.at);
   }
 
-  const songAudio = (project) => project.song.clips.filter((c) => c.audio).map((clip) => ({ clip, track: trackPlays(project, clip.track) })).filter((c) => c.track);
+  const songAudio = (project, wanted = () => true) => project.song.clips.filter((c) => c.audio && wanted(c)).map((clip) => ({ clip, track: trackPlays(project, clip.track) })).filter((c) => c.track);
 
   // One entry for each time a loop is played. `from` is where it starts inside the loop. `length` is set when the block ends before the loop does.
-  function songLoops(project) {
+  function songLoops(project, wanted = () => true) {
     const out = [];
     for (const clip of project.song.clips) {
-      const track = clip.loop && trackPlays(project, clip.track);
+      const track = clip.loop && wanted(clip) && trackPlays(project, clip.track);
       if (!track) continue;
       const loop = loopOf(project, clip), size = loopTicks(loop), end = clip.start + clip.length, envelope = envelopeOf(project, clip);
       for (let at = clip.start - clip.offset; at < end; at += size) {
@@ -422,13 +423,14 @@
     const tracks = new Set(song.tracks.map((k) => k.id)), patterns = new Set(p.patterns.map((k) => k.id)), loops = new Set(p.loops.map((k) => k.id));
     check(texts(song.audio, 'id', 'name') && (song.solo === null || tracks.has(song.solo)), 'song audio');
     const audio = samplesIn(p), fadeOk = (f) => f === undefined || (f !== null && within(f.size, 0, 1e7) && Object.hasOwn(FADE_CURVES, f.curve));
-    check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && fadeOk(c.fadeIn) && fadeOk(c.fadeOut) && (c.pattern || c.loop
+    const effectsOk = (list) => list === undefined || (Array.isArray(list) && list.length > 0 && new Set(list).size === list.length && list.every((e) => typeof e === 'string' && Object.hasOwn(BLOCK_EFFECTS, e)));
+    check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && fadeOk(c.fadeIn) && fadeOk(c.fadeOut) && effectsOk(c.effects) && (c.pattern || c.loop
       ? (c.loop ? loops.has(c.loop) : patterns.has(c.pattern)) && within(c.length, 1, 1e7) && within(c.offset, 0, 1e7)
       : audio.has(c.audio) && within(c.seconds, 0.001, 3600) && within(c.from, 0, 3600))), 'song blocks');
     return p;
   }
 
-  const api = { uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, jamEvents, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

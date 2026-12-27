@@ -110,13 +110,6 @@
       <label class="field" data-hint="Zoom: see more of the song at once, or more detail">Zoom <input type="range" id="zoom" min="6" max="90"></label>
       <span class="rule"></span>
       <button id="song-loop" aria-pressed="false" title="Drag in the ruler to choose the section">Loop section</button>
-      <div class="group" id="block-tools">
-        <button data-song="repeat" data-hint="Put a copy right behind the selected blocks">Repeat</button>
-        <button data-song="split" data-hint="Cut the selected blocks in two at the start marker">Split</button>
-        <button data-song="fade" aria-haspopup="menu" title="Fade the selected blocks in or out">Fade</button>
-        <button data-song="copy" data-hint="Remember the selected blocks, so you can paste them">Copy</button>
-        <button data-song="remove" data-hint="Delete the selected blocks. Undo brings them back">Delete</button>
-      </div>
       <button data-song="paste" data-hint="Put the copied blocks at the start marker">Paste</button>
       <span class="spacer"></span>
     </div>
@@ -128,6 +121,15 @@
         <button id="add-track" class="quiet add" data-hint="Add an empty row for more blocks">+ Add track</button>
         <div id="song-playhead" hidden></div>
       </div></div>
+      <aside id="inspector" aria-label="Selected block" hidden>
+        <div class="title"><h2 id="block-name"></h2><button id="block-close" class="quiet" aria-label="Close" title="Close and select nothing (Esc)">×</button></div>
+        <p id="block-info"></p>
+        <div class="pair"><button data-song="edit" data-hint="Open the beat or melody of this block">Edit</button><button data-song="repeat" data-hint="Put a copy right behind the selected blocks">Repeat</button><button data-song="split" data-hint="Cut the selected blocks in two at the start marker">Split</button><button data-song="copy" data-hint="Remember the selected blocks, so you can paste them">Copy</button><button data-song="remove" data-hint="Delete the selected blocks. Undo brings them back">Delete</button></div>
+        <h3>Effects</h3>
+        <div class="pair" id="block-effects"></div>
+        <h3>Fade</h3>
+        <div id="block-fades"></div>
+      </aside>
     </div>
     <p id="song-hint">Choose a pattern or loop from the list, then click on a track to place it.</p>
   </section>
@@ -262,6 +264,7 @@
 <script src="js/beats.js"></script>
 <script src="js/wav.js"></script>
 <script src="js/melody.js"></script>
+<script src="js/blockfx.js"></script>
 <script src="js/project.js"></script>
 <script src="js/exports.js"></script>
 <script src="js/take.js"></script>
@@ -269,6 +272,7 @@
 <script src="js/instruments.js"></script>
 <script src="js/loops.js"></script>
 <script src="js/samples.js"></script>
+<script src="js/blocks.js"></script>
 <script src="js/player.js"></script>
 <script src="library/index.js"></script>
 <script src="js/library.js"></script>

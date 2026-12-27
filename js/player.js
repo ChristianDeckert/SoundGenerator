@@ -178,9 +178,12 @@
       variation: P.isSample(row) ? 0 : variation,
     });
 
-    // What a scope contains: 'pattern', 'loop' (the current loop alone), 'jam' (loops and beat together) or 'song'.
-    const eventsOf = (scope) => ({ pattern: () => P.events(getProject(), getPattern()), loop: () => [], jam: () => P.jamEvents(getProject(), extra.include), song: () => P.songEvents(getProject()) })[scope]();
-    const passesOf = (scope) => ({ pattern: () => [], loop: () => P.loopPasses(getProject()), jam: () => P.jamPasses(getProject(), extra.include), song: () => P.songLoops(getProject()) })[scope]();
+    const blocks = root.createBlocks({ sounds, samples, loops, hasAudio, spec, humanized, onReady: refreshLoops });
+    const plain = (clip) => !clip.effects;
+
+    // What a scope contains, without song blocks that have effects: 'pattern', 'loop' (the current loop alone), 'jam' (loops and beat together) or 'song'.
+    const eventsOf = (scope) => ({ pattern: () => P.events(getProject(), getPattern()), loop: () => [], jam: () => P.jamEvents(getProject(), extra.include), song: () => P.songEvents(getProject(), plain) })[scope]();
+    const passesOf = (scope) => ({ pattern: () => [], loop: () => P.loopPasses(getProject()), jam: () => P.jamPasses(getProject(), extra.include), song: () => P.songLoops(getProject(), plain) })[scope]();
 
     // First takes of everything come before second takes, so playback can start early.
     function warm(scope = 'pattern') {
@@ -193,7 +196,7 @@
       const jobs = Array.from({ length: VARIATIONS }, (_, v) => [...needed.values()].map(([row, layer]) => sounds.get(spec(row, layer, v))));
       Promise.all(jobs.flat()).catch(onError);
       const melodic = Promise.all([...new Set(passesOf(scope).map((x) => x.loop))].map((l) => loops.get(l)));
-      return Promise.all([...jobs[0], melodic]);
+      return Promise.all([...jobs[0], melodic, ...(scope === 'song' ? blocks.all(getProject()).map((b) => b.entry.done) : [])]);
     }
 
     function nextTake(row) {
@@ -300,20 +303,33 @@
     // Starts an audio clip or one pass of a loop. `late` is how many seconds of it are already over.
     function startItem(item, late, when) {
       const { loop, clip, track } = item, buffer = loop ? loops.ready(loop) : samples.buffer(clip.audio);
-      if (!buffer) return loop ? undefined : onMissing(null, clip);
+      if (buffer) startPiece(item, buffer, loop ? channel(loop) : trackChannel(track), late, when); else if (!loop) onMissing(null, clip);
+    }
+
+    function startBlock(item, late, when) {
+      const { clip, entry, track } = item, { rows, loops: melodic } = getProject();
+      if (entry.missing) onMissing(null, clip);
+      for (const { id, buffer } of blocks.ready(item) ?? []) {
+        const source = clip.audio ? track : (clip.loop ? melodic : rows).find((s) => s.id === id);
+        if (source) startPiece(item, buffer, clip.audio ? trackChannel(track) : channel(source), late, when);
+      }
+    }
+
+    function startPiece(item, buffer, out, late, when) {
       const offset = item.from + late, whole = buffer.duration - offset, seconds = Math.min(whole, (item.length ?? Infinity) - late);
       if (seconds <= EDGE * 2) return;
       const at = Math.max(when, audio.currentTime), source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio, { gain: item.level });
-      // A loop played from its first note keeps its full attack, and one played to its end rings out.
-      if (clip || offset > 0) {
+      // A loop or a rendered block played from its first note keeps its full attack, and one played to its end rings out.
+      const cut = item.clip && !item.entry;
+      if (cut || offset > 0) {
         gain.gain.setValueAtTime(0, at);
         gain.gain.linearRampToValueAtTime(item.level, at + EDGE);
       }
-      if (clip || seconds < whole) {
+      if (cut || seconds < whole) {
         gain.gain.setValueAtTime(item.level, at + seconds - EDGE);
         gain.gain.linearRampToValueAtTime(0, at + seconds);
       }
-      faded(source.connect(gain), item.envelope, item.into + late, at).connect((loop ? channel(loop) : trackChannel(track)).gain);
+      faded(source.connect(gain), item.envelope, item.into + late, at).connect(out.gain);
       begin(source, at, offset, seconds);
       const voice = { source, gain };
       clipVoices.add(voice);
@@ -323,17 +339,18 @@
     function itemsOf(project) {
       const spt = P.secondsPerTick(project);
       return [
-        ...P.songAudio(project).map(({ clip, track }) => ({ clip, track, start: clip.start, from: clip.from, length: clip.seconds, level: 1, envelope: P.envelopeOf(project, clip), into: 0 })),
-        ...P.songLoops(project).map((x) => ({ ...x, from: x.from * spt, into: x.into * spt, length: x.length === null ? null : x.length * spt })),
+        ...blocks.all(project).map(({ clip, track, entry }) => ({ clip, track, entry, start: clip.start, from: 0, length: P.clipTicks(project, clip) * spt, level: clip.audio ? 1 : track.volume, envelope: P.envelopeOf(project, clip), into: 0 })),
+        ...P.songAudio(project, plain).map(({ clip, track }) => ({ clip, track, start: clip.start, from: clip.from, length: clip.seconds, level: 1, envelope: P.envelopeOf(project, clip), into: 0 })),
+        ...P.songLoops(project, plain).map((x) => ({ ...x, from: x.from * spt, into: x.into * spt, length: x.length === null ? null : x.length * spt })),
       ];
     }
 
     const within = (list, from, to) => list.filter((x) => x.tick >= from && x.tick < to);
 
     function songPlan(project) {
-      const items = itemsOf(project), events = P.songEvents(project), { loop, meter } = project.song;
+      const items = itemsOf(project), events = P.songEvents(project, plain), { loop, meter } = project.song;
       return {
-        signature: items.map((x) => [x.clip, x.track?.id, x.loop?.id, x.start, x.from, x.length, x.level, x.envelope]), meter,
+        signature: items.map((x) => [x.clip, x.entry?.key, x.track?.id, x.loop?.id, x.start, x.from, x.length, x.level, x.envelope]), meter,
         range: loop.on && !extra.straight ? loop : null, end: extra.straight ? Infinity : P.songTicks(project),
         events: (from, to) => within(events, from, to),
         starts: (from, to) => items.filter((x) => x.start >= from && x.start < to),
@@ -390,11 +407,11 @@
         const timeOf = (t) => nextTime + (t - tick) * spt;
         if (resync) {
           stopClips(nextTime);
-          for (const item of plan.running(tick)) startItem(item, (tick - item.start) * spt, nextTime);
+          for (const item of plan.running(tick)) (item.entry ? startBlock : startItem)(item, (tick - item.start) * spt, nextTime);
           resync = false;
         }
         for (const e of plan.events(tick, next)) playNote(e, timeOf(e.tick), spt);
-        for (const item of plan.starts(tick, next)) startItem(item, 0, timeOf(item.start));
+        for (const item of plan.starts(tick, next)) (item.entry ? startBlock : startItem)(item, 0, timeOf(item.start));
         for (const { note, at } of overdub?.due(tick, next) ?? []) repeatNote(note, timeOf(at + P.loopSwing(project, note.tick)), note.l * spt);
         if (ticking(project) && plan.meter) for (const beat of P.beatsIn(plan.meter, tick, next)) click(timeOf(beat.tick), beat.bar);
         mark({ time: nextTime, tick, at: tick, spt });
@@ -586,7 +603,15 @@
       };
       const passes = await Promise.all(passesOf(scope).map((x) => melodic(x.loop, x)));
       if (scope !== 'song') return [...drums, ...passes];
-      return [...drums, ...passes, ...P.songAudio(project).map(({ clip, track }) => {
+      const rendered = await Promise.all(blocks.all(project).map(async ({ clip, track, entry }) => {
+        if (entry.missing) throw new Error('an imported audio file is missing. Replace or delete it first');
+        await entry.done;
+        return entry.parts.map(({ id, buffer }) => {
+          const source = clip.audio ? null : (clip.loop ? project.loops : project.rows).find((s) => s.id === id), { mixer, pan } = source ?? track;
+          return { mixer, pan, name: nameOf(source, clip), seconds: clip.start * spt, gain: track.volume * (source?.volume ?? 1), left: buffer.getChannelData(0), right: buffer.getChannelData(1), envelope: P.envelopeOf(project, clip), into: 0 };
+        });
+      }));
+      return [...drums, ...passes, ...rendered.flat(), ...P.songAudio(project, plain).map(({ clip, track }) => {
         const buffer = samples.buffer(clip.audio);
         if (!buffer) throw new Error('an imported audio file is missing. Replace or delete it first');
         return { mixer: track.mixer, name: nameOf(null, clip), seconds: clip.start * spt, gain: track.volume, left: buffer.getChannelData(0), right: buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0), from: Math.round(clip.from * SR), count: Math.round(clip.seconds * SR), fadeIn: true, fadeOut: true, envelope: P.envelopeOf(project, clip), into: 0 };
