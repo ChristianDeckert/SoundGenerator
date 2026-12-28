@@ -1362,29 +1362,29 @@
   document.addEventListener('focusin', (e) => showHint(e.target));
 
   const typing = (el) => el.matches('input:not([type=range]):not([type=checkbox]), textarea') || (el.matches('select') && el === document.activeElement);
-  // A dropdown gives the focus back once its list was used, so that the next key plays. Reached with Tab, it keeps the focus while the arrow keys step through a closed list.
-  const canSeeOpen = CSS.supports('selector(select:open)');
-  const openList = () => canSeeOpen && document.activeElement.matches('select:open');
-  let pointerUsed = false, listOpened = false;
-  function leaveDropdown() {
-    const el = document.activeElement;
-    if (!el.matches('select') || el.closest('dialog')) return false;
-    el.blur();
-    return true;
-  }
-  window.addEventListener('pointerdown', () => { pointerUsed = true; }, true);
+  // A dropdown gives the focus back once its list was used, so that the next key plays. Reached with Tab, it keeps the focus while keys step through the closed list.
+  // Safari leaves out pointer events after its list was open, so nothing here may depend on seeing a click.
+  let byTab = false, steppedAt = -Infinity;
+  const inDropdown = () => document.activeElement.matches('select') && !document.activeElement.closest('dialog');
+  for (const type of ['pointerdown', 'mousedown']) window.addEventListener(type, () => { byTab = false; }, true);
   window.addEventListener('keydown', (e) => {
     if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-    listOpened = openList();
-    if (listOpened) return;
-    // macOS sends no more keys once the list is open, so look right after the key that may have opened it.
-    setTimeout(() => { listOpened ||= openList(); });
+    if (e.key === 'Tab') { byTab = true; return; }
+    if (!inDropdown() || (CSS.supports('selector(select:open)') && document.activeElement.matches(':open'))) return;
+    if (byTab) { steppedAt = performance.now(); return; }
     // Closing the list without a new value fires no event, so the focus is only given back at the next key.
-    if (pointerUsed && e.key !== 'Tab' && leaveDropdown() && !e.metaKey && !e.ctrlKey && !/^F\d+$/.test(e.key)) e.preventDefault();
-    pointerUsed = false;
+    document.activeElement.blur();
+    if (!e.metaKey && !e.ctrlKey && !/^F\d+$/.test(e.key)) e.preventDefault();
   }, true);
   // Before the handler of the dropdown: a redraw or a dialog it opens would give the focus back to it.
-  window.addEventListener('change', (e) => { if (e.target.matches('select') && (pointerUsed || listOpened)) leaveDropdown(); }, true);
+  window.addEventListener('change', (e) => {
+    const el = e.target;
+    // A key changes a closed list at once. A choice from an open one takes longer.
+    if (!el.matches('select') || el.closest('dialog') || (byTab && performance.now() - steppedAt < 100)) return;
+    el.blur();
+    // Some browsers focus the dropdown only after its list has closed.
+    setTimeout(() => { if (document.activeElement === el) el.blur(); });
+  }, true);
   // Escape closes the topmost menu or window, one per press. The browser never gets it: it would also leave full screen or empty a search field.
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.isComposing) return;
