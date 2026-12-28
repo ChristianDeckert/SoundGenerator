@@ -132,7 +132,9 @@
     return out;
   }
 
-  const api = { SECTIONS, SETTINGS, PRESETS, MAIN: ['cutoff', 'resonance', 'detune', 'attack', 'release'], swingSeconds, settingsOf, valid, arpeggiate };
+  // The knobs every instrument has that this one replaces by its own.
+  const REPLACED = ['brightness', 'ring'];
+  const api = { SECTIONS, SETTINGS, PRESETS, REPLACED, MAIN: ['cutoff', 'resonance', 'detune', 'attack', 'release'], swingSeconds, settingsOf, valid, arpeggiate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumSynth = api;
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -116,9 +116,10 @@
 
       function refresh() {
         const ready = M.hasSynth(loop.instrument) ? Object.keys(M.MAKERS[loop.instrument].PRESETS) : [''];
+        const { GROUPS, PRESETS } = M.MAKERS[loop.instrument] ?? {}, grouped = GROUPS ? Object.entries(GROUPS).map(([id, name]) => [t(name), ready.filter((preset) => PRESETS[preset].group === id)]) : [[t('Ready-made'), ready]];
         const base = baseOf(loop), own = isChanged(loop), sounds = kept(), other = (item) => { const [{ instrument }] = item.project.loops; return instrument === loop.instrument ? '' : ` · ${nameOf(instrument)}`; };
         select.replaceChildren(...(sounds.length ? [group(`★ ${t('Favorites')}`, sounds.map((item) => [`own:${item.id}`, item.name + other(item)]))] : []),
-          group(t('Ready-made'), ready.map((preset) => [`ready:${preset}`, nameOf(loop.instrument, preset)])));
+          ...grouped.map(([label, presets]) => group(label, presets.map((preset) => [`ready:${preset}`, nameOf(loop.instrument, preset)]))));
         select.value = base.item ? `own:${base.item.id}` : `ready:${base.preset ?? ''}`;
         if (own) select.selectedOptions[0].textContent = t('Changed: {name}', { name: base.name });
         select.title = select.selectedOptions[0].textContent;

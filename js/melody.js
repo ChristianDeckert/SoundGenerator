@@ -3,7 +3,7 @@
 
   const node = typeof module !== 'undefined' && module.exports;
   // The instruments whose sound can be set in detail, with their settings and ready-made sounds.
-  const MAKERS = { romanesco: node ? require('./synthsettings.js') : root.DrumSynth, kohlrabi: node ? require('./keysettings.js') : root.DrumKeys };
+  const MAKERS = { romanesco: node ? require('./synthsettings.js') : root.DrumSynth, kohlrabi: node ? require('./keysettings.js') : root.DrumKeys, jalapeno: node ? require('./guitarsettings.js') : root.DrumGuitar };
 
   const STEP = 24, BEAT = 96;
   const KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -27,7 +27,7 @@
     acid: { name: 'Acid synth', family: 'synth', gm: 87 }, syncLead: { name: 'Sync lead', family: 'synth', gm: 84 }, chip: { name: '8-bit', family: 'synth', gm: 80 },
     polySynth: { name: 'Eighties synth', family: 'synth', gm: 90 }, choir: { name: 'Choir', family: 'synth', gm: 91 }, darkPad: { name: 'Dark pad', family: 'synth', gm: 95 },
     warmPad: { name: 'Warm pad', family: 'synth', gm: 89 }, synthPluck: { name: 'Pluck', family: 'synth', gm: 84 }, synthBell: { name: 'Bell', family: 'synth', gm: 98 },
-    romanesco: { name: 'Romanesco', family: 'synth', gm: 81 }, kohlrabi: { name: 'Kohlrabi', family: 'keys', gm: 0 },
+    romanesco: { name: 'Romanesco', family: 'synth', gm: 81 }, kohlrabi: { name: 'Kohlrabi', family: 'keys', gm: 0 }, jalapeno: { name: 'Jalapeño', family: 'guitar', gm: 27 },
   };
   const FAMILIES = { keys: 'Keys', guitar: 'Guitar', strings: 'Strings', bass: 'Bass', synth: 'Synth' };
   // `middle`: the center of an empty piano roll. `typed`: the note of the A key.
@@ -252,6 +252,18 @@
     funk: { family: 'guitar', name: 'Funk scratches', write(c) {
       const line = choose(c, 'D.mUm.mUm.D.mUmU', 'mUm.D.mUmUD.m.mU', 'D.D.mUmUm.mUD.mU');
       c.strums(c.energy < 0.4 ? line.replace(/m/g, '.') : line, 3, 0.8);
+    } },
+    solo: { family: 'guitar', name: 'Guitar solo', write(c) {
+      const rng = random(c.seed + c.bar * 101), scale = c.minor ? [0, 3, 5, 7, 10, 12, 15] : [0, 2, 4, 7, 9, 12, 14], root = c.riffRoot + 12, last = c.bar % 4 === 3;
+      const line = last ? choose(c, 'X..x..X.........', 'X.x.x...X.......') : c.energy < 0.4 ? choose(c, 'X.....x.X.......', 'X...x...X.....x.') : c.energy < 0.7 ? choose(c, 'X..x..x.X...x.x.', '..x.x.X...x.X...', 'X...x.x.X..x..x.') : choose(c, 'X.xxx.x.X.xxx.x.', 'xxX.xxX.xxX.x.x.', 'X..xxxX...x.xxxx');
+      let at = 2 + Math.floor(rng() * 4);
+      held(line).forEach(([s, l, ch], i, all) => {
+        // Every phrase ends on a tone of the chord.
+        if (i) at += (rng() < 0.55 ? -1 : 1) * (rng() < 0.75 ? 1 : 2);
+        if (last && i === all.length - 1) at = choose(c, 0, 3, 5);
+        at = at < 0 ? 1 : at > 6 ? 5 : at;
+        c.add(s, l * 0.96, root + scale[at], LOUD[ch] - 2);
+      });
     } },
     guitarSkank: { family: 'guitar', name: 'Reggae upstrokes', write(c) { for (const s of c.energy > 0.6 ? [2, 6, 10, 14] : [4, 12]) c.strum(s, 1, 100, true, 3); } },
 
@@ -499,6 +511,10 @@
     ['Wobble bass', 'romanesco', 'growls', 'darkRock', 5, 4, 140, 'wobble'], ['Squelchy bass', 'romanesco', 'acidLine', 'groove', 9, 4, 126, 'squelch'], ['Slow sunrise', 'romanesco', 'wide', 'emotional', 2, 4, 76, 'sunrise'],
     ['Grand ballad', 'kohlrabi', 'ballad', 'emotional', 0, 4, 80, 'grand'], ['Rainy window', 'kohlrabi', 'arpeggio', 'minorBallad', 9, 4, 72, 'felt'], ['Late-night keys', 'kohlrabi', 'soul', 'jazz', 5, 4, 84, 'lofi'],
     ['Sunday organ', 'kohlrabi', 'soul', 'pop', 7, 4, 92, 'gospel'], ['Glass sky', 'kohlrabi', 'pads', 'emotional', 2, 4, 76, 'glass'], ['Piano in the clouds', 'kohlrabi', 'pads', 'canon', 7, 8, 70, 'dream'],
+    ['Stadium riff', 'jalapeno', 'power', 'classicRock', 4, 4, 124, 'arena'], ['Thrash attack', 'jalapeno', 'chug', 'darkRock', 4, 4, 168, 'thrash'], ['Low and heavy', 'jalapeno', 'heavy', 'darkRock', 2, 4, 110, 'tight'],
+    ['Skate punk', 'jalapeno', 'punk', 'pop', 9, 4, 184, 'punk'], ['Fuzzy riff', 'jalapeno', 'riff', 'darkRock', 4, 4, 100, 'sixties'], ['Midnight solo', 'jalapeno', 'solo', 'minorPop', 9, 8, 96, 'singing'],
+    ['Slow blues solo', 'jalapeno', 'solo', 'blues', 9, 12, 76, 'bluesSolo'], ['Disco scratch', 'jalapeno', 'funk', 'groove', 4, 4, 112, 'funk'], ['Echo garden', 'jalapeno', 'guitarArp', 'emotional', 2, 4, 92, 'floating'],
+    ['Beach surf', 'jalapeno', 'guitarArp', 'minorPop', 4, 4, 150, 'surf'], ['Twelve-string road', 'jalapeno', 'popStrum', 'pop', 7, 4, 104, 'twelve'], ['Latin night', 'jalapeno', 'mambo', 'bachataClassic', 9, 4, 126, 'latin'],
   ].map(([name, instrument, style, progression, key, bars, bpm, preset]) => ({ name, instrument, style, progression, key, bars, bpm, ...(preset && { preset }) }));
   const EMPTY = ['piano', 'steel', 'violin', 'finger', 'sawLead', ...Object.keys(MAKERS)].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
   // Romanesco can be a bass as well.
@@ -514,12 +530,13 @@
     bass808: { drive: 0.3, space: 0 }, reese: { drive: 0.35, space: 0.05 }, sawBass: { drive: 0.4, space: 0.05 }, growl: { drive: 0.4, space: 0.05 }, subBass: { space: 0 },
     megaSaw: { drive: 0.25, chorus: 0.2, space: 0.35 }, hoover: { drive: 0.2, chorus: 0.5, space: 0.3 }, hardLead: { drive: 0.35, chorus: 0.2, space: 0.3 }, acid: { drive: 0.4, space: 0.2 }, syncLead: { drive: 0.2, chorus: 0.25, space: 0.3 },
     chip: { space: 0.05 }, polySynth: { chorus: 0.4, space: 0.3 }, choir: { chorus: 0.35, space: 0.6 }, darkPad: { chorus: 0.4, space: 0.5 },
-    sawLead: { chorus: 0.25, space: 0.3 }, squareLead: { chorus: 0.2, space: 0.25 }, supersaw: { chorus: 0.2, space: 0.35 }, warmPad: { chorus: 0.45, space: 0.5 }, synthPluck: { chorus: 0.15, space: 0.35 }, synthBell: { chorus: 0.2, space: 0.45 }, romanesco: { space: 0.25 },
+    sawLead: { chorus: 0.25, space: 0.3 }, squareLead: { chorus: 0.2, space: 0.25 }, supersaw: { chorus: 0.2, space: 0.35 }, warmPad: { chorus: 0.45, space: 0.5 }, synthPluck: { chorus: 0.15, space: 0.35 }, synthBell: { chorus: 0.2, space: 0.45 }, romanesco: { space: 0.25 }, jalapeno: { space: 0.12 },
   };
   // Every guitar has an amplifier, whose knobs stand in the middle at first. Its Gain is `drive`.
   const AMPS = { none: 'No amp', clean: 'Clean amp', crunch: 'Crunch amp', lead: 'High-gain amp', mega: 'Mega crunch amp', punk: 'Punk amp' };
   const AMP_OF = { clean: 'clean', crunch: 'crunch', metal: 'lead', rock: 'punk' }, AMP_KNOBS = { bass: 0.5, middle: 0.5, treble: 0.5, presence: 0.5 };
-  const hasAmp = (instrument) => INSTRUMENTS[instrument]?.family === 'guitar';
+  // Jalapeño has its amplifier among its own settings.
+  const hasAmp = (instrument) => INSTRUMENTS[instrument]?.family === 'guitar' && !hasSynth(instrument);
   const ampOf = (instrument) => (hasAmp(instrument) ? { amp: AMP_OF[instrument] ?? 'none', ...AMP_KNOBS } : {});
   const hasSynth = (instrument) => Object.hasOwn(MAKERS, instrument);
   const toneOf = (instrument, preset = Object.keys(MAKERS[instrument]?.PRESETS ?? {})[0]) => ({ ...BASE_TONE, ...TONES[instrument], ...ampOf(instrument), ...(hasSynth(instrument) && { synth: MAKERS[instrument].settingsOf(preset) }) });

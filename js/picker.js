@@ -8,13 +8,16 @@
   const INTROS = {
     romanesco: 'A synth you shape yourself. Click a sound to hear it, then turn its knobs.',
     kohlrabi: 'Pianos, organs and pads you mix yourself. Click a sound to hear it, then turn its knobs.',
+    jalapeno: 'A guitar with pedals, amp and speaker. Click a sound to hear it, then build your own.',
   };
+
+  const ABOUT = { romanesco: 'Synth with oscillators and filter', kohlrabi: 'Pianos, organs and pads', jalapeno: 'Guitar with pedals and amp' };
 
   // The list of ready-made loops, together with the loops and sounds the user has kept. A click plays one, the letter keys and the small keyboard try its sound, and the main button adds it.
   // draft(starter) returns { loop, strip, bpm } as it would be added, where strip holds the effects of its channel. There is one list, which moves between the page and the dialog.
   function createPicker({ app, draft, add, typed, press, release, releaseAll }) {
     const { element, player, favorites, soundBox } = app, dialog = $('loop-dialog'), buttons = new Map(), kept = new Map();
-    let chip = Object.keys(M.FAMILIES)[0], chosen = null, playing = null;
+    let chip = Object.keys(M.MAKERS)[0], chosen = null, playing = null;
 
     const isEmpty = (s) => s.style === 'own' && !s.item;
     const isSound = (s) => s.item?.kind === 'sound';
@@ -27,7 +30,10 @@
     const cardOf = (starter) => kept.get(starter) ?? buttons.get(starter);
 
     function show() {
-      for (const b of $('loop-families').children) b.setAttribute('aria-pressed', b.dataset.chip === chip);
+      // There is one box of examples. It opens below the row whose button is chosen, so the other row closes.
+      const row = M.hasSynth(chip) ? $('loop-makers') : $('loop-families');
+      if (row.nextElementSibling !== $('loop-examples')) row.after($('loop-examples'));
+      for (const b of chips) b.setAttribute('aria-pressed', b.dataset.chip === chip);
       let any = false;
       for (const [s, b] of [...kept, ...buttons]) {
         const star = !s.item && !isEmpty(s) && favorites.has('loop', s);
@@ -115,7 +121,7 @@
     }
 
     const keys = root.createListKeys({
-      areas: [dialog, $('loop-empty')], list: $('loop-starters'), above: () => $('loop-families').querySelector('[aria-pressed=true]'), use: take,
+      areas: [dialog, $('loop-empty')], list: $('loop-starters'), above: () => chips.find((b) => b.dataset.chip === chip), use: take,
       choose: (b) => choose([...kept, ...buttons].find(([, x]) => x === b)[0]),
     });
 
@@ -144,11 +150,15 @@
 
     // ---- Wiring ----
 
-    $('loop-families').append(...[...Object.entries(M.FAMILIES).map(([id, name]) => [id, t(name)]), ...Object.keys(M.MAKERS).map((id) => [id, t(M.INSTRUMENTS[id].name)]), ['mine', `★ ${t('Favorites')}`]].map(([id, textContent]) => {
-      const b = element('button', { textContent, onclick: () => { chip = id; show(); } });
+    function chipButton(id, ...content) {
+      const b = element('button', { onclick: () => { chip = id; show(); } }, ...content);
       b.dataset.chip = id;
+      if (id !== 'mine') b.dataset.icon = M.hasSynth(id) ? M.INSTRUMENTS[id].family : id;
       return b;
-    }));
+    }
+    $('loop-makers').append(...Object.keys(M.MAKERS).map((id) => chipButton(id, element('strong', { textContent: t(M.INSTRUMENTS[id].name) }), element('small', { textContent: t(ABOUT[id]) }))));
+    $('loop-families').append(...[...Object.entries(M.FAMILIES).map(([id, name]) => [id, t(name)]), ['mine', `★ ${t('Favorites')}`]].map(([id, name]) => chipButton(id, name)));
+    const chips = [...$('loop-makers').children, ...$('loop-families').children];
     for (const s of [...M.EMPTY, ...M.STARTERS]) {
       const b = card(s);
       buttons.set(s, b);
@@ -159,9 +169,9 @@
     $('loop-rename').onclick = manage(favorites.rename);
     $('loop-delete').onclick = manage(favorites.remove);
     const miniKeys = root.createMiniKeys({ element, place: $('mini-keys'), typed, loop: () => chosen?.loop ?? null, press(...key) { hush(); show(); press(...key); }, release });
-    function open() { place(dialog); show(); dialog.showModal(); $('loop-families').querySelector('[aria-pressed=true]').focus(); }
+    function open() { place(dialog); show(); dialog.showModal(); chips.find((b) => b.dataset.chip === chip).focus(); }
     $('loop-add').onclick = open;
-    for (const [button, maker] of [['synth-add', 'romanesco'], ['keys-add', 'kohlrabi']]) $(button).onclick = () => {
+    for (const [button, maker] of [['synth-add', 'romanesco'], ['keys-add', 'kohlrabi'], ['guitar-add', 'jalapeno']]) $(button).onclick = () => {
       close();
       chip = maker;
       open();

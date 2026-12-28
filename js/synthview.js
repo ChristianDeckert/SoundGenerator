@@ -13,7 +13,7 @@
     const signed = (v) => (v > 0 ? `+${v}` : `${v}`);
     const SHOW = {
       '%': app.percent, ms: (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v < 10 ? v : Math.round(v)} ms`),
-      Hz: (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${v < 20 ? v : Math.round(v)} Hz`), semitones: (v) => t('{n} semitones', { n: signed(v) }), cents: (v) => t('{n} cents', { n: signed(v) }),
+      Hz: (v) => (v >= 1000 ? `${(v / 1000).toFixed(1)} kHz` : `${v < 20 ? v : Math.round(v)} Hz`), semitones: (v) => t('{n} semitones', { n: signed(v) }), cents: (v) => t('{n} cents', { n: signed(v) }), dB: (v) => `${signed(v)} dB`,
     };
 
     // ---- Pictures ----
@@ -72,20 +72,29 @@
       return b;
     }
 
+    // A pedal that is off shows only its name, because turning its knobs would change nothing.
+    function powerSwitch({ power, settings }, owner, s) {
+      const b = toggle(s, owner, power, settings[power]), press = b.onclick, show = () => { b.textContent = t(s[power] ? 'On' : 'Off'); };
+      b.onclick = () => { press(); show(); b.closest('.module').classList.toggle('off', !s[power]); };
+      show();
+      return b;
+    }
+
     const homeOf = (loop) => app.soundBox.baseOf(loop).tone.synth;
 
     function render(loop) {
       const home = homeOf(loop), pictures = [], s = watched(loop.tone.synth, () => { for (const p of pictures) p.draw(loop.tone.synth); });
       const boxes = MAKERS[loop.instrument].SECTIONS.map((section) => {
         const owner = t(section.name), of = (kind) => Object.entries(section.settings).filter(([, x]) => kind(x)), shown = picture(section);
-        const choices = of((x) => x.choices), dials = knobs(s, owner, of((x) => x.max !== undefined), home), toggles = of((x) => x.toggle);
+        const choices = of((x) => x.choices), dials = knobs(s, owner, of((x) => x.max !== undefined), home), toggles = of((x) => x.toggle).filter(([id]) => id !== section.power);
         if (shown) { pictures.push(shown); shown.draw(loop.tone.synth); }
         if (section.tone) dials.append(...toneKnobs(loop).children);
-        const box = element('section', { className: 'module' }, element('h3', { textContent: owner }), ...(shown ? [shown.svg] : []),
+        const box = element('section', { className: `module${section.wide ? ' wide' : ''}` }, section.power ? element('div', { className: 'power' }, element('h3', { textContent: owner }), powerSwitch(section, owner, s)) : element('h3', { textContent: owner }), ...(shown ? [shown.svg] : []),
           ...(choices.length ? [element('div', { className: 'menus' }, ...choices.map(([id, x]) => choice(s, owner, id, x)))] : []),
           dials,
           ...(toggles.length ? [element('div', { className: 'toggles' }, ...toggles.map(([id, x]) => toggle(s, owner, id, x)))] : []));
         box.setAttribute('aria-label', owner);
+        if (section.power) box.classList.toggle('off', !s[section.power]);
         return box;
       });
       app.mixer.replace($('synth-modules'), ...boxes);

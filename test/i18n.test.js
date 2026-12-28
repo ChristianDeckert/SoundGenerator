@@ -6,7 +6,6 @@ const { DE } = require('../js/i18n.js');
 const P = require('../js/project.js');
 const { INSTRUMENTS } = require('../js/engine.js');
 const M = require('../js/melody.js');
-const S = require('../js/synthsettings.js');
 const { TAGS } = require('../js/beats.js');
 const { BLOCK_EFFECTS } = require('../js/blockfx.js');
 
@@ -30,10 +29,11 @@ test('every melodic instrument, style, progression and loop has a German name', 
   assert.deepEqual(missing([...named, ...Object.values(M.FAMILIES), ...TAGS, 'Major', 'Minor']), []);
 });
 
-test('every knob, choice and preset of the synth has a German text', () => {
-  const settings = Object.values(S.SETTINGS);
-  assert.deepEqual(missing([...S.SECTIONS, ...Object.values(S.PRESETS)].map((x) => x.name)), []);
-  assert.deepEqual(missing(settings.flatMap((x) => [x.name, x.hint, ...Object.values(x.choices ?? {})])), []);
+test('every knob, choice, group and preset of the adjustable instruments has a German text', () => {
+  for (const { SECTIONS, SETTINGS, PRESETS, GROUPS = {} } of Object.values(M.MAKERS)) {
+    assert.deepEqual(missing([...SECTIONS, ...Object.values(PRESETS)].map((x) => x.name).concat(Object.values(GROUPS))), []);
+    assert.deepEqual(missing(Object.values(SETTINGS).flatMap((x) => [x.name, x.hint, ...(x.alone ? [x.alone] : []), ...Object.values(x.choices ?? {})])), []);
+  }
 });
 
 test('every text on the page has a German version', () => {

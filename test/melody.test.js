@@ -6,6 +6,7 @@ const X = require('../js/exports.js');
 const { createInstruments } = require('../js/instruments.js');
 const { createSynth } = require('../js/synth.js');
 const { createKeys } = require('../js/keys.js');
+const { createGuitar } = require('../js/guitar.js');
 
 const project = (...names) => {
   const p = P.newProject();
@@ -143,7 +144,7 @@ test('MIDI gives every loop a track of its own next to the drums', () => {
   assert.deepEqual(open, [0, 0, 0]);
 });
 
-const instruments = createInstruments(44100, createSynth, createKeys);
+const instruments = createInstruments(44100, createSynth, createKeys, createGuitar);
 const render = (instrument, notes, more = {}) => instruments.renderLoop({ instrument, tone: { ...M.toneOf(instrument), chorus: 0, space: 0 }, notes, ticks: 192, spt: 60 / 120 / 96, swing: 0, humanize: 0, lfoSeconds: 0.25, ...more });
 
 test('every instrument plays in tune, at a sensible level, and falls silent', () => {
@@ -266,7 +267,7 @@ test('bright high synth notes add no wrong tones', () => {
 });
 
 test('the instruments run on their own, as in the worker', () => {
-  const alone = require('node:vm').runInNewContext(`(${createInstruments})(44100, ${createSynth}, ${createKeys})`), notes = [{ t: 0, l: 40, p: 60, v: 90 }], settings = (id) => ({ instrument: id, tone: M.toneOf(id), notes, ticks: 48, spt: 0.005, swing: 0, humanize: 0, lfoSeconds: 0.25 });
+  const alone = require('node:vm').runInNewContext(`(${createInstruments})(44100, ${createSynth}, ${createKeys}, ${createGuitar})`), notes = [{ t: 0, l: 40, p: 60, v: 90 }], settings = (id) => ({ instrument: id, tone: M.toneOf(id), notes, ticks: 48, spt: 0.005, swing: 0, humanize: 0, lfoSeconds: 0.25 });
   for (const id of Object.keys(M.INSTRUMENTS)) assert.deepEqual([...alone.renderLoop(settings(id)).left.slice(0, 3000)], [...instruments.renderLoop(settings(id)).left.slice(0, 3000)], id);
 });
 

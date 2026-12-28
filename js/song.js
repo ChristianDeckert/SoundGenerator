@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const P = root.DrumProject;
+  const P = root.DrumProject, { INSTRUMENTS } = root.DrumMelody;
   const { t } = root.DrumText;
   const { BLOCK_EFFECTS, toggleEffect, settingOf, sharedSweep, speedOf, isReversed } = root.DrumBlockEffects;
   const $ = (id) => document.getElementById(id);
@@ -76,8 +76,9 @@
     }
 
     function renderPalette() {
-      const item = (kind, id, name, menu) => {
+      const item = (kind, id, name, menu, icon) => {
         const b = element('button', { className: `source ${kind}`, textContent: name, title: name });
+        if (icon) b.dataset.icon = icon;
         b.dataset.hint = t(kind === 'audio' ? 'Click it, then click on a track. Or drag it there' : 'Click it, then click on a track. Or drag it there. Double-click to edit it');
         b.setAttribute('aria-pressed', isBrush(kind, id));
         b.onpointerdown = (e) => startPaletteDrag(e, { kind, id });
@@ -100,7 +101,7 @@
           [t('Rename'), () => app.renamePattern(p)],
         ])),
         ...(app.project().loops.length ? [element('h3', { textContent: t('Melody') })] : []),
-        ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)], [t('Rename'), async () => { await app.loopView.rename(l); render(); }]])),
+        ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)], [t('Rename'), async () => { await app.loopView.rename(l); render(); }]], INSTRUMENTS[l.instrument].family)),
         element('h3', { textContent: t('Audio') }),
         ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a beat row'), () => {}]] : [
           [t('Rename'), async () => { const name = await app.askName(t('Rename audio'), a.name); if (name) { a.name = name; commit(); render(); } }],

@@ -59,6 +59,8 @@
   const SETTINGS = Object.assign({}, ...SECTIONS.map((s) => s.settings));
   // The knobs that matter most, for places without room for all.
   const MAIN = ['brightness', 'touch', 'ring', 'attack', 'release', 'movement'];
+  // The knobs every instrument has that this one replaces by its own.
+  const REPLACED = ['brightness', 'ring'];
 
   // The first preset has every setting; the others only name what they change.
   const PRESETS = {
@@ -97,7 +99,7 @@
   // The General MIDI instrument that comes closest: the one of the loudest of the four sounds.
   const gmOf = (s) => [[s.piano, 0], [s.tines, 4], [s.organ, s.organType === 'pipe' ? 19 : 16], [s.pad, 89]].reduce((a, b) => (b[0] > a[0] ? b : a))[1];
 
-  const api = { gmOf, SECTIONS, SETTINGS, PRESETS, MAIN, swingSeconds, settingsOf, valid };
+  const api = { gmOf, SECTIONS, SETTINGS, PRESETS, MAIN, REPLACED, swingSeconds, settingsOf, valid };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumKeys = api;
 })(typeof self !== 'undefined' ? self : globalThis);

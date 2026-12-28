@@ -8,7 +8,7 @@
   // Renders melodic loops in the background and keeps the newest version of each. While a changed loop is
   // still rendering, `ready` returns the previous version, so playback goes on.
   function createLoops({ getProject, onReady, onError }) {
-    const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth}, ${root.createKeys});
+    const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth}, ${root.createKeys}, ${root.createGuitar});
       onmessage = ({ data }) => {
         try {
           const { left, right } = instruments.renderLoop(data);
@@ -16,7 +16,7 @@
         } catch (error) { postMessage({ error: error.message }); }
       };`;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    const { SOUNDS } = root.createInstruments(SR, root.createSynth, root.createKeys);
+    const { SOUNDS } = root.createInstruments(SR, root.createSynth, root.createKeys, root.createGuitar);
 
     // One worker that asks `next` for a job whenever it is free.
     function createWorker(next) {

@@ -128,6 +128,7 @@
     function renderList() {
       app.keepFocus($('loop-list'), () => $('loop-list').replaceChildren(...project().loops.map((l) => {
         const b = element('button', { className: `source${M.hasSynth(l.instrument) ? ' synth' : ''}`, textContent: l.name, title: t('{name}. Double-click to rename, right-click for options', { name: l.name }) });
+        b.dataset.icon = M.INSTRUMENTS[l.instrument].family;
         b.setAttribute('aria-pressed', l.id === project().loop);
         // The first click redraws the list, so a dblclick event would never reach this button.
         b.onclick = (e) => { if (e.detail === 2) rename(l); else open(l); };
@@ -280,7 +281,7 @@
       { id: 'space', label: 'Room', hint: 'puts the instrument into a room, from dry to spacious' },
     ];
     // The Gain of an amplifier is the same setting as Grit, and the synth has its own knobs for brightness and length.
-    const hasTone = (l, id) => !(M.hasAmp(l.instrument) ? ['drive'] : M.hasSynth(l.instrument) ? ['brightness', 'ring'] : []).includes(id);
+    const hasTone = (l, id) => !(M.hasAmp(l.instrument) ? ['drive'] : M.hasSynth(l.instrument) ? M.MAKERS[l.instrument].REPLACED : []).includes(id);
     function renderLoop(l) {
       $('loop-name').textContent = l.name;
       $('loop-info').textContent = `${M.KEYS[l.key]} ${majorMinor(l.mode)}`;

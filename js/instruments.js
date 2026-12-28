@@ -1,6 +1,6 @@
 // Piano, guitar, string, bass and synth sounds. Self-contained, because its source text is also run inside a worker.
-// createSynth, createKeys: what plays the instruments whose sound is set in detail.
-function createInstruments(SR, createSynth, createKeys) {
+// createSynth, createKeys, createGuitar: what plays the instruments whose sound is set in detail.
+function createInstruments(SR, createSynth, createKeys, createGuitar) {
   'use strict';
 
   const TAU = Math.PI * 2;
@@ -591,10 +591,10 @@ function createInstruments(SR, createSynth, createKeys) {
     polySynth: { play: polySynth, release: 0.11, level: 0.083, sustained: true }, choir: { play: choir, release: 0.35, level: 0.089, sustained: true, late: 0.25 }, darkPad: { play: darkPad, release: 0.5, level: 0.086, sustained: true, late: 0.3 },
     sawBass: { play: sawBass, release: 0.03, level: 0.17, sustained: true, centered: true }, growl: { play: growl, release: 0.03, level: 0.17, sustained: true, centered: true }, subBass: { play: subBass, release: 0.05, level: 0.165, sustained: true },
     warmPad: { play: warmPad, release: 0.4, level: 0.089, sustained: true, late: 0.25 }, synthPluck: { play: synthPluck, release: 0.12, level: 0.105, sustained: true }, synthBell: { play: synthBell, release: 0.3, level: 0.1, sustained: true },
-    romanesco: { synth: true, level: 0.085, centered: true }, kohlrabi: { synth: true, level: 0.085, centered: true },
+    romanesco: { synth: true, level: 0.085, centered: true }, kohlrabi: { synth: true, level: 0.085, centered: true }, jalapeno: { synth: true, level: 0.085, centered: true },
   };
 
-  const cache = new Map(), makers = { romanesco: createSynth(SR), kohlrabi: createKeys(SR) };
+  const cache = new Map();
 
   function noteSound(id, pitch, layer, mute, take, tone, seconds) {
     const key = [id, pitch, layer, mute, take, tone.brightness, tone.ring].join('/');
@@ -617,15 +617,17 @@ function createInstruments(SR, createSynth, createKeys) {
   }
 
   // Twice the sample rate while distorting, so the added overtones do not fold back as wrong notes.
-  function rockAmp(x, drive) {
+  // `cab`: another loudspeaker than its own.
+  function rockAmp(x, drive, take, cab) {
     const gain = 5 * 14 ** drive, y = new Float32Array(x.length * 2), rate = SR * 2;
     filter(x, 'high', 140); filter(x, 'peak', 800, 0.7, 4);
     for (let i = 0; i < x.length; i++) { y[2 * i] = x[i]; y[2 * i + 1] = (x[i] + (x[i + 1] ?? 0)) / 2; }
     for (let i = 0; i < y.length; i++) y[i] = Math.tanh(y[i] * gain + 0.12) - 0.119;
     filter(y, 'high', 60, 0.707, 0, rate);
     for (let i = 0; i < y.length; i++) y[i] = Math.tanh(y[i] * (1.2 + drive * 1.8));
-    filter(y, 'low', 4700, 0.9, 0, rate); filter(y, 'low', 5600, 0.7, 0, rate); filter(y, 'peak', 2600, 1, 4, rate); filter(y, 'peak', 420, 0.9, -4, rate); filter(y, 'peak', 115, 1.1, 4, rate); filter(y, 'high', 75, 0.707, 0, rate);
+    if (!cab) { filter(y, 'low', 4700, 0.9, 0, rate); filter(y, 'low', 5600, 0.7, 0, rate); filter(y, 'peak', 2600, 1, 4, rate); filter(y, 'peak', 420, 0.9, -4, rate); filter(y, 'peak', 115, 1.1, 4, rate); filter(y, 'high', 75, 0.707, 0, rate); } else for (const q of [0.54, 1.31]) filter(y, 'low', 13000, q, 0, rate);
     for (let i = 0; i < x.length; i++) x[i] = y[2 * i] * 0.15;
+    cab?.(x);
   }
 
   // Runs a loop through `act` at four times the sample rate, so the added overtones do not fold back as wrong notes.
@@ -661,21 +663,21 @@ function createInstruments(SR, createSynth, createKeys) {
     for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); level += (a > level ? up : down) * (a - level); x[i] /= 1 + amount * level; }
   }
 
-  function crunchAmp(x, drive, take) {
+  function crunchAmp(x, drive, take, cab = cabinet) {
     filter(x, 'high', 85); filter(x, 'peak', 700, 0.6, 2);
     oversampled(x, (y, rate) => {
       tube(y, 2.2 * 9 ** drive, 0.25, rate); filter(y, 'low', 6500, 0.6, 0, rate);
       tube(y, 1.1 + 1.6 * drive, -0.2, rate);
     });
     sag(x, 0.5);
-    cabinet(x, { thump: 6, honk: -3, edge: 5, top: 4700, take });
+    cab(x, { thump: 6, honk: -3, edge: 5, top: 4700, take });
     // Turning Gain changes the distortion, not how loud the guitar is in the mix.
     const even = 0.23 * 10 ** (((0.5 - drive) * (drive < 0.5 ? 12 : 5)) / 20);
     for (let i = 0; i < x.length; i++) x[i] *= even;
   }
 
   // Little bass goes in and much comes out, which keeps fast muted notes tight.
-  function metalAmp(x, drive, take) {
+  function metalAmp(x, drive, take, cab = cabinet) {
     filter(x, 'high', 170, 0.6); filter(x, 'peak', 850, 0.6, 7); filter(x, 'low', 5200);
     oversampled(x, (y, rate) => {
       tube(y, 7 * 12 ** drive, 0.2, rate); filter(y, 'high', 90, 0.6, 0, rate); filter(y, 'low', 6000, 0.6, 0, rate);
@@ -684,13 +686,13 @@ function createInstruments(SR, createSynth, createKeys) {
     });
     filter(x, 'peak', 750, 0.5, -9); filter(x, 'peak', 150, 0.6, 7);
     sag(x, 0.35);
-    cabinet(x, { thump: 5, honk: -2, edge: 3, top: 4900, take });
+    cab(x, { thump: 5, honk: -2, edge: 3, top: 4900, take });
     for (let i = 0; i < x.length; i++) x[i] *= 0.28;
   }
 
   // Four tubes in a row flatten everything. Each stage loses some treble before the next one, so it gets thicker instead of fizzier.
   // So much gain lifts even the last bit of a stopped string, so a gate follows the clean string and shuts in the pauses.
-  function megaAmp(x, drive, take) {
+  function megaAmp(x, drive, take, cab = cabinet) {
     const open = new Float32Array(x.length), fall = Math.exp(-1 / (0.012 * SR));
     for (let i = 0, level = 0, g = 0; i < x.length; i++) { level = Math.max(Math.abs(x[i]), level * fall); g += 0.004 * (Math.min(1, (level / 0.02) ** 2) - g); open[i] = g; }
     filter(x, 'high', 130, 0.6); filter(x, 'peak', 600, 0.5, 6); filter(x, 'low', 4500);
@@ -702,15 +704,15 @@ function createInstruments(SR, createSynth, createKeys) {
     });
     filter(x, 'peak', 130, 0.6, 7);
     sag(x, 0.3);
-    cabinet(x, { thump: 6, honk: -3, edge: 2, top: 4500, take });
+    cab(x, { thump: 6, honk: -3, edge: 2, top: 4500, take });
     for (let i = 0; i < x.length; i++) x[i] *= 0.135 * open[i];
   }
 
-  function comboAmp(x, drive) {
+  function comboAmp(x, drive, take, cab = cabinet) {
     oversampled(x, (y, rate) => tube(y, 0.8 + 6 * drive ** 1.5, 0.15, rate));
     const level = 1.15 / (0.8 + 6 * drive ** 1.5) ** 0.8;
     sag(x, 0.4);
-    cabinet(x, { thump: 2, honk: -3, edge: 3, top: 5600 });
+    cab(x, { thump: 2, honk: -3, edge: 3, top: 5600 });
     for (let i = 0; i < x.length; i++) x[i] *= level;
   }
 
@@ -771,11 +773,13 @@ function createInstruments(SR, createSynth, createKeys) {
     });
   }
 
+  const makers = { romanesco: createSynth(SR), kohlrabi: createKeys(SR), jalapeno: createGuitar(SR, { string, filter, resonate, oversampled, tube, sag, cabinet, toneStack, random, amps: AMPS }) };
+
   // Turns a loop into sound: one pass plus its ring-out. Every repeat plays this again, so the ring-out overlaps the next pass.
   function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize, lfoSeconds }) {
     const sound = SOUNDS[instrument];
     if (!sound) throw new Error('Unknown instrument: ' + instrument);
-    const loose = humanize / 100, tail = (sound.synth ? makers[instrument].tailOf(tone.synth) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
+    const loose = humanize / 100, tail = (sound.synth ? makers[instrument].tailOf(tone.synth, lfoSeconds) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
     const amp = tone.amp ? AMPS[tone.amp] : { run: sound.amp };
     if (!amp) throw new Error('Unknown amplifier: ' + tone.amp);
     const takes = amp.double ? 2 : 1, turns = sound.turns ?? 2, stereo = !amp.run;
@@ -785,7 +789,7 @@ function createInstruments(SR, createSynth, createKeys) {
         const late = note.t % 48 === 24 ? (swing / 100) * 8 : 0, jitter = (rng() - 0.5) * (0.014 * loose + 0.012 * take), force = 1 + (rng() - 0.5) * 0.3 * loose;
         const at = Math.max(0, Math.round(((note.t + late) * spt + jitter + (note.d ?? 0) / 1000) * SR)), v = clamp((note.v / 127) * force, 0.02, 1);
         const held = Math.max(0.03, (note.l - late) * spt), layer = clamp(Math.round(v * 5), 1, 5);
-        if (sound.synth) { timed.push({ at: at / SR, hold: held, from: note.t, to: note.t + note.l, p: note.p, v: layer / 5, gain: sound.level * v ** 1.3 }); return; }
+        if (sound.synth) { timed.push({ at: at / SR, hold: held, from: note.t, to: note.t + note.l, p: note.p, v: layer / 5, gain: sound.level * v ** 1.3, mute: Boolean(note.m) }); return; }
         const { channels, gain } = noteSound(instrument, note.p, layer, Boolean(note.m), take * turns + (index % turns), tone, held + sound.release * 6);
         const level = gain * sound.level * (amp.run ? 1 : sound.direct ?? 1) * v ** 1.3, hold = Math.round(held * SR), fall = Math.exp(-1 / (sound.release * SR)), length = Math.min(n - at, channels[0].length, hold + Math.round(sound.release * 6 * SR));
         let g = level;
