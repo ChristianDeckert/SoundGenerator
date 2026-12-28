@@ -4,7 +4,7 @@
   const P = root.DrumProject, M = root.DrumMelody;
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
-  const STEP = P.PPQ / 4, EDGE = 7, HIGHEST = 108;
+  const STEP = P.PPQ / 4, EDGE = 7, LOWEST = 21, HIGHEST = 108;
   const TYPED = 'awsedftgyhujkolp', KEY_VELOCITY = 110;
   const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
   const noteName = (p) => `${M.KEYS[p % 12]}${Math.floor(p / 12) - 1}`;
@@ -12,7 +12,7 @@
   // The Melody workspace: loops for piano, guitar, strings, bass and synths, with a generator and a piano roll.
   function createLoopView(app) {
     const { element, report, commit, player } = app, { atRisk } = app.soundBox;
-    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '', listed = null, picker = null, synthOpen = false, refreshKeys = null;
+    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '', listed = null, written = '', picker = null, synthOpen = false, refreshKeys = null;
     const keys = new Map(), synthView = root.createSynthView(app, () => { clearTimeout(refreshKeys); refreshKeys = setTimeout(prepareKeys, 300); }, toneKnobs);
 
     const project = () => app.project();
@@ -21,7 +21,7 @@
     const hear = (note) => player.auditionNote(loop(), note).catch(app.fail);
     // What the keys play: the loop that is being tried out in the list of loops, or the open one.
     const sounding = () => picker?.loop ?? loop();
-    const chordOf = (p) => player.pitchesOf(p, M.STYLES[sounding().style].shape);
+    const chordOf = (p) => player.pitchesOf(p, M.STYLES[sounding().style].shape).filter((x) => x >= LOWEST && x <= HIGHEST);
     // With the notes that are being recorded right now.
     const shown = (l) => [...visible(l), ...app.recorder.notesOf(l)];
     const option = (value, textContent) => element('option', { value, textContent });
@@ -35,23 +35,75 @@
       if (selected && !l?.notes.includes(selected)) selected = null;
       renderList();
       $('loop-empty').hidden = Boolean(l);
-      const synth = Boolean(l) && M.hasSynth(l.instrument), knobs = synth && synthOpen;
+      const knobs = Boolean(l) && M.hasSynth(l.instrument) && synthOpen;
       for (const id of ['loop-tools', 'loop-editor', 'jam-to-song']) $(id).hidden = !l;
-      $('roll-scroller').hidden = !l || knobs;
-      $('synth-panel').hidden = !knobs;
-      $('loop-views').hidden = !synth;
-      for (const b of $('loop-views').children) b.setAttribute('aria-pressed', (b.dataset.view === 'knobs') === knobs);
-      // The panel with all knobs is the whole sound already.
-      $('loop-sound').hidden = knobs;
-      $('loop-editor').classList.toggle('two', knobs);
+      $('roll-scroller').hidden = !l;
+      $('all-knobs').hidden = !l || !M.hasSynth(l.instrument);
+      $('all-knobs').textContent = knobs ? `${t('Fewer knobs')} ▾` : `${t('All knobs')} ▴`;
+      $('all-knobs').setAttribute('aria-expanded', knobs);
+      // All knobs include the few that are shown otherwise.
+      $('loop-tone').hidden = knobs;
+      $('synth-modules').hidden = $('synth-keys').hidden = !knobs;
+      $('loop-editor').classList.toggle('open', knobs);
       if (!l) { picker.embed(); return; }
       renderTools(l);
       renderLoop(l);
-      if (knobs) synthView.render(l, sounded); else { renderSound(l); renderRoll(); }
+      renderSound(l);
+      if (knobs) synthView.render(l); else $('loop-tone').replaceChildren(...soundControls(l, sounded), toneKnobs(l));
+      renderRoll(true);
       prepareKeys();
     }
 
-    function prepareKeys() { const l = sounding(); if (l) player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(M.typedFrom(l) + i)), KEY_VELOCITY); }
+    function prepareKeys() { const l = sounding(); if (l) player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(typedFrom(l) + i)).filter((x) => x.length), KEY_VELOCITY); }
+
+    // How far the letter keys were moved from where they start. Only for this visit: the notes of the loop stay as they are.
+    const moves = new Map();
+    // Where they start also depends on the instrument and the octave of the loop, so the end of the keyboard is only checked here.
+    function typedFrom(l) {
+      let from = M.typedFrom(l) + (moves.get(l.id) ?? 0);
+      while (from < LOWEST) from += 12;
+      while (from + 12 > HIGHEST) from -= 12;
+      return from;
+    }
+    function moveTyped(by) {
+      const l = sounding(), next = typedFrom(l) + by;
+      if (!canType(next)) return;
+      releaseAll(performance.now());
+      moves.set(l.id, next - M.typedFrom(l));
+      $('octave-here').hidden = true;
+      prepareKeys();
+      showPressed();
+      if (!picker.loop) reveal(next, next + 12);
+      report(t('The letter keys play from {note}', { note: noteName(next) }));
+    }
+    const canType = (from) => from >= LOWEST && from + 12 <= HIGHEST;
+    // Offers the octave under the pointer to the letters, over its whole height so that it can be reached from every key.
+    function offerOctave(e) {
+      const p = view.high - Math.floor((e.clientY - $('roll-keys').getBoundingClientRect().top) / view.row), from = p - (p % 12), here = $('octave-here'), now = typedFrom(loop());
+      here.hidden = e.pointerType !== 'mouse' || e.buttons > 0 || from === now || !canType(from);
+      if (here.hidden) return;
+      const scroller = $('roll-scroller'), top = Math.max((view.high - from - 11) * view.row, scroller.scrollTop), end = Math.min((view.high - from + 1) * view.row, scroller.scrollTop + roomOf(scroller.clientHeight));
+      here.style.height = `${end - top}px`;
+      here.style.setProperty('--top', `${top}px`);
+      here.onclick = () => moveTyped(from - typedFrom(loop()));
+    }
+    function openOctaves(e) {
+      e.preventDefault();
+      // A finger that holds a key plays a long note.
+      if (e.pointerType === 'touch' || document.body.classList.contains('locked')) return;
+      const now = typedFrom(loop()), octaves = [];
+      for (let from = HIGHEST - 12; from >= LOWEST; from -= 12) octaves.push([noteName(from), () => moveTyped(from - now), from === now]);
+      $('octave-here').hidden = true;
+      app.openMenu([t('Letter keys play from'), ...octaves], e.clientX, e.clientY);
+    }
+    // Returns whether the key moves the letters. A slider uses the same keys for itself.
+    function moveKey(e) {
+      const by = { PageUp: 12, PageDown: -12 }[e.key];
+      if (!by || !loop() || e.target.type === 'range') return false;
+      e.preventDefault();
+      moveTyped(by);
+      return true;
+    }
 
     function led(on, label, toggle, only) {
       const b = element('button', { className: 'led', title: t('Plays along: on or off. Right-click: only this one') });
@@ -102,24 +154,31 @@
       $('loop-progression').querySelector('[value=""]').hidden = l.progression !== null;
       $('loop-progression').value = l.progression ?? '';
       $('loop-bars').value = l.bars;
-      $('loop-octave').value = l.octave;
       $('loop-energy').value = l.energy;
       $('loop-idea').disabled = $('loop-energy').disabled = l.style === 'own';
     }
 
+    // The keyboard is always there from end to end. The rows are as high as they need to be for two octaves to fit.
     function layout(l) {
-      const box = $('roll-scroller').getBoundingClientRect(), steps = P.loopTicks(l) / STEP, side = $('roll-keys').offsetWidth;
-      const pitches = shown(l).map((n) => n.p), middle = pitches.length ? 0 : M.RANGES[family(l)].middle;
-      let low = pitches.length ? Math.min(...pitches) - 5 : middle - 12, high = pitches.length ? Math.max(...pitches) + 5 : middle + 12;
-      while (high - low < 24) { low--; high++; }
-      // The rows stay where they are while notes are drawn, and only grow when a note comes close to the edge.
-      if (view?.loop === l.id && pitches.every((p) => p >= view.low && p <= view.high)) {
-        low = pitches.some((p) => p <= view.low + 1) ? Math.min(low, view.low) : view.low;
-        high = pitches.some((p) => p >= view.high - 1) ? Math.max(high, view.high) : view.high;
-      }
-      low = Math.max(12, low); high = Math.min(Math.max(HIGHEST, ...pitches), high);
-      const rows = high - low + 1, room = box.height - $('roll-chords').offsetHeight - $('roll-velocity').offsetHeight - 14;
-      return { loop: l.id, low, high, rows, row: Math.max(8, Math.floor(room / rows)), step: Math.max(9, (box.width - side - 14) / steps), steps };
+      const box = $('roll-scroller').getBoundingClientRect(), steps = P.loopTicks(l) / STEP, side = $('roll-keys').offsetWidth, pitches = shown(l).map((n) => n.p);
+      const low = Math.min(LOWEST, ...pitches), high = Math.max(HIGHEST, ...pitches), room = roomOf(box.height);
+      return { loop: l.id, low, high, rows: high - low + 1, row: Math.min(18, Math.max(11, Math.floor(room / 25))), step: Math.max(9, (box.width - side - 14) / steps), steps };
+    }
+    const roomOf = (height) => height - $('roll-chords').offsetHeight - $('roll-velocity').offsetHeight - 14;
+
+    // Scrolls until the pitches from `low` to `high` are in view, with a little space around them. `center` also moves when they already are.
+    function reveal(low, high, center = false) {
+      const scroller = $('roll-scroller'), room = roomOf(scroller.clientHeight), top = (view.high - high) * view.row, bottom = (view.high - low + 1) * view.row, edge = view.row * 2;
+      if (center) scroller.scrollTop = (top + bottom - room) / 2;
+      else if (top - edge < scroller.scrollTop) scroller.scrollTop = top - edge;
+      else if (bottom + edge > scroller.scrollTop + room) scroller.scrollTop = bottom + edge - room;
+    }
+    function isShown(p) { const s = $('roll-scroller'), y = (view.high - p) * view.row; return y >= s.scrollTop && y + view.row <= s.scrollTop + roomOf(s.clientHeight); }
+    // Where most of the notes are.
+    function revealNotes(l) {
+      const pitches = visible(l).map((n) => n.p).sort((a, b) => a - b), rows = Math.floor(roomOf($('roll-scroller').clientHeight) / view.row);
+      const low = pitches[0], high = pitches.at(-1), middle = !pitches.length ? M.RANGES[family(l)].middle : high - low < rows ? (low + high) / 2 : pitches[pitches.length >> 1];
+      reveal(middle, middle, true);
     }
     const visible = (l) => l.notes.filter((n) => n.t < P.loopTicks(l));
 
@@ -131,10 +190,14 @@
       return g;
     }
 
-    function renderRoll() {
+    // follow: the notes may have been replaced, so they are brought into view. While they are drawn by hand, nothing may scroll.
+    function renderRoll(follow = false) {
       const l = loop();
       if (!l || !$('roll-scroller').offsetWidth) return;
+      const before = view, scroller = $('roll-scroller'), pitches = visible(l).map((n) => n.p), now = pitches.join(), replaced = follow && now !== written;
+      const middle = before && before.high - (scroller.scrollTop + roomOf(scroller.clientHeight) / 2) / before.row;
       view = layout(l);
+      written = now;
       const bar = (P.loopTicks(l) / l.bars / STEP) * view.step;
       $('roll-chords').replaceChildren(...l.chords.map((chord, i) => {
         const s = element('select', { title: t('Chord in bar {n}', { n: i + 1 }) }), list = M.CHOICES[l.mode];
@@ -147,20 +210,36 @@
       }));
       drawKeys(l);
       draw();
+      if (before?.loop !== l.id) revealNotes(l);
+      else if (before.row !== view.row || before.high !== view.high) scroller.scrollTop = (view.high - middle) * view.row - roomOf(scroller.clientHeight) / 2;
+      if (replaced && pitches.some((p) => !isShown(p))) revealNotes(l);
     }
 
     function drawKeys(l) {
-      const g = canvas($('roll-keys'), $('roll-keys').offsetWidth, view.rows * view.row), w = $('roll-keys').offsetWidth, pressed = new Set([...keys.values()].flatMap((k) => k.pitches));
+      const w = $('roll-keys').offsetWidth, g = canvas($('roll-keys'), w, view.rows * view.row), pressed = new Set([...keys.values()].flatMap((k) => k.pitches));
+      const accent = getComputedStyle(document.body).getPropertyValue('--accent'), from = typedFrom(l), size = Math.min(11, view.row - 1), black = Math.round(w * 0.6);
+      const y = (p) => (view.high - p) * view.row;
+      g.textBaseline = 'middle';
+      g.fillStyle = '#0b0d0e'; g.fillRect(0, 0, w, view.rows * view.row);
+      for (const dark of [false, true]) for (let p = view.low; p <= view.high; p++) {
+        if (isBlack(p) !== dark) continue;
+        // A white key also reaches half behind the black ones beside it.
+        const top = y(p) - (!dark && isBlack(p + 1) && p < view.high ? view.row / 2 : 0), end = y(p) + view.row + (!dark && isBlack(p - 1) && p > view.low ? view.row / 2 : 0), long = dark ? black : w - 1;
+        const shine = g.createLinearGradient(0, 0, long, 0);
+        for (const [at, color] of dark ? [[0, '#15181a'], [0.82, '#3a4246'], [0.9, '#565f64'], [1, '#0d0f10']] : [[0, '#b9c0c3'], [0.2, '#e9edee'], [0.96, '#f4f6f6'], [1, '#aab2b6']]) shine.addColorStop(at, color);
+        g.fillStyle = pressed.has(p) ? accent : shine;
+        g.beginPath(); g.roundRect(0, top + 0.5, long, end - top - 1, [0, 3, 3, 0]); g.fill();
+      }
       for (let p = view.low; p <= view.high; p++) {
-        const y = (view.high - p) * view.row;
-        g.fillStyle = isBlack(p) ? '#23282b' : '#d9dee0';
-        g.fillRect(0, y, w, view.row - 1);
-        if (pressed.has(p)) { g.fillStyle = getComputedStyle(document.body).getPropertyValue('--accent'); g.fillRect(w / 3, y, w, view.row - 1); }
-        if (p % 12 === l.key || p % 12 === 0) {
-          g.fillStyle = isBlack(p) ? '#fff' : '#23282b';
-          g.font = `600 ${Math.min(11, view.row)}px system-ui`;
-          g.textBaseline = 'middle';
-          g.fillText(noteName(p), 6, y + view.row / 2);
+        const letter = TYPED[p - from];
+        if (letter) {
+          g.font = `600 ${size}px system-ui`; g.textAlign = 'center';
+          g.fillStyle = isBlack(p) ? '#dfe5e7' : '#8a5a1c';
+          g.fillText(letter.toUpperCase(), isBlack(p) ? black - 9 : black + (w - black) / 2 - (p % 12 === 0 ? 4 : 0), y(p) + view.row / 2 + 0.5);
+        }
+        if (p % 12 === 0) {
+          g.font = `700 ${size}px system-ui`; g.textAlign = 'left'; g.fillStyle = '#22282b';
+          g.fillText(noteName(p), 5, y(p) + view.row / 2 + 0.5);
         }
       }
     }
@@ -176,6 +255,7 @@
           g.fillRect(bar * barSteps * step, (high - p) * row, barSteps * step, row - 1);
         }
       });
+      for (let p = low; p <= high; p++) if (p % 12 === 0) { g.fillStyle = '#ffffff30'; g.fillRect(0, (high - p + 1) * row - 1, width, 1); }
       for (let i = 0; i <= steps; i++) { g.fillStyle = '#ffffff0a'; g.fillRect(i * step, 0, 1, rows * row); }
       for (const b of beats) { g.fillStyle = b.bar ? '#0b0d0e' : '#ffffff1c'; g.fillRect((b.tick / STEP) * step - (b.bar ? 1 : 0), 0, b.bar ? 2 : 1, rows * row); }
       for (const n of shown(l)) {
@@ -208,7 +288,6 @@
 
     function renderSound(l) {
       app.mixer.replace($('loop-sound-box'), app.soundBox.box(l, sounded));
-      app.mixer.replace($('loop-tone'), ...soundControls(l, sounded), toneKnobs(l));
     }
 
     function ampControls(l, changed) {
@@ -246,7 +325,7 @@
     // Stays open for other instruments, which have no knobs to show, so that undo leads back to the knobs.
     function showSynth() { synthOpen ||= M.hasSynth(loop().instrument); selected = null; }
     // On a phone the knobs begin below the settings of the loop.
-    function toKnobs() { if (app.phone.matches && !$('synth-panel').hidden) $('synth-panel').scrollIntoView(); }
+    function toKnobs() { if (app.phone.matches && !$('synth-modules').hidden) $('loop-sound').scrollIntoView(); }
     const open = (l) => { project().loop = l.id; selected = null; changed(); };
 
     async function rename(l) {
@@ -317,9 +396,10 @@
       changed([shift(l, by), clash()].filter(Boolean).join('. '));
     }
 
-    function changeOctave(octave) {
-      const l = loop(), by = octave - l.octave;
-      l.octave = octave;
+    function changeOctave(by) {
+      const l = loop(), next = l.octave + by;
+      if (Math.abs(next) > 2) return report(t('The loop cannot go any further'));
+      l.octave = next;
       if (!l.edited) return rewrite();
       changed(shift(l, by * 12));
     }
@@ -399,7 +479,7 @@
 
     function openOptions(x, y) {
       app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save loop to favorites'), keep], null,
-        [t('Use these chords in all loops'), shareChords], null, [t('Delete'), remove]], x, y);
+        [t('All notes one octave higher'), () => changeOctave(1)], [t('All notes one octave lower'), () => changeOctave(-1)], [t('Use these chords in all loops'), shareChords], null, [t('Delete'), remove]], x, y);
     }
 
     // ---- Piano roll ----
@@ -481,7 +561,7 @@
 
     // `id` is the key code or the pointer, because a letter can change while it is held down.
     function press(id, p, e) {
-      if (keys.has(id)) return;
+      if (keys.has(id) || p < LOWEST || p > HIGHEST) return;
       const pitches = chordOf(p), sound = player.press(sounding(), pitches, KEY_VELOCITY);
       keys.set(id, { pitches, sound, lift: app.recorder.press(pitches, KEY_VELOCITY, e) });
       showPressed();
@@ -507,13 +587,18 @@
       $('roll-keys').setPointerCapture(e.pointerId);
       press(e.pointerId, view.high - Math.floor((e.clientY - $('roll-keys').getBoundingClientRect().top) / view.row), e);
     };
+    $('roll-keys').onpointermove = offerOctave;
+    $('roll-keys').oncontextmenu = openOctaves;
+    $('roll-scroller').addEventListener('scroll', () => { $('octave-here').hidden = true; });
+    $('roll-keys').onpointerleave = (e) => { if (e.relatedTarget !== $('octave-here')) $('octave-here').hidden = true; };
+    $('octave-here').onpointerleave = (e) => { if (e.relatedTarget !== $('roll-keys')) $('octave-here').hidden = true; };
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('roll-keys').addEventListener(type, (e) => release(e.pointerId, e.timeStamp));
 
     // Returns whether the key plays a note.
     function type(e) {
       const at = e.key.length === 1 ? TYPED.indexOf(e.key.toLowerCase()) : -1;
       if (at < 0 || !sounding()) return false;
-      if (!e.repeat) { picker.hush(); press(e.code, M.typedFrom(sounding()) + at, e); }
+      if (!e.repeat) { picker.hush(); press(e.code, typedFrom(sounding()) + at, e); }
       return true;
     }
 
@@ -523,6 +608,7 @@
       const l = loop(), key = e.key.toLowerCase();
       if (e.metaKey || e.ctrlKey) return false;
       if (!l) return !e.altKey && type(e);
+      if (moveKey(e)) return true;
       const move = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[key];
       if (e.target === roll && move) {
         e.preventDefault();
@@ -534,7 +620,7 @@
           l.edited = true;
           commit(); renderRoll();
         }
-        if (selected) { hear(selected); draw(); }
+        if (selected) { hear(selected); draw(); reveal(selected.p, selected.p); }
         return true;
       }
       if ((key === 'delete' || key === 'backspace') && selected) { erase(selected); commit(); renderRoll(); return true; }
@@ -543,16 +629,15 @@
 
     // ---- Wiring ----
 
-    const typed = { LETTERS: TYPED, first: M.typedFrom, type, prepare: prepareKeys };
+    const typed = { LETTERS: TYPED, first: typedFrom, type, prepare: prepareKeys };
     picker = root.createLoopPicker({ app, draft, add, press, release, releaseAll, typed });
-    const synthKeys = root.createMiniKeys({ element, place: $('synth-keys'), typed, loop: () => ($('synth-panel').hidden ? null : loop()), press, release });
+    const synthKeys = root.createMiniKeys({ element, place: $('synth-keys'), typed, loop: () => ($('synth-keys').hidden ? null : loop()), press, release });
 
-    const instruments = (chip) => Object.entries(M.INSTRUMENTS).filter(([id]) => M.chipOf(id) === chip).map(([id, i]) => option(id, t(i.name)));
-    $('loop-instrument').append(group(t('Shape it yourself'), instruments('romanesco')), ...Object.entries(M.FAMILIES).map(([id, name]) => group(t(name), instruments(id))));
+    const makers = Object.keys(M.MAKERS), instruments = (chip) => Object.entries(M.INSTRUMENTS).filter(([id]) => M.chipOf(id) === chip).map(([id, i]) => option(id, t(i.name)));
+    $('loop-instrument').append(group(t('Shape it yourself'), makers.flatMap(instruments)), ...Object.entries(M.FAMILIES).map(([id, name]) => group(t(name), instruments(id))));
     $('loop-key').append(...M.KEYS.map((name, i) => option(i, name)));
     $('loop-progression').append(option('', t('Own chords')), ...['major', 'minor'].map((mode) => group(majorMinor(mode), Object.entries(M.PROGRESSIONS).filter(([, p]) => p.mode === mode).map(([id, p]) => option(id, t(p.name))))));
     $('loop-bars').append(...[1, 2, 4, 8, 12].map((n) => option(n, n)));
-    $('loop-octave').append(...[2, 1, 0, -1, -2].map((n) => option(n, n > 0 ? `+${n}` : n)));
     $('loop-instrument').onchange = (e) => app.soundBox.take(loop(), { instrument: e.target.value }, sounded);
     $('loop-style').onchange = (e) => {
       const l = loop(), lost = l.edited && l.notes.length > 0 && e.target.value !== 'own';
@@ -562,20 +647,20 @@
     $('loop-key').onchange = (e) => changeKey(Number(e.target.value));
     $('loop-progression').onchange = (e) => changeProgression(e.target.value);
     $('loop-bars').onchange = (e) => changeBars(Number(e.target.value));
-    $('loop-octave').onchange = (e) => changeOctave(Number(e.target.value));
     app.homing($('loop-energy'));
     app.setHome($('loop-energy'), 0.5);
     $('loop-energy').onchange = (e) => { loop().energy = Number(e.target.value); rewrite(); };
     $('loop-idea').onclick = newIdea;
     $('loop-to-song').onclick = () => app.songView.appendLoop(loop());
-    for (const b of $('loop-views').children) b.onclick = () => { synthOpen = b.dataset.view === 'knobs'; selected = null; render(); };
+    $('all-knobs').onclick = () => { synthOpen = $('synth-modules').hidden; render(); };
+    for (const [id, by, sign] of [['octave-down', -12, '▾'], ['octave-up', 12, '▴']]) { $(id).textContent = sign; $(id).onclick = () => moveTyped(by); }
     new ResizeObserver(showOpen).observe($('loop-list'));
     $('jam-to-song').onclick = () => app.songView.appendJam();
     $('loop-options').onclick = (e) => app.openBelow(e.currentTarget, openOptions);
 
     return {
       controls: { soundControls, toneKnobs },
-      render, renderRoll, prepareKeys, keydown, type, release, releaseAll, add, closePicker: () => picker.close(), refreshPicker: () => picker.refresh(), rename,
+      render, renderRoll: () => renderRoll(), prepareKeys, keydown, moveKey, type, release, releaseAll, add, closePicker: () => picker.close(), refreshPicker: () => picker.refresh(), rename,
       current: loop,
       changeMeter(meter) { const l = loop(); if (l) { l.meter = meter; rewrite(); } },
       showPlayhead(tick) {
@@ -586,7 +671,8 @@
         const notes = app.recorder.notesOf(l), text = notes.map((n) => `${n.t}/${n.l}/${n.p}`).join();
         if (text === drawn) return;
         drawn = text;
-        if (notes.some((n) => n.p <= view.low || n.p >= view.high)) renderRoll(); else draw();
+        draw();
+        if (notes.length) reveal(notes.at(-1).p, notes.at(-1).p);
       },
     };
   }

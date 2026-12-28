@@ -4,7 +4,7 @@
   const node = typeof module !== 'undefined' && module.exports;
   const { SR } = node ? require('./engine.js') : root.DrumEngine;
   const P = node ? require('./project.js') : root.DrumProject;
-  const { INSTRUMENTS } = node ? require('./melody.js') : root.DrumMelody;
+  const { INSTRUMENTS, MAKERS } = node ? require('./melody.js') : root.DrumMelody;
 
   const GM = { kick: 36, snare: 38, rimshot: 40, sideStick: 37, stickClick: 31, tomHigh: 50, tomMid: 47, tomFloor: 43, hatClosed: 42, hatHalf: 26, hatOpen: 46, hatPedal: 44, crash: 49, ride: 51, rideBell: 53, china: 52, shaker: 82, handOpen: 63, handSlap: 62,
     // General MIDI has no place for the tuned sounds on its drum channel, so they take keys that are rarely used.
@@ -95,7 +95,7 @@
       const starts = new Map();
       for (const n of melodies) if (n.loop === loop) starts.set(`${Math.round(n.at)}/${n.pitch}`, n);
       const list = [...starts.values()].sort((a, b) => a.at - b.at);
-      tracks.push(write([0, 0xff, 3, name.length, ...name, 0, 0xc0 | channel, INSTRUMENTS[loop.instrument].gm], list.flatMap((n) => {
+      tracks.push(write([0, 0xff, 3, name.length, ...name, 0, 0xc0 | channel, MAKERS[loop.instrument]?.gmOf?.(loop.tone.synth) ?? INSTRUMENTS[loop.instrument].gm], list.flatMap((n) => {
         const at = Math.round(n.at), again = list.find((o) => o.pitch === n.pitch && Math.round(o.at) > at);
         const end = Math.min(at + Math.max(1, Math.round(n.length)), again ? Math.round(again.at) : Infinity);
         return [{ at, order: 1, data: [0x90 | channel, n.pitch, Math.round(n.velocity)] }, { at: end, order: 0, data: [0x80 | channel, n.pitch, 0] }];

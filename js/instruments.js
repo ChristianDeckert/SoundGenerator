@@ -1,6 +1,6 @@
 // Piano, guitar, string, bass and synth sounds. Self-contained, because its source text is also run inside a worker.
-// createSynth: what plays the instrument whose sound is set in detail.
-function createInstruments(SR, createSynth) {
+// createSynth, createKeys: what plays the instruments whose sound is set in detail.
+function createInstruments(SR, createSynth, createKeys) {
   'use strict';
 
   const TAU = Math.PI * 2;
@@ -591,10 +591,10 @@ function createInstruments(SR, createSynth) {
     polySynth: { play: polySynth, release: 0.11, level: 0.083, sustained: true }, choir: { play: choir, release: 0.35, level: 0.089, sustained: true, late: 0.25 }, darkPad: { play: darkPad, release: 0.5, level: 0.086, sustained: true, late: 0.3 },
     sawBass: { play: sawBass, release: 0.03, level: 0.17, sustained: true, centered: true }, growl: { play: growl, release: 0.03, level: 0.17, sustained: true, centered: true }, subBass: { play: subBass, release: 0.05, level: 0.165, sustained: true },
     warmPad: { play: warmPad, release: 0.4, level: 0.089, sustained: true, late: 0.25 }, synthPluck: { play: synthPluck, release: 0.12, level: 0.105, sustained: true }, synthBell: { play: synthBell, release: 0.3, level: 0.1, sustained: true },
-    romanesco: { synth: true, level: 0.085, centered: true },
+    romanesco: { synth: true, level: 0.085, centered: true }, kohlrabi: { synth: true, level: 0.085, centered: true },
   };
 
-  const cache = new Map(), synth = createSynth(SR);
+  const cache = new Map(), makers = { romanesco: createSynth(SR), kohlrabi: createKeys(SR) };
 
   function noteSound(id, pitch, layer, mute, take, tone, seconds) {
     const key = [id, pitch, layer, mute, take, tone.brightness, tone.ring].join('/');
@@ -775,7 +775,7 @@ function createInstruments(SR, createSynth) {
   function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize, lfoSeconds }) {
     const sound = SOUNDS[instrument];
     if (!sound) throw new Error('Unknown instrument: ' + instrument);
-    const loose = humanize / 100, tail = (sound.synth ? synth.tailOf(tone.synth) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
+    const loose = humanize / 100, tail = (sound.synth ? makers[instrument].tailOf(tone.synth) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
     const amp = tone.amp ? AMPS[tone.amp] : { run: sound.amp };
     if (!amp) throw new Error('Unknown amplifier: ' + tone.amp);
     const takes = amp.double ? 2 : 1, turns = sound.turns ?? 2, stereo = !amp.run;
@@ -801,7 +801,7 @@ function createInstruments(SR, createSynth) {
           if (R) R[at + hold + i] += x;
         }
       });
-      if (sound.synth) return synth.render(tone.synth, timed, n, lfoSeconds);
+      if (sound.synth) return makers[instrument].render(tone.synth, timed, n, lfoSeconds);
       if (amp.run) amp.run(L, tone.drive, take);
       return [L, R ?? L.slice()];
     });

@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const P = root.DrumProject, { hasAmp, hasSynth } = root.DrumMelody;
+  const P = root.DrumProject, { INSTRUMENTS, hasAmp, hasSynth } = root.DrumMelody;
   const { NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = root.createEffects(root.DrumEngine.SR);
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
@@ -161,7 +161,7 @@
       const { soundControls, toneKnobs } = app.instrumentControls, synth = hasSynth(loop.instrument);
       // Another instrument can also change the name and the notes, which the blocks show.
       const changed = (note = '', switched = false) => { commit(); if (switched) app.songView.render(); renderPanel(); if (note) app.report(note); };
-      return [pane(t('Sound'), app.soundBox.box(loop, changed), toneKnobs(loop)), ...(synth || hasAmp(loop.instrument) ? [pane(t(synth ? 'Synth' : 'Amp'), ...soundControls(loop, changed))] : [])];
+      return [pane(t('Sound'), app.soundBox.box(loop, changed), toneKnobs(loop)), ...(synth || hasAmp(loop.instrument) ? [pane(t(synth ? INSTRUMENTS[loop.instrument].name : 'Amp'), ...soundControls(loop, changed))] : [])];
     }
 
     const keyOf = (selection) => (selection ? selection.clips.map((c) => c.pattern ?? c.loop ?? `${c.audio}/${c.track}`).join() : '');

@@ -2,13 +2,13 @@
   'use strict';
 
   const { SR } = root.DrumEngine;
-  const P = root.DrumProject, M = root.DrumMelody, S = root.DrumSynth;
+  const P = root.DrumProject, M = root.DrumMelody;
   const NOTE_CACHE = 64, HOLD_SECONDS = 4, PREVIEW_SECONDS = 0.625;
 
   // Renders melodic loops in the background and keeps the newest version of each. While a changed loop is
   // still rendering, `ready` returns the previous version, so playback goes on.
   function createLoops({ getProject, onReady, onError }) {
-    const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth});
+    const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth}, ${root.createKeys});
       onmessage = ({ data }) => {
         try {
           const { left, right } = instruments.renderLoop(data);
@@ -16,7 +16,7 @@
         } catch (error) { postMessage({ error: error.message }); }
       };`;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    const { SOUNDS } = root.createInstruments(SR, root.createSynth);
+    const { SOUNDS } = root.createInstruments(SR, root.createSynth, root.createKeys);
 
     // One worker that asks `next` for a job whenever it is free.
     function createWorker(next) {
@@ -39,7 +39,7 @@
 
     const entries = new Map();
 
-    const swingOf = (loop, spt) => (M.hasSynth(loop.instrument) ? { lfoSeconds: S.swingSeconds(loop.tone.synth, spt, P.loopTicks(loop) / loop.bars) } : {});
+    const swingOf = (loop, spt) => (M.hasSynth(loop.instrument) ? { lfoSeconds: M.MAKERS[loop.instrument].swingSeconds(loop.tone.synth, spt, P.loopTicks(loop) / loop.bars) } : {});
 
     function settingsOf(loop, project = getProject()) {
       const { instrument, tone } = loop, spt = P.secondsPerTick(project);
@@ -91,7 +91,7 @@
     // Returns { buffer, ready }. `held` notes are long enough to be faded when the key is released.
     function note(loop, { pitches, v = 96, m }, held = false, soon = true) {
       const seconds = held ? HOLD_SECONDS : PREVIEW_SECONDS, { instrument, tone } = loop;
-      // Only the synth has an arpeggiator and an LFO that follow the tempo.
+      // Only instruments with an adjustable sound have something that follows the tempo.
       const spt = M.hasSynth(instrument) ? P.secondsPerTick(getProject()) : 0.5 / P.PPQ, l = Math.round(seconds / spt);
       const key = JSON.stringify([instrument, tone, pitches, v, Boolean(m), held, spt]);
       let entry = cache.get(key);

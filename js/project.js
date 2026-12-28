@@ -5,7 +5,6 @@
   const { INSTRUMENTS, STYLES, NEUTRAL, SR } = node ? require('./engine.js') : root.DrumEngine;
   const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
   const M = node ? require('./melody.js') : root.DrumMelody;
-  const S = node ? require('./synthsettings.js') : root.DrumSynth;
   const { t } = node ? require('./i18n.js') : root.DrumText;
   const { BLOCK_EFFECTS, validSettings } = node ? require('./blockfx.js') : root.DrumBlockEffects;
 
@@ -460,10 +459,10 @@
       const { amp, bass, middle, treble, presence, ...rest } = { ...M.ampOf(l.instrument), ...l.tone };
       l.tone = { ...rest, amp, bass, middle, treble, presence };
     }
-    // Knobs the synth did not have yet when the loop was saved stand where the preset has them.
+    // Knobs an instrument did not have yet when the loop was saved stand where the preset has them.
     if (Array.isArray(p?.loops)) for (const l of p.loops) {
-      const synth = M.hasSynth(l?.instrument) && l.tone?.synth;
-      if (synth && typeof synth === 'object' && Object.hasOwn(S.PRESETS, synth.preset)) l.tone.synth = { ...S.settingsOf(synth.preset), ...synth };
+      const maker = M.hasSynth(l?.instrument) && M.MAKERS[l.instrument], synth = l?.tone?.synth;
+      if (maker && synth && typeof synth === 'object' && Object.hasOwn(maker.PRESETS, synth.preset)) l.tone.synth = { ...maker.settingsOf(synth.preset), ...synth };
     }
     if (p?.version === 4) {
       p.version = 5;

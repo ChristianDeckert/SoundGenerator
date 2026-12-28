@@ -5,6 +5,11 @@
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
 
+  const INTROS = {
+    romanesco: 'A synth you shape yourself. Click a sound to hear it, then turn its knobs.',
+    kohlrabi: 'Pianos, organs and pads you mix yourself. Click a sound to hear it, then turn its knobs.',
+  };
+
   // The list of ready-made loops, together with the loops and sounds the user has kept. A click plays one, the letter keys and the small keyboard try its sound, and the main button adds it.
   // draft(starter) returns { loop, strip, bpm } as it would be added, where strip holds the effects of its channel. There is one list, which moves between the page and the dialog.
   function createPicker({ app, draft, add, typed, press, release, releaseAll }) {
@@ -34,9 +39,10 @@
       }
       keys.reach();
       $('loops-none').hidden = any;
-      $('loops-intro').hidden = chip !== 'romanesco';
+      $('loops-intro').hidden = !INTROS[chip];
+      $('loops-intro').textContent = INTROS[chip] ? t(INTROS[chip]) : '';
       $('loop-pick').disabled = !chosen;
-      $('loop-pick').textContent = (chosen ? M.hasSynth(chosen.starter.instrument) : chip === 'romanesco') ? t('Add and open knobs') : t('Add loop');
+      $('loop-pick').textContent = (chosen ? M.hasSynth(chosen.starter.instrument) : INTROS[chip]) ? t('Add and open knobs') : t('Add loop');
       const own = chosen?.starter.item;
       $('loop-star').hidden = !chosen || Boolean(own) || isEmpty(chosen.starter);
       $('loop-rename').hidden = $('loop-delete').hidden = !own;
@@ -138,7 +144,7 @@
 
     // ---- Wiring ----
 
-    $('loop-families').append(...[...Object.entries(M.FAMILIES).map(([id, name]) => [id, t(name)]), ['romanesco', 'Romanesco'], ['mine', `★ ${t('Favorites')}`]].map(([id, textContent]) => {
+    $('loop-families').append(...[...Object.entries(M.FAMILIES).map(([id, name]) => [id, t(name)]), ...Object.keys(M.MAKERS).map((id) => [id, t(M.INSTRUMENTS[id].name)]), ['mine', `★ ${t('Favorites')}`]].map(([id, textContent]) => {
       const b = element('button', { textContent, onclick: () => { chip = id; show(); } });
       b.dataset.chip = id;
       return b;
@@ -155,11 +161,11 @@
     const miniKeys = root.createMiniKeys({ element, place: $('mini-keys'), typed, loop: () => chosen?.loop ?? null, press(...key) { hush(); show(); press(...key); }, release });
     function open() { place(dialog); show(); dialog.showModal(); $('loop-families').querySelector('[aria-pressed=true]').focus(); }
     $('loop-add').onclick = open;
-    $('synth-add').onclick = () => {
+    for (const [button, maker] of [['synth-add', 'romanesco'], ['keys-add', 'kohlrabi']]) $(button).onclick = () => {
       close();
-      chip = 'romanesco';
+      chip = maker;
       open();
-      const first = M.STARTERS.find((s) => M.hasSynth(s.instrument));
+      const first = M.STARTERS.find((s) => s.instrument === maker);
       cardOf(first).focus();
       choose(first);
     };

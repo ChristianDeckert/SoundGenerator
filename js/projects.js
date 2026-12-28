@@ -22,9 +22,11 @@
   function createFavorites({ element, shelf, preferences, savePreferences, askName }) {
     const keyOf = (kind, starter) => `${kind}:${starter.name}`;
     const titleOf = (kind) => ({ beat: t('Save beat to favorites'), loop: t('Save loop to favorites'), sound: t('Save sound to favorites') })[kind];
-    const confirmRemoval = async (name, text = t('This cannot be undone.')) => (await confirm(element, t('Delete {name}?', { name }), text, [['cancel', t('Cancel')], ['delete', t('Delete')]])) === 'delete';
+    const agreed = async (title, text, action) => (await confirm(element, title, text, [['cancel', t('Cancel')], ['go', action]])) === 'go';
+    const confirmRemoval = (name, text = t('This cannot be undone.')) => agreed(t('Delete {name}?', { name }), text, t('Delete'));
     return {
       confirmRemoval,
+      confirmClearing: (name, text) => agreed(t('Clear {name}?', { name }), text, t('Clear')),
       own: (kind) => shelf.list(kind),
       get: (id) => shelf.get(id),
       has: (kind, x) => Boolean(x.item) || preferences.stars.includes(keyOf(kind, x)),

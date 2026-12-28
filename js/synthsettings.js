@@ -132,7 +132,7 @@
     return out;
   }
 
-  const api = { SECTIONS, SETTINGS, PRESETS, swingSeconds, settingsOf, valid, arpeggiate };
+  const api = { SECTIONS, SETTINGS, PRESETS, MAIN: ['cutoff', 'resonance', 'detune', 'attack', 'release'], swingSeconds, settingsOf, valid, arpeggiate };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumSynth = api;
 })(typeof self !== 'undefined' ? self : globalThis);

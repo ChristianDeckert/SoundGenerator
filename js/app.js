@@ -287,15 +287,35 @@
   // How much slower a control moves while Shift is held.
   const FINE = 0.2;
 
-  // Lets the mouse wheel turn a control, but only one that was clicked or reached by keyboard. Otherwise scrolling past it would change the sound.
+  // Everything the wheel can turn, and the one the current scroll gesture began on. Empty when it began elsewhere, so scrolling a panel past a knob leaves the knob alone.
+  const turnable = new WeakSet();
+  let turning = null, lastWheel = { timeStamp: -Infinity };
+
+  // Passive, because a blocking listener here would slow down all scrolling.
+  window.addEventListener('wheel', (e) => {
+    const under = e.composedPath().find((node) => turnable.has(node) && !node.disabled) ?? null;
+    // A trackpad keeps sending events while it glides to a stop, so only a pause ends a gesture.
+    // The notches of a slowly turned wheel lie further apart. While the pointer rests, they still scroll the panel they began on.
+    const resting = !turning && e.clientX === lastWheel.clientX && e.clientY === lastWheel.clientY;
+    if (e.timeStamp - lastWheel.timeStamp > (resting ? 1000 : 200)) {
+      const sideways = !e.shiftKey && Math.abs(e.deltaX) > Math.abs(e.deltaY);
+      // An event that cannot be cancelled belongs to a scroll the browser is still carrying out.
+      turning = e.cancelable && !e.ctrlKey && !e.metaKey && !sideways ? under : null;
+    } else if (turning && !turning.isConnected && under) turning = under; // Redrawn in the middle of the gesture.
+    lastWheel = e;
+  }, { capture: true, passive: true });
+
+  // Lets the mouse wheel turn a control the pointer is over, if the scroll gesture began there.
   // share: one step of the control as a share of its range. read, write: its position from 0 to 1. done: the wheel has come to rest.
   function wheelTurns(el, { share, read, write, done }) {
     let turn = null, rest = null;
+    turnable.add(el);
     el.addEventListener('wheel', (e) => {
-      if (document.activeElement !== el || el.disabled) return;
+      if (!turning || el.disabled || !e.cancelable || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
+      if (turning !== el) return;
       // With Shift, some systems scroll sideways instead.
-      const moved = (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1);
+      const moved = (e.deltaY || (e.shiftKey ? e.deltaX : 0)) * (e.deltaMode ? 33 : 1);
       turn = clamp((turn ?? read()) - moved / 100 * Math.max(0.05, share) * (e.shiftKey ? FINE : 1), 0, 1);
       write(turn);
       clearTimeout(rest);
@@ -339,10 +359,14 @@
     const fromTurn = (x) => (log ? min * (max / min) ** x : min + x * (max - min));
     const home = toTurn(neutral), grain = Math.round(1 / step);
     el.style.setProperty('--home', `${home * 270 - 135}deg`);
+    // The lit ring starts at the left, or in the middle for settings that go both ways.
+    const start = min < 0 ? toTurn(0) : 0;
     const set = (value) => { target[field] = Math.round(clamp(value, min, max) * grain) / grain; draw(); player.sync(); };
     const draw = () => {
       const v = target[field], text = `${label}: ${show(v)}`;
       el.style.setProperty('--turn', `${toTurn(v) * 270 - 135}deg`);
+      el.style.setProperty('--from', `${Math.min(start, toTurn(v)) * 270 - 135}deg`);
+      el.style.setProperty('--lit', `${Math.abs(toTurn(v) - start) * 270}deg`);
       el.classList.toggle('home', v === neutral);
       el.title = `${text}. ${t('Drag up or down, double-click to reset')}`;
       for (const [k, x] of Object.entries({ label: `${owner}, ${label}`, valuemin: min, valuemax: max, valuenow: v, valuetext: show(v) })) el.setAttribute(`aria-${k}`, x);
@@ -960,20 +984,21 @@
   });
 
   const setPreference = (key) => () => { preferences[key] = !preferences[key]; savePreferences(); $('record-options').focus(); };
-  function clearAll() {
-    if (tab === 'beat') pattern().notes = {};
-    else Object.assign(loopView.current(), { notes: [], edited: true });
-    const changed = commit();
+  const clearAll = guarded(async () => {
+    const beat = tab === 'beat', what = beat ? pattern() : loopView.current();
+    if (!(beat ? Object.values(what.notes) : [what.notes]).some((notes) => Object.keys(notes).length)) { report(t('There was nothing to clear')); return; }
+    const text = beat ? t('All its hits are removed, also where it plays in the song. Undo brings them back.') : t('All its notes are removed, also where it plays in the song. Undo brings them back.');
+    if (!(await favorites.confirmClearing(what.name, text))) return;
+    if (beat) what.notes = {}; else Object.assign(what, { notes: [], edited: true });
+    commit();
     app.repaint();
-    report(changed ? t('Everything cleared. Undo brings it back') : t('There was nothing to clear'));
-  }
+    report(t('Everything cleared. Undo brings it back'));
+  });
   function openRecordMenu(x, y) {
     openMenu([...(tab !== 'song' ? [[t('Record vocals'), () => toggleRecord(true)], null] : []), [t('Count in one bar'), setPreference('countIn'), preferences.countIn],
       ...(tab !== 'song' ? [[t('Each round replaces the one before'), setPreference('overwrite'), preferences.overwrite]] : []),
       ...(tab === 'melody' ? [[t('Snap notes to the grid'), setPreference('snap'), preferences.snap]] : []),
-      [t('Play the music while recording vocals'), setPreference('music'), preferences.music], [t('Microphone settings'), mic.openSettings],
-      ...(tab === 'beat' ? [null, [t('Clear the whole beat'), clearAll]] : []),
-      ...(tab === 'melody' && loopView.current() ? [null, [t('Clear the whole loop'), clearAll]] : [])], x, y);
+      [t('Play the music while recording vocals'), setPreference('music'), preferences.music], [t('Microphone settings'), mic.openSettings]], x, y);
   }
 
   function drawPlayhead() {
@@ -1192,6 +1217,7 @@
     $(id).oninput = (e) => { project[id] = Number(e.target.value); report(`${id === 'swing' ? t('Swing') : t('Humanize')}: ${e.target.value}%`); };
     $(id).onchange = commit;
   }
+  $('pattern-clear').onclick = $('loop-clear').onclick = clearAll;
   $('mixer-toggle').onclick = toggleMixer;
   $('help').onclick = showHelp;
   $('help-close').onclick = () => $('help-dialog').close();
@@ -1302,11 +1328,11 @@
   const SHORTCUTS = [
     [t('Everywhere'), [
       [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Record vocals, also from Beat and Melody'), 'V'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
-      [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Turn the clicked knob'), '↑', '↓', t('Mouse wheel')], [t('Turn it slowly'), '⇧'], [t('Reset a knob'), t('Double-click'), '⏎'], [t('Close a menu, window or panel'), 'Esc'], [t('This list'), '?'],
+      [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Turn the knob under the pointer'), t('Mouse wheel')], [t('Turn the selected knob'), '↑', '↓'], [t('Turn it slowly'), '⇧'], [t('Reset a knob'), t('Double-click'), '⏎'], [t('Close a menu, window or panel'), 'Esc'], [t('This list'), '?'],
     ]],
     [t('Melody'), [
       [t('Play notes'), 'A – L', 'W E', 'T Y U'], [t('Add a note'), t('Click')], [t('Move a note'), t('Drag')], [t('Change its length'), t('Drag its right edge')], [t('Delete notes'), t('Right-click')],
-      [t('Move the selected note'), '←', '→', '↑', '↓'], [t('Select another note'), '⌥ ←', '⌥ →'], [t('Loop options'), t('Right-click the name')],
+      [t('Move the selected note'), '←', '→', '↑', '↓'], [t('Select another note'), '⌥ ←', '⌥ →'], [t('Letter keys in another octave'), t('Page up'), t('Page down')], [t('Loop options'), t('Right-click the name')],
     ]],
     [t('Beat'), [
       [t('Play one of the first nine sounds'), 'A – L'], [t('Play the selected row'), P.SELECTED_KEY.toUpperCase()], [t('Set steps'), t('Click or drag')], [t('Clear steps'), t('Right-click')],
@@ -1335,7 +1361,30 @@
   document.addEventListener('pointerover', (e) => showHint(e.target));
   document.addEventListener('focusin', (e) => showHint(e.target));
 
-  const typing = (el) => el.matches('input:not([type=range]):not([type=checkbox]), select, textarea');
+  const typing = (el) => el.matches('input:not([type=range]):not([type=checkbox]), textarea') || (el.matches('select') && el === document.activeElement);
+  // A dropdown gives the focus back once its list was used, so that the next key plays. Reached with Tab, it keeps the focus while the arrow keys step through a closed list.
+  const canSeeOpen = CSS.supports('selector(select:open)');
+  const openList = () => canSeeOpen && document.activeElement.matches('select:open');
+  let pointerUsed = false, listOpened = false;
+  function leaveDropdown() {
+    const el = document.activeElement;
+    if (!el.matches('select') || el.closest('dialog')) return false;
+    el.blur();
+    return true;
+  }
+  window.addEventListener('pointerdown', () => { pointerUsed = true; }, true);
+  window.addEventListener('keydown', (e) => {
+    if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+    listOpened = openList();
+    if (listOpened) return;
+    // macOS sends no more keys once the list is open, so look right after the key that may have opened it.
+    setTimeout(() => { listOpened ||= openList(); });
+    // Closing the list without a new value fires no event, so the focus is only given back at the next key.
+    if (pointerUsed && e.key !== 'Tab' && leaveDropdown() && !e.metaKey && !e.ctrlKey && !/^F\d+$/.test(e.key)) e.preventDefault();
+    pointerUsed = false;
+  }, true);
+  // Before the handler of the dropdown: a redraw or a dialog it opens would give the focus back to it.
+  window.addEventListener('change', (e) => { if (e.target.matches('select') && (pointerUsed || listOpened)) leaveDropdown(); }, true);
   // Escape closes the topmost menu or window, one per press. The browser never gets it: it would also leave full screen or empty a search field.
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || e.isComposing) return;
@@ -1365,7 +1414,7 @@
       if (key === ' ') togglePlay();
       else if (key === 'backspace' || key === 'delete') recorder.startOver();
       else if (place) openTab(place);
-      else if (tab === 'melody') loopView.type(e);
+      else if (tab === 'melody') { if (!loopView.moveKey(e)) loopView.type(e); }
       else if (row) strike(row, e);
       return;
     }

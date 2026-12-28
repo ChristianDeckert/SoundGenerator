@@ -5,9 +5,10 @@ const M = require('../js/melody.js');
 const S = require('../js/synthsettings.js');
 const { createInstruments } = require('../js/instruments.js');
 const { createSynth } = require('../js/synth.js');
+const { createKeys } = require('../js/keys.js');
 
 const SR = 44100, SPT = 60 / 120 / P.PPQ;
-const instruments = createInstruments(SR, createSynth);
+const instruments = createInstruments(SR, createSynth, createKeys);
 const plain = { ...S.settingsOf('classic'), voices: 1, detune: 0, sub: 0, filter: 'low12', cutoff: 16000, resonance: 0, velocityTrack: 0, filterAmount: 0, attack: 1, sustain: 1 };
 const render = (synth, notes, more = {}) => instruments.renderLoop({ instrument: 'romanesco', tone: { ...M.toneOf('romanesco'), space: 0, synth }, notes, ticks: 192, spt: SPT, swing: 0, humanize: 0, lfoSeconds: 1 / synth.lfoSpeed, ...more });
 const note = { t: 0, l: 180, p: 57, v: 100 };
@@ -27,7 +28,7 @@ test('every preset is complete, valid, close in loudness and silent at the end',
     assert.ok(loudest > 0.02 ** 2 && loudest < 0.2 ** 2, `${id}: ${Math.sqrt(loudest)}`);
     assert.ok(Math.abs(left.at(-1)) < 1e-4, id);
   }
-  for (const s of M.STARTERS) if (s.preset) assert.ok(Object.hasOwn(S.PRESETS, s.preset), s.name);
+  for (const s of M.STARTERS) if (s.preset) assert.ok(Object.hasOwn(M.MAKERS[s.instrument].PRESETS, s.preset), s.name);
 });
 
 test('no setting at its limit breaks the sound', () => {

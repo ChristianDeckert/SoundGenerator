@@ -1,12 +1,11 @@
 (function (root) {
   'use strict';
 
-  const S = root.DrumSynth;
+  const { MAKERS, INSTRUMENTS } = root.DrumMelody;
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
-  const MAIN = ['cutoff', 'resonance', 'detune', 'attack', 'release'];
 
-  // The knobs of the adjustable synth: all of them in a panel in place of the notes, and the main ones below and in the mixer.
+  // The knobs of the instruments with an adjustable sound: all of them, or only the main ones for the closed panel and the mixer.
   // turned(): a value has changed, so notes that were made ahead of time are outdated. toneKnobs(loop): the knobs every instrument has.
   function createSynthView(app, turned, toneKnobs) {
     const { element, explain, commit, report } = app;
@@ -75,9 +74,9 @@
 
     const homeOf = (loop) => app.soundBox.baseOf(loop).tone.synth;
 
-    function render(loop, changed) {
+    function render(loop) {
       const home = homeOf(loop), pictures = [], s = watched(loop.tone.synth, () => { for (const p of pictures) p.draw(loop.tone.synth); });
-      const boxes = S.SECTIONS.map((section) => {
+      const boxes = MAKERS[loop.instrument].SECTIONS.map((section) => {
         const owner = t(section.name), of = (kind) => Object.entries(section.settings).filter(([, x]) => kind(x)), shown = picture(section);
         const choices = of((x) => x.choices), dials = knobs(s, owner, of((x) => x.max !== undefined), home), toggles = of((x) => x.toggle);
         if (shown) { pictures.push(shown); shown.draw(loop.tone.synth); }
@@ -89,12 +88,15 @@
         box.setAttribute('aria-label', owner);
         return box;
       });
-      app.mixer.replace($('synth-sound'), app.soundBox.box(loop, changed));
       app.mixer.replace($('synth-modules'), ...boxes);
     }
 
     // Only the main knobs, for places that show other things as well.
-    const controls = (loop) => knobs(watched(loop.tone.synth, () => {}), t('Synth'), MAIN.map((id) => [id, S.SETTINGS[id]]), homeOf(loop));
+    function controls(loop) {
+      const { MAIN, SETTINGS } = MAKERS[loop.instrument];
+      // Some names only make sense under the heading of their section.
+      return knobs(watched(loop.tone.synth, () => {}), t(INSTRUMENTS[loop.instrument].name), MAIN.map((id) => [id, { ...SETTINGS[id], name: SETTINGS[id].alone ?? SETTINGS[id].name }]), homeOf(loop));
+    }
 
     return { render, controls };
   }

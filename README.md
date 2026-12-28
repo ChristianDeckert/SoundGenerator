@@ -28,8 +28,10 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as beat rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists. Filter them by decade and style or search, and listen before you add one
-- **Melody loops:** 83 ready-made loops for keys, guitar (rock, metal, punk, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient), with 49 instruments and 64 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
-- **Romanesco:** a saw synth to shape yourself. Press **+ Romanesco synth** in Melody, pick a sound, and all its knobs open. It has 13 ready-made sounds, up to eight detuned voices, sync, noise, a second oscillator, filter, two envelopes, LFO, glide, arpeggiator and phaser. LFO and arpeggiator follow the tempo. Choose Romanesco for any loop to play its notes with it
+- **Melody loops:** 89 ready-made loops for keys, guitar (rock, metal, punk, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient), with 50 instruments and 64 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
+- **Romanesco:** a saw synth to shape yourself. Press **+ Romanesco synth** in Melody, pick a sound, and all its knobs open in the sound panel below the notes. It has 13 ready-made sounds, up to eight detuned voices, sync, noise, a second oscillator, filter, two envelopes, LFO, glide, arpeggiator and phaser. LFO and arpeggiator follow the tempo. Choose Romanesco for any loop to play its notes with it
+- **Kohlrabi:** pianos, electric pianos, organs and pads to mix yourself. Press **+ Kohlrabi keys**, start from one of 14 sounds, and blend the four layers. Hammer, felt, drawbars, touch and movement each have their own knobs
+- **Piano roll:** the whole keyboard from A0 to C8, to scroll with marked octaves, so one melody can use all of them. To move the letter keys to another octave, point at it on the piano keys and click **A – K**, right-click the keys, or press **Page up** or **Page down**
 - **Sound menu:** every melody loop has one place for its sound: favorites, ready-made sounds, the way back, and **Save sound**. Choosing a sound replaces all knobs of the instrument; notes, pan and volume stay
 - **Guitar amp:** every guitar loop has an amp to choose, from clean to high gain and mega crunch, with Gain, Bass, Middle, Treble and Presence
 - **Song timeline:** arrange patterns, loops and imported audio (up to 10 minutes per file) on tracks; move, copy, shorten, repeat and split blocks, fade them in or out (linear or as a curve), and loop a section
@@ -42,7 +44,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
 - **Saving:** save projects in the browser, including imported audio. Click the project's name at the top left to open, copy, rename or delete them. **Save as file** writes a backup or takes a project to another computer
 - **Favorites:** mark ready-made beats and loops with a star, or save your own beats, loops and tuned sounds with their effects to use them in later projects. A project file carries its sounds, so opening it on another computer and pressing **Save sound** moves them there
-- **Knobs and sliders:** drag them, or click one and use the mouse wheel or the arrow keys. **Shift** makes it slower, a **double-click** or **Enter** brings back the default
+- **Knobs and sliders:** drag them, or point at one and use the mouse wheel. The arrow keys turn the one you clicked last. **Shift** makes it slower, a **double-click** or **Enter** brings back the default
 - **Explanations:** point at any knob, slider or menu, and the line at the bottom left says in plain words what it does
 - **English and German:** follows your browser's language; add `?lang=de` or `?lang=en` to the address to choose
 
@@ -122,7 +124,9 @@ node tools/build-library.js
 | `js/beats.js` | Starter beats from three decades |
 | `js/melody.js` | Chords, playing styles and ready-made loops |
 | `js/instruments.js`, `js/loops.js` | Synthesizes piano, guitar, strings, bass and synths, in a background worker |
-| `js/synth.js`, `js/synthsettings.js`, `js/synthview.js` | The adjustable synth: its sound, its settings with presets and arpeggiator, and its knobs |
+| `js/synth.js`, `js/synthsettings.js` | Romanesco: its sound, and its settings with presets and arpeggiator |
+| `js/keys.js`, `js/keysettings.js` | Kohlrabi: its sound, and its settings with presets |
+| `js/synthview.js` | The knobs of both |
 | `js/loopview.js` | Melody workspace with piano roll |
 | `js/song.js`, `js/mixer.js` | Song timeline and mixer |
 | `js/i18n.js` | German translation |

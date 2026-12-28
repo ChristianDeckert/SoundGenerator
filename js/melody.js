@@ -1,7 +1,9 @@
 (function (root) {
   'use strict';
 
-  const S = typeof module !== 'undefined' && module.exports ? require('./synthsettings.js') : root.DrumSynth;
+  const node = typeof module !== 'undefined' && module.exports;
+  // The instruments whose sound can be set in detail, with their settings and ready-made sounds.
+  const MAKERS = { romanesco: node ? require('./synthsettings.js') : root.DrumSynth, kohlrabi: node ? require('./keysettings.js') : root.DrumKeys };
 
   const STEP = 24, BEAT = 96;
   const KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -25,7 +27,7 @@
     acid: { name: 'Acid synth', family: 'synth', gm: 87 }, syncLead: { name: 'Sync lead', family: 'synth', gm: 84 }, chip: { name: '8-bit', family: 'synth', gm: 80 },
     polySynth: { name: 'Eighties synth', family: 'synth', gm: 90 }, choir: { name: 'Choir', family: 'synth', gm: 91 }, darkPad: { name: 'Dark pad', family: 'synth', gm: 95 },
     warmPad: { name: 'Warm pad', family: 'synth', gm: 89 }, synthPluck: { name: 'Pluck', family: 'synth', gm: 84 }, synthBell: { name: 'Bell', family: 'synth', gm: 98 },
-    romanesco: { name: 'Romanesco', family: 'synth', gm: 81 },
+    romanesco: { name: 'Romanesco', family: 'synth', gm: 81 }, kohlrabi: { name: 'Kohlrabi', family: 'keys', gm: 0 },
   };
   const FAMILIES = { keys: 'Keys', guitar: 'Guitar', strings: 'Strings', bass: 'Bass', synth: 'Synth' };
   // `middle`: the center of an empty piano roll. `typed`: the note of the A key.
@@ -495,10 +497,12 @@
     ['Trap bells', 'synthBell', 'trap', 'darkRock', 0, 4, 140], ['Ambient pad', 'warmPad', 'wide', 'emotional', 2, 4, 72], ['Ambient bells', 'synthBell', 'drops', 'emotional', 2, 4, 72],
     ['Wall of saws', 'romanesco', 'anthem', 'minorPop', 9, 4, 128, 'wall'], ['Running lights', 'romanesco', 'wide', 'emotional', 7, 4, 122, 'running'], ['Screaming sync', 'romanesco', 'lead', 'minorPop', 5, 4, 132, 'screamer'],
     ['Wobble bass', 'romanesco', 'growls', 'darkRock', 5, 4, 140, 'wobble'], ['Squelchy bass', 'romanesco', 'acidLine', 'groove', 9, 4, 126, 'squelch'], ['Slow sunrise', 'romanesco', 'wide', 'emotional', 2, 4, 76, 'sunrise'],
+    ['Grand ballad', 'kohlrabi', 'ballad', 'emotional', 0, 4, 80, 'grand'], ['Rainy window', 'kohlrabi', 'arpeggio', 'minorBallad', 9, 4, 72, 'felt'], ['Late-night keys', 'kohlrabi', 'soul', 'jazz', 5, 4, 84, 'lofi'],
+    ['Sunday organ', 'kohlrabi', 'soul', 'pop', 7, 4, 92, 'gospel'], ['Glass sky', 'kohlrabi', 'pads', 'emotional', 2, 4, 76, 'glass'], ['Piano in the clouds', 'kohlrabi', 'pads', 'canon', 7, 8, 70, 'dream'],
   ].map(([name, instrument, style, progression, key, bars, bpm, preset]) => ({ name, instrument, style, progression, key, bars, bpm, ...(preset && { preset }) }));
-  const EMPTY = ['piano', 'steel', 'violin', 'finger', 'sawLead', 'romanesco'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
-  // The adjustable synth can be a bass as well.
-  const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family, ...(hasSynth(instrument) ? ['bass'] : [])].includes(STYLES[style].family);
+  const EMPTY = ['piano', 'steel', 'violin', 'finger', 'sawLead', ...Object.keys(MAKERS)].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
+  // Romanesco can be a bass as well.
+  const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family, ...(instrument === 'romanesco' ? ['bass'] : [])].includes(STYLES[style].family);
   const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], strings: ['violins', 'longBows'], bass: ['finger', 'pocket'], synth: ['sawLead', 'anthem'] };
 
   const BASE_TONE = { brightness: 0.5, ring: 0.5, drive: 0, chorus: 0, space: 0.2 };
@@ -517,17 +521,17 @@
   const AMP_OF = { clean: 'clean', crunch: 'crunch', metal: 'lead', rock: 'punk' }, AMP_KNOBS = { bass: 0.5, middle: 0.5, treble: 0.5, presence: 0.5 };
   const hasAmp = (instrument) => INSTRUMENTS[instrument]?.family === 'guitar';
   const ampOf = (instrument) => (hasAmp(instrument) ? { amp: AMP_OF[instrument] ?? 'none', ...AMP_KNOBS } : {});
-  const hasSynth = (instrument) => instrument === 'romanesco';
-  const toneOf = (instrument, preset = 'classic') => ({ ...BASE_TONE, ...TONES[instrument], ...ampOf(instrument), ...(hasSynth(instrument) && { synth: S.settingsOf(preset) }) });
+  const hasSynth = (instrument) => Object.hasOwn(MAKERS, instrument);
+  const toneOf = (instrument, preset = Object.keys(MAKERS[instrument]?.PRESETS ?? {})[0]) => ({ ...BASE_TONE, ...TONES[instrument], ...ampOf(instrument), ...(hasSynth(instrument) && { synth: MAKERS[instrument].settingsOf(preset) }) });
   // Compares by key, because upgraded and copied tones can have another order.
   const isObject = (x) => typeof x === 'object' && x !== null;
   const sameTone = (a, b) => a === b || (isObject(a) && isObject(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => Object.hasOwn(b, k) && sameTone(a[k], b[k])));
   // The note of the A key.
   const typedFrom = ({ instrument, octave }) => RANGES[INSTRUMENTS[instrument].family].typed + octave * 12;
-  // Where an instrument stands in the list of loops: the adjustable synth has a place of its own.
-  const chipOf = (instrument) => (hasSynth(instrument) ? 'romanesco' : INSTRUMENTS[instrument].family);
-  // The notes that are heard: of the synth, those its arpeggiator makes of the written ones.
-  const heardNotes = (instrument, tone, notes, ticks) => (hasSynth(instrument) ? S.arpeggiate(notes, tone.synth, ticks) : notes);
+  // Where an instrument stands in the list of loops: those with an adjustable sound have a place of their own.
+  const chipOf = (instrument) => (hasSynth(instrument) ? instrument : INSTRUMENTS[instrument].family);
+  // The notes that are heard: of Romanesco, those its arpeggiator makes of the written ones.
+  const heardNotes = (instrument, tone, notes, ticks) => (MAKERS[instrument]?.arpeggiate ? MAKERS[instrument].arpeggiate(notes, tone.synth, ticks) : notes);
 
   function writer(loop, barTicks, bar, from, previousKeys, notes) {
     const chord = parse(loop.chords[bar]), next = parse(loop.chords[(bar + 1) % loop.bars]), steps = Math.min(16, barTicks / STEP - from), start = bar * barTicks + from * STEP, room = barTicks - from * STEP, shift = loop.octave * 12;
@@ -590,11 +594,11 @@
       && within(l.pan, -1, 1) && within(l.volume, 0, 1.5) && Number.isInteger(l.mixer) && within(l.mixer, 1, 99)
       && (l.sound === undefined || typeof l.sound === 'string') && typeof l.along === 'boolean' && l.tone && Object.keys(BASE_TONE).every((k) => within(l.tone[k], 0, 1))
       && (!hasAmp(l.instrument) || (Object.hasOwn(AMPS, l.tone.amp) && Object.keys(AMP_KNOBS).every((k) => within(l.tone[k], 0, 1))))
-      && (!hasSynth(l.instrument) || S.valid(l.tone.synth))
+      && (!hasSynth(l.instrument) || MAKERS[l.instrument].valid(l.tone.synth))
       && Array.isArray(l.notes) && l.notes.length <= 5000 && l.notes.every((n) => within(n.t, 0, 1e5) && within(n.l, 1, 1e5) && Number.isInteger(n.p) && within(n.p, 12, 120) && within(n.v, 1, 127) && (n.d === undefined || within(n.d, 0, 200)));
   }
 
-  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, sameTone, chipOf, typedFrom, AMPS, ampOf, hasAmp, hasSynth, heardNotes, parse, chordName, generate, fitChords, validLoop, random };
+  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, sameTone, chipOf, typedFrom, AMPS, ampOf, hasAmp, hasSynth, MAKERS, heardNotes, parse, chordName, generate, fitChords, validLoop, random };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumMelody = api;
 })(typeof self !== 'undefined' ? self : globalThis);

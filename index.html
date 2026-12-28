@@ -63,6 +63,7 @@
       </div></details>
       <span class="spacer"></span>
       <div id="sound-anchor"><label class="field" id="sound-field" data-hint="Sound: changes the character of all generated sounds at once">Sound <select id="sound"></select></label></div>
+      <button id="pattern-clear" title="Remove all hits of this beat. You are asked first">Clear</button>
       <button id="pattern-to-song" title="Put this pattern at the end of the song">Add to song</button>
     </div>
     <div class="stage">
@@ -83,7 +84,6 @@
   <section class="panel melody" aria-label="Melody">
     <div class="toolbar" id="loop-tools">
       <select id="loop-instrument" aria-label="Instrument" data-hint="Instrument: which instrument plays this loop"></select>
-      <div class="views" id="loop-views" role="group" aria-label="Notes or knobs" hidden><button data-view="notes" title="Show the notes of this loop">Notes</button><button data-view="knobs" title="Show all knobs of this sound">Knobs</button></div>
       <select id="loop-style" aria-label="Playing style" data-hint="Playing style: how the notes are played, such as chords or a melody"></select>
       <button id="loop-idea" title="Write another version of this loop">New idea</button>
       <span class="rule"></span>
@@ -91,21 +91,17 @@
       <label class="field" data-hint="Key: the home note of the loop. Loops in the same key fit together">Key <select id="loop-key"></select></label>
       <label class="field" data-hint="Chords: the harmonies the loop follows. They set the mood">Chords <select id="loop-progression"></select></label>
       <label class="field" data-hint="Bars: how long this loop is before it repeats">Bars <select id="loop-bars"></select></label>
-      <label class="field" data-hint="Octave: plays the whole loop much higher or lower">Octave <select id="loop-octave"></select></label>
       <span class="spacer"></span>
+      <button id="loop-clear" title="Remove all notes of this melody. You are asked first">Clear</button>
       <button id="loop-to-song" title="Put this loop on its own track in the song">Add to song</button>
     </div>
     <div class="song-body">
-      <div class="palette"><div id="loop-list"></div><button id="loop-add" class="quiet add" aria-haspopup="dialog" title="Add a piano, guitar, string, bass or synth loop">+ Add loop</button><button id="synth-add" class="quiet add" aria-haspopup="dialog" title="Add a loop with the synth you can shape yourself">+ Romanesco synth</button><button id="jam-to-song" title="Put the selected melody and everything that plays along at the end of the song">Add to song</button></div>
+      <div class="palette"><div id="loop-list"></div><button id="loop-add" class="quiet add" aria-haspopup="dialog" title="Add a piano, guitar, string, bass or synth loop">+ Add loop</button><button id="synth-add" class="quiet add maker" aria-haspopup="dialog" title="Add a loop with the synth you can shape yourself">+ Romanesco synth</button><button id="keys-add" class="quiet add maker" aria-haspopup="dialog" title="Add a loop with a piano, organ or pad you can shape yourself">+ Kohlrabi keys</button><button id="jam-to-song" title="Put the selected melody and everything that plays along at the end of the song">Add to song</button></div>
       <div class="resizer loops" data-pane="loops" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the loop list" data-hint="Drag to make this panel wider or narrower. Double-click to reset"></div>
       <div id="loop-empty"><h2>Pick a loop to start with</h2><p>You can change everything afterwards.</p></div>
-      <div class="scroller" id="synth-panel" hidden>
-        <div class="synth-head"><h2>Sound</h2><div id="synth-sound"></div><div class="mini-keys" id="synth-keys" data-hint="Play the sound here or with the keys A to K" aria-hidden="true"></div></div>
-        <div class="modules" id="synth-modules"></div>
-      </div>
       <div class="scroller" id="roll-scroller"><div class="roll-sheet">
-        <div class="roll-top"><span class="roll-corner"></span><div id="roll-chords"></div></div>
-        <div class="roll-main"><canvas id="roll-keys" aria-hidden="true" title="Press a key to hear it"></canvas><canvas id="roll" tabindex="0" role="application" aria-label="Notes of this loop. Arrow keys move the selected note, Alt and arrow keys select another one" data-hint="Click: add a note. Drag: move it. Right-click: delete it. Light rows fit the chord"></canvas><div id="roll-playhead" hidden></div></div>
+        <div class="roll-top"><span class="roll-corner octaves" data-hint="Which octave the letters A to K play. It leaves the notes of the loop alone"><button id="octave-down" title="Letter keys one octave lower (Page down)" aria-label="Letter keys one octave lower"></button><button id="octave-up" title="Letter keys one octave higher (Page up)" aria-label="Letter keys one octave higher"></button></span><div id="roll-chords"></div></div>
+        <div class="roll-main"><canvas id="roll-keys" aria-hidden="true" data-hint="Press a key to hear it. The letters show what the computer keyboard plays. Scroll for higher and lower octaves, right-click to move the letters"></canvas><button id="octave-here" tabindex="-1" hidden title="Move the letter keys to this octave">A – K</button><canvas id="roll" tabindex="0" role="application" aria-label="Notes of this loop. Arrow keys move the selected note, Alt and arrow keys select another one" data-hint="Click: add a note. Drag: move it. Right-click: delete it. Light rows fit the chord"></canvas><div id="roll-playhead" hidden></div></div>
         <div class="roll-bottom"><span class="roll-corner">Velocity</span><canvas id="roll-velocity" aria-hidden="true" data-hint="Drag up or down to set how hard each note is played"></canvas></div>
       </div></div>
     </div>
@@ -158,7 +154,7 @@
       <div class="title"><h2 id="loop-name"></h2><span class="spacer"></span><button id="loop-options" aria-haspopup="menu" data-hint="Rename, copy, save or delete this loop">Options</button></div>
       <div class="loop-row"><div id="loop-controls"></div><span class="info" id="loop-info"></span></div>
     </div>
-    <div class="column" id="loop-sound"><div class="title"><h2>Sound</h2><div id="loop-sound-box"></div></div><div id="loop-tone"></div></div>
+    <div class="column" id="loop-sound"><div class="title"><h2>Sound</h2><div id="loop-sound-box"></div><button id="all-knobs" aria-expanded="false" aria-controls="synth-modules" hidden></button></div><div id="loop-tone"></div><div class="mini-keys" id="synth-keys" data-hint="Play the sound here or with the keys A to K" aria-hidden="true" hidden></div><div class="modules" id="synth-modules" hidden></div></div>
     <div class="column beside" id="loop-strip"></div>
   </section>
   <section class="panel mixer-view" id="mixer-view" aria-label="Mixer" hidden><div id="strips"></div></section>
@@ -232,7 +228,7 @@
   <button id="loop-dialog-close" class="quiet icon" title="Close" aria-label="Close">×</button>
   <div id="loop-picker">
     <div class="families" id="loop-families" data-hint="Choose an instrument to see its loops" role="group" aria-label="Instruments"></div>
-    <p id="loops-intro" hidden>A synth you shape yourself. Click a sound to hear it, then turn its knobs.</p>
+    <p id="loops-intro" hidden></p>
     <div class="starters" id="loop-starters"></div>
     <p id="loops-none" hidden>No favorites yet. Mark a loop with the star, or save your own loops and sounds.</p>
     <div class="audition">
@@ -282,6 +278,7 @@
 <script src="js/beats.js"></script>
 <script src="js/wav.js"></script>
 <script src="js/synthsettings.js"></script>
+<script src="js/keysettings.js"></script>
 <script src="js/melody.js"></script>
 <script src="js/blockfx.js"></script>
 <script src="js/project.js"></script>
@@ -292,6 +289,7 @@
 <script src="js/sounds.js"></script>
 <script src="js/instruments.js"></script>
 <script src="js/synth.js"></script>
+<script src="js/keys.js"></script>
 <script src="js/loops.js"></script>
 <script src="js/samples.js"></script>
 <script src="js/blocks.js"></script>

@@ -1,7 +1,7 @@
 (function (root) {
   'use strict';
 
-  const P = root.DrumProject, M = root.DrumMelody, S = root.DrumSynth;
+  const P = root.DrumProject, M = root.DrumMelody;
   const { t } = root.DrumText;
 
   // The sound of a loop as a whole: a menu with the favorites and the ready-made sounds, the way back to where it came from, and saving it.
@@ -10,7 +10,7 @@
 
     const kept = () => favorites.own('sound');
     const itemOf = (loop) => (loop.sound && favorites.get(loop.sound)) || null;
-    const nameOf = (instrument, preset) => t(preset ? S.PRESETS[preset].name : M.INSTRUMENTS[instrument].name);
+    const nameOf = (instrument, preset) => t(preset ? M.MAKERS[instrument].PRESETS[preset].name : M.INSTRUMENTS[instrument].name);
 
     // What the knobs of a loop started from. effects: null when the sound brought none.
     function baseOf(loop) {
@@ -115,7 +115,7 @@
       };
 
       function refresh() {
-        const ready = M.hasSynth(loop.instrument) ? Object.keys(S.PRESETS) : [''];
+        const ready = M.hasSynth(loop.instrument) ? Object.keys(M.MAKERS[loop.instrument].PRESETS) : [''];
         const base = baseOf(loop), own = isChanged(loop), sounds = kept(), other = (item) => { const [{ instrument }] = item.project.loops; return instrument === loop.instrument ? '' : ` · ${nameOf(instrument)}`; };
         select.replaceChildren(...(sounds.length ? [group(`★ ${t('Favorites')}`, sounds.map((item) => [`own:${item.id}`, item.name + other(item)]))] : []),
           group(t('Ready-made'), ready.map((preset) => [`ready:${preset}`, nameOf(loop.instrument, preset)])));
