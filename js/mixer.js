@@ -47,7 +47,7 @@
       const fader = element('input', { type: 'range', className: 'fader', min: 0, max: 1.5, step: 0.01 }), marked = app.homing(fader);
       app.setHome(fader, 1);
       fader.setAttribute('aria-label', `${title}, ${t('Volume')}`);
-      const show = (v) => { fader.value = v; fader.title = `${t('Volume')}: ${app.percent(v)}. ${t('Double-click to reset')}`; };
+      const show = (v) => { fader.value = v; fader.setAttribute('aria-valuetext', app.percent(v)); fader.title = `${t('Volume')}: ${app.percent(v)}. ${t('Double-click to reset')}`; };
       const set = (v) => { target.volume = v; show(v); player.sync(); };
       show(target.volume);
       fader.oninput = () => { set(Number(fader.value)); app.report(`${title}, ${t('Volume')}: ${app.percent(target.volume)}`); };
@@ -148,11 +148,11 @@
     function selectionPane({ clips, title }, { patterns, loops, tracks }) {
       const single = patterns.length + loops.length + tracks.length === 1, [clip] = clips;
       const note = !single ? t('The channels of everything that is selected')
-        : loops.length ? t('Changes are heard wherever this melody plays') : patterns.length ? t('The drums of this beat. Changes are heard wherever they play') : t('Changes are heard in all audio on this track');
+        : loops.length ? t('Changes are heard wherever this loop plays') : patterns.length ? t('The drums of this beat. Changes are heard wherever they play') : t('Changes are heard in all audio on this track');
       const box = pane(title, element('p', { textContent: note }));
       box.classList.add('chosen');
       box.firstChild.firstChild.title = title;
-      if (single && !clip.audio) box.append(element('button', { textContent: patterns.length ? t('Edit pattern') : t('Edit melody'), onclick: () => app.editSource(clip) }));
+      if (single && !clip.audio) box.append(element('button', { textContent: patterns.length ? t('Edit pattern') : t('Edit loop'), onclick: () => app.editSource(clip) }));
       box.append(element('button', { textContent: t('Show all channels'), title: t('Select nothing and show the whole mixer (Esc)'), onclick: app.deselectBlocks }));
       return box;
     }

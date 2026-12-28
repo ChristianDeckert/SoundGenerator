@@ -53,12 +53,22 @@
       const [bytes] = await Promise.all([bytesOf(sample), audio.resume()]);
       const buffer = await audio.decodeAudioData(bytes.slice().buffer);
       if (chosen !== sample || !$('library-dialog').open) return;
-      playing?.stop();
+      hush();
       stopPlaying();
-      playing = new AudioBufferSourceNode(audio, { buffer });
-      playing.connect(audio.destination);
-      playing.start();
+      const source = playing = new AudioBufferSourceNode(audio, { buffer });
+      source.onended = () => { if (playing === source) hush(); };
+      source.connect(audio.destination);
+      source.start();
+      showPlaying();
     });
+
+    function hush() {
+      const source = playing;
+      playing = null;
+      source?.stop();
+      showPlaying();
+    }
+    function showPlaying() { for (const b of $('library-list').children) b.classList.toggle('playing', Boolean(playing) && b.dataset.key === chosen?.key); }
 
     const use = guarded(async () => {
       if (!chosen) return;
@@ -73,6 +83,8 @@
     });
 
     function choose(sample, listen = true) {
+      if (listen && sample && sample === chosen && playing) return hush();
+      if (sample !== chosen) hush();
       chosen = sample;
       for (const b of $('library-list').children) b.setAttribute('aria-pressed', b.dataset.key === sample?.key);
       keys.reach();
@@ -82,8 +94,8 @@
     }
 
     function render() {
-      const wanted = $('library-search').value.trim().toLowerCase();
-      const found = allSounds().filter((s) => (!category || s.category === category) && `${s.name} ${t(s.category)} ${s.kit}`.toLowerCase().includes(wanted));
+      const words = $('library-search').value.trim().toLowerCase().split(/\s+/);
+      const found = allSounds().filter((s) => { const text = `${s.name} ${t(s.category)} ${s.kit}`.toLowerCase(); return (!category || s.category === category) && words.every((w) => text.includes(w)); });
       $('library-categories').replaceChildren(...[null, RECORDINGS, ...CATEGORIES].map((c) => {
         const b = element('button', { textContent: c ? t(c) : t('All'), onclick: () => { category = c; render(); $('library-categories').querySelector('[aria-pressed=true]').focus(); } });
         b.setAttribute('aria-pressed', c === category);
@@ -96,6 +108,7 @@
         return b;
       }));
       if (!found.includes(chosen)) choose(null); else keys.reach();
+      showPlaying();
       $('library-record').hidden = category !== RECORDINGS;
       $('library-empty').hidden = found.length > 0;
       $('library-empty').textContent = category === RECORDINGS && !own.length ? t('No recordings yet. Press Record vocals and sing along') : t('No sound matches this search.');
@@ -106,12 +119,11 @@
     $('library-record').onclick = () => { $('library-dialog').close(); record(); };
     $('library-options').onclick = () => {
       const { recording } = chosen;
-      playing?.stop();
+      hush();
       optionsOf($('library-options'), recording, () => { readRecordings(); choose(own.find((s) => s.recording.id === recording.id) ?? null, false); render(); });
     };
     $('library-use').onclick = use;
-    $('library-close').onclick = () => $('library-dialog').close();
-    $('library-dialog').onclose = () => playing?.stop();
+    $('library-dialog').onclose = hush;
 
     // `pick` receives a File, like an import from disk, and the chosen sound. With `single` the dialog closes after one sound. `recording` is shown as chosen.
     return function open(pick, importFile, { single = false, label = single ? t('Use sample') : t('Add sample'), recording = null } = {}) {

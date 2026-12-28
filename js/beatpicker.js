@@ -72,7 +72,7 @@
       $('beat-empty').textContent = era === 'mine' && !all.some((b) => fits(b, 'mine')) ? t('No favorites yet. Mark a beat with the star, or save your own in the pattern options') : t('No beat matches. Remove a filter or change the search.');
       if (chosen && !found.includes(chosen)) { hush(); chosen = null; }
       show();
-      if (!chosen) say(t('{n} beats', { n: found.length }));
+      if (!chosen) say(t('{n} beats |list', { n: found.length }));
     }
 
     function show() {
@@ -105,6 +105,7 @@
 
     const listen = guarded(async () => {
       hush();
+      stopPlaying();
       const mine = (run = {}), beat = chosen;
       show();
       say(t('Preparing the sound'));
@@ -148,11 +149,9 @@
     $('beat-rename').onclick = manage(favorites.rename);
     $('beat-delete').onclick = manage(favorites.remove);
     $('beat-add').onclick = take;
-    $('beat-close').onclick = () => dialog.close();
     dialog.addEventListener('close', () => { hush(); chosen = null; });
 
     return function open() {
-      stopPlaying();
       collect(); render();
       dialog.showModal();
     };

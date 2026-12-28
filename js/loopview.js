@@ -36,7 +36,7 @@
       renderList();
       $('loop-empty').hidden = Boolean(l);
       const knobs = Boolean(l) && M.hasSynth(l.instrument) && synthOpen;
-      for (const id of ['loop-tools', 'loop-editor', 'jam-to-song']) $(id).hidden = !l;
+      for (const id of ['loop-tools', 'loop-editor']) $(id).hidden = !l;
       $('roll-scroller').hidden = !l;
       $('all-knobs').hidden = !l || !M.hasSynth(l.instrument);
       $('all-knobs').textContent = knobs ? `${t('Fewer knobs')} ▾` : `${t('All knobs')} ▴`;
@@ -119,13 +119,14 @@
 
     function openLed(label) {
       const b = led(true, label, () => {}, () => alone(loop()));
-      b.title = t('The selected melody always plays');
+      b.title = t('The selected loop always plays');
       b.setAttribute('aria-disabled', true);
-      b.onclick = () => report(t('The selected melody always plays'));
+      b.onclick = () => report(t('The selected loop always plays'));
       return b;
     }
 
     function renderList() {
+      $('jam-to-song').hidden = !loop() || P.jamOf(project()).loops.length < 2;
       app.keepFocus($('loop-list'), () => $('loop-list').replaceChildren(...project().loops.map((l) => {
         const b = element('button', { className: `source${M.hasSynth(l.instrument) ? ' synth' : ''}`, textContent: l.name, title: t('{name}. Double-click to rename, right-click for options', { name: l.name }) });
         b.dataset.icon = M.INSTRUMENTS[l.instrument].family;
@@ -156,6 +157,7 @@
       $('loop-progression').value = l.progression ?? '';
       $('loop-bars').value = l.bars;
       $('loop-energy').value = l.energy;
+      $('loop-energy').setAttribute('aria-valuetext', app.percent(l.energy));
       $('loop-idea').disabled = $('loop-energy').disabled = l.style === 'own';
     }
 
@@ -457,7 +459,7 @@
     }
 
     const duplicate = app.guarded(() => {
-      const l = loop(), copy = { ...structuredClone(l), id: P.newId('l'), name: t('{name} copy', { name: l.name }).slice(0, 40), along: false };
+      const l = loop(), copy = { ...structuredClone(l), id: P.newId('l'), name: P.uniqueName(t('{name} copy', { name: l.name }).slice(0, 40), project().loops), along: false };
       P.ownChannel(project(), copy);
       project().loops.splice(project().loops.indexOf(l) + 1, 0, copy);
       project().loop = copy.id;
@@ -481,7 +483,7 @@
     }
 
     function openOptions(x, y) {
-      app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save loop to favorites'), keep], null,
+      app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save loop to favorites'), keep], [t('Play only this loop'), () => { alone(loop()); commit(); renderList(); }], null,
         [t('All notes one octave higher'), () => changeOctave(1)], [t('All notes one octave lower'), () => changeOctave(-1)], [t('Use these chords in all loops'), shareChords], null, [t('Delete'), remove]], x, y);
     }
 
@@ -653,6 +655,7 @@
     $('loop-bars').onchange = (e) => changeBars(Number(e.target.value));
     app.homing($('loop-energy'));
     app.setHome($('loop-energy'), 0.5);
+    $('loop-energy').oninput = (e) => { const shown = app.percent(Number(e.target.value)); e.target.setAttribute('aria-valuetext', shown); report(`${t('Fullness')}: ${shown}`); };
     $('loop-energy').onchange = (e) => { loop().energy = Number(e.target.value); rewrite(); };
     $('loop-idea').onclick = newIdea;
     $('loop-to-song').onclick = () => app.songView.appendLoop(loop());

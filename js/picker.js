@@ -179,7 +179,6 @@
       cardOf(first).focus();
       choose(first);
     };
-    $('loop-dialog-close').onclick = () => dialog.close();
     dialog.addEventListener('close', () => { close(); place($('loop-empty')); });
     dialog.addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) typed.type(e); });
 

@@ -57,7 +57,6 @@
     const dialog = $('projects-dialog'), contents = new WeakMap();
 
     const current = () => shelf.get(getProject().id);
-    const say = (text) => { $('projects-hint').textContent = text; };
 
     function contentOf(item) {
       if (!contents.has(item)) contents.set(item, P.contentOf(item.project));
@@ -68,6 +67,7 @@
       return saved ? P.contentOf(getProject()) !== contentOf(saved) : !P.isUntouched(getProject()) && !demoOf(getProject());
     }
 
+    const named = () => Boolean(current() ?? demoOf(getProject()));
     const nameOfOpen = () => current()?.name ?? t(demoOf(getProject())?.name ?? 'Untitled');
 
     // The name in the header, and whether there is something to save.
@@ -139,9 +139,8 @@
       return element('span', { className: 'tags' }, ...all.filter(Boolean).map((textContent) => element('i', { textContent })));
     }
 
-    // The page is covered, so problems are shown in the drawer as well.
     const act = (action) => guarded(async () => {
-      try { await action(); } catch (error) { say(error.message); throw error; }
+      await action();
       if (dialog.open) render();
     });
 
@@ -168,7 +167,6 @@
       $('projects-current').replaceChildren(box, ...(item ? [more(item)] : []));
       $('projects-list').replaceChildren(...others.map(row));
       $('projects-empty').hidden = others.length > 0;
-      say(t('Saved in this browser only. Use Save as file for a backup'));
     }
 
     $('projects-new').onclick = act(() => start(P.newProject, 'beat', t('Started a new project. Undo returns to the previous one')));
@@ -180,21 +178,19 @@
     }));
     $('projects-open-file').onclick = chooseFile;
     $('projects-save-file').onclick = saveAsFile;
-    $('projects-close').onclick = () => dialog.close();
-    // Only a press outside hits the dialog itself.
-    dialog.onclick = (e) => { if (e.target === dialog && e.offsetX > dialog.clientWidth) dialog.close(); };
     $('save').onclick = save;
 
     const browse = guarded(async () => {
       await recorder().finish();
       await shelf.refresh();
+      report('');
       render();
       $('projects-examples').open = $('projects-list').childElementCount === 0;
       dialog.showModal();
     });
     $('project').onclick = browse;
 
-    return { save, leave, show, browse, close: () => dialog.close() };
+    return { save, leave, show, browse, named, nameOfOpen, close: () => dialog.close() };
   }
 
   root.createFavorites = createFavorites;

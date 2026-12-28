@@ -183,7 +183,6 @@
     app.homing($('mic-shift'), 0.005);
     app.setHome($('mic-shift'), 0);
     $('mic-shift').oninput = (e) => setShift(Number(e.target.value));
-    $('mic-close').onclick = () => dialog.close();
     dialog.onclose = endTest;
     navigator.mediaDevices?.addEventListener('devicechange', guarded(async () => { if (dialog.open) await showDevices(); }));
 

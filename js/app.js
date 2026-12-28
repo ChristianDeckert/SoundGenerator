@@ -22,7 +22,7 @@
   ];
 
   let project, savedState, active, clipboard = null, preview = null, auditionVelocity = 110;
-  let selection = new Set(), past = [], future = [], taps = [], painting = null;
+  let selection = new Set(), past = [], future = [], taps = [], tapped = null, savedContent = '', painting = null;
   // The mixer opens in the space below the timeline; the grid already shows the selected row's channel.
   const mixerOpen = { beat: false, melody: false, song: !matchMedia('(max-width: 760px)').matches };
   let tab = 'beat', scope = 'pattern', songView, loopView, mixerView, soundBox, recorder;
@@ -36,15 +36,18 @@
   const SAVE_SOUND = ' save', DELETE_SOUND = ' delete';
   // unsaved: why the browser does not keep the project at the moment. It joins every other message, or one about success would hide it.
   let fading = null, standing = '', unsaved = '';
+  // An open window covers the page, so each has a line of its own.
+  const STATUS_LINES = ['status', 'export-status', 'library-status', 'mic-status', 'projects-hint'];
+  const restingText = (id) => ({ status: standing, 'projects-hint': t('Saved in this browser only. Use Save as file for a backup') })[id] ?? '';
   function report(message, isError = false) {
     if (unsaved && message !== unsaved) { message = [message, unsaved].filter(Boolean).join('. '); isError = true; }
-    for (const id of ['status', 'export-status', 'library-status', 'mic-status']) {
-      $(id).textContent = message || (id === 'status' ? standing : '');
+    for (const id of STATUS_LINES) {
+      $(id).textContent = message || restingText(id);
       $(id).classList.toggle('error', isError);
     }
     clearTimeout(fading);
     // The status covers the hint line, so good news makes room again. Errors stay until the next action.
-    if (message && !isError) fading = setTimeout(() => { $('status').textContent = standing; $('library-status').textContent = $('mic-status').textContent = ''; }, 6000);
+    if (message && !isError) fading = setTimeout(() => { for (const id of STATUS_LINES) if (id !== 'export-status') $(id).textContent = restingText(id); }, 6000);
   }
   // Shows a message that stays, and comes back after others, until it is replaced or cleared.
   function hold(message) { standing = message; if (message) report(message); }
@@ -106,21 +109,25 @@
     loops.tidy();
   }
 
-  // Returns whether anything changed, which is when there is a new step to undo.
+  // Returns whether there is a new step to undo. What is only selected or listened to is stored, but it is none.
   function commit() {
     const state = JSON.stringify(project);
     if (state === savedState) return false;
     report('');
-    past.push(savedState);
-    if (past.length > 200) past.shift();
-    future = [];
+    const content = P.contentOf(project), changed = content !== savedContent;
+    if (changed) {
+      past.push(savedState);
+      if (past.length > 200) past.shift();
+      future = [];
+    }
     savedState = state;
+    savedContent = content;
     store();
     showHistory();
     prepare();
     mixerView.sync();
     soundBox.refresh();
-    return true;
+    return changed;
   }
 
   function adopt(next, { remember = true } = {}) {
@@ -131,6 +138,7 @@
     if (remember && savedState) { past.push(savedState); future = []; }
     project = next;
     savedState = JSON.stringify(project);
+    savedContent = P.contentOf(project);
     store();
     if (!activeRow()) active = project.rows[0]?.id ?? null;
     selection = new Set([...selection].filter((id) => project.rows.some((r) => r.id === id)));
@@ -147,13 +155,17 @@
     store();
   }
 
-  function travel(from, to) {
+  const CONTENT = { beat: (p) => [p.patterns, p.rows], melody: (p) => p.loops.map(({ along, ...l }) => l), song: (p) => p.song };
+  function travel(from, to, done, doneIn) {
+    settleTempo();
     if (!from.length) return;
-    report('');
+    const before = project;
     to.push(savedState);
     adopt(JSON.parse(from.pop()), { remember: false });
+    const places = Object.keys(CONTENT).filter((k) => JSON.stringify(CONTENT[k](before)) !== JSON.stringify(CONTENT[k](project)));
+    report(places.length && !places.includes(tab) ? t(doneIn, { place: t({ beat: 'Beat', melody: 'Melody', song: 'Song' }[places[0]]) }) : t(done));
   }
-  const undo = () => travel(past, future), redo = () => travel(future, past);
+  const undo = () => travel(past, future, 'Undone', 'Undone in {place}'), redo = () => travel(future, past, 'Done again', 'Done again in {place}');
 
   function showHistory() { $('undo').disabled = recorder.active || !past.length; $('redo').disabled = recorder.active || !future.length; recorder.show(); }
 
@@ -171,6 +183,9 @@
     draw();
     if (at >= 0 && controls().length === before.length) controls()[at].focus({ preventScroll: true });
   }
+
+  // For what takes the focused button away. Without a place on the page, the arrow keys would do nothing.
+  function refocus(el) { if (document.activeElement === document.body) el?.focus({ preventScroll: true }); }
 
   function renderAll() { showSettings(); renderSounds(); showHistory(); renderTab(); }
 
@@ -198,6 +213,7 @@
     loopView.closePicker();
     const moves = next !== tab && (player.playing || starting);
     if (moves) { starting = null; player.stop(); report(''); }
+    if (next !== tab) window.scrollTo(0, 0);
     tab = next;
     scope = SCOPES[tab];
     document.body.dataset.tab = tab;
@@ -266,6 +282,7 @@
       if (p.id !== project.current) return b;
       const more = element('button', { className: 'more', textContent: '⋯', title: t('Rename, duplicate or delete this pattern'), onclick: () => openBelow(more, openPatternMenu) });
       more.setAttribute('aria-label', t('Pattern options'));
+      more.setAttribute('aria-haspopup', 'menu');
       return element('div', { className: 'source-row' }, b, more);
     })));
     // Copying or deleting a pattern takes the focused button away.
@@ -428,19 +445,22 @@
     return box;
   }
 
+  // For beat rows and song tracks. The light of a sound that solo silences switches solo off.
+  const toggleMute = (place, item) => { if (place.solo) { place.solo = null; item.muted = false; } else item.muted = !item.muted; };
+  const toggleSolo = (place, item) => { place.solo = place.solo === item.id ? null : item.id; };
+  const listenEntries = (place, item, done) => [[t('Mute'), () => { place.solo = null; item.muted = !item.muted; done(); }, Boolean(item.muted)], [t('Solo'), () => { toggleSolo(place, item); done(); }, place.solo === item.id]];
+
   function renderRows() {
     const grid = P.gridOf(pattern());
     $('sheet').style.setProperty('--steps', grid.length);
     renderRuler(grid);
     keepFocus($('rows'), () => $('rows').replaceChildren(...project.rows.map((row, index) => {
       const led = element('button', { className: 'led', title: t('Click: mute. Right-click: solo') });
-      led.setAttribute('aria-label', t('{name} on', { name: nameOf(row) }));
+      led.setAttribute('aria-label', t(project.solo === row.id ? '{name}, solo' : '{name} on', { name: nameOf(row) }));
+      led.classList.toggle('solo', project.solo === row.id);
       led.setAttribute('aria-pressed', P.audible(project, row));
-      led.onclick = () => {
-        if (project.solo) { project.solo = null; row.muted = false; } else row.muted = !row.muted;
-        commit(); renderRows();
-      };
-      led.oncontextmenu = (e) => { e.preventDefault(); project.solo = project.solo === row.id ? null : row.id; commit(); renderRows(); };
+      led.onclick = () => { toggleMute(project, row); commit(); renderRows(); };
+      led.oncontextmenu = (e) => { e.preventDefault(); toggleSolo(project, row); commit(); renderRows(); };
 
       const key = P.ROW_KEYS[index];
       const name = element('button', { className: 'name', textContent: nameOf(row), title: nameOf(row) });
@@ -713,7 +733,7 @@
   });
 
   const duplicateRow = guarded((row) => {
-    const copy = { ...structuredClone(row), id: P.newId('r'), name: `${nameOf(row)} 2` };
+    const copy = { ...structuredClone(row), id: P.newId('r'), name: P.uniqueName(nameOf(row).replace(/ \d+$/, ''), project.rows.map((r) => ({ name: nameOf(r) }))) };
     P.ownChannel(project, copy);
     project.rows.splice(project.rows.indexOf(row) + 1, 0, copy);
     for (const p of project.patterns) if (p.notes[row.id]) p.notes[copy.id] = { ...p.notes[row.id] };
@@ -727,7 +747,7 @@
     for (const p of project.patterns) delete p.notes[row.id];
     if (project.solo === row.id) project.solo = null;
     activate((project.rows[index] ?? project.rows[index - 1])?.id ?? null);
-    commit(); renderRows(); showActive();
+    commit(); renderRows(); showActive(); refocus($('rows').querySelector(`[data-row="${active}"] .name`));
     report(t('Deleted {name} from every pattern. Undo brings it back', { name: nameOf(row) }));
   }
 
@@ -746,7 +766,7 @@
       if (!item) return element('hr');
       if (typeof item === 'string') return element('h3', { textContent: item });
       const [label, action, checked] = item;
-      const b = element('button', { textContent: label, onclick: () => { dismissMenu(); action(); } });
+      const b = element('button', { textContent: label, disabled: !action, onclick: () => { dismissMenu(); action(); } });
       b.setAttribute('role', checked === undefined ? 'menuitem' : 'menuitemcheckbox');
       if (checked !== undefined) b.setAttribute('aria-checked', checked);
       return b;
@@ -754,7 +774,7 @@
     // A window lies above the page, so its menus have to be inside it.
     (document.querySelector('dialog[open]') ?? document.body).append($('menu'));
     $('menu').classList.toggle('checks', items.some((item) => Array.isArray(item) && item[2] !== undefined));
-    const close = element('button', { className: 'close', textContent: '×', title: t('Close'), onclick: dismissMenu }), first = $('menu').firstChild, firstEntry = $('menu').querySelector('button');
+    const close = element('button', { className: 'close', textContent: '×', title: t('Close'), onclick: dismissMenu }), first = $('menu').firstChild, firstEntry = $('menu').querySelector('button:enabled') ?? close;
     close.setAttribute('role', 'menuitem');
     close.setAttribute('aria-label', t('Close'));
     const top = element('div', { className: 'menu-top' });
@@ -768,9 +788,10 @@
     firstEntry.focus();
   }
   $('menu').onkeydown = (e) => {
-    const entries = [...$('menu').querySelectorAll('button:not(.close)')], at = entries.indexOf(document.activeElement), last = entries.length - 1;
+    if (e.key === 'Tab') { e.preventDefault(); dismissMenu(); return; }
+    const entries = [...$('menu').querySelectorAll('button:not(.close):enabled')], at = entries.indexOf(document.activeElement), last = entries.length - 1;
     const to = { ArrowUp: at > 0 ? at - 1 : last, ArrowDown: at < last ? at + 1 : 0, Home: 0, End: last }[e.key];
-    if (to === undefined || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
+    if (to === undefined || !entries.length || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
     e.preventDefault(); e.stopPropagation();
     entries[to].focus();
   };
@@ -787,7 +808,7 @@
     swallowing = !$('menu').hidden && !$('menu').contains(e.target);
     if (!swallowing) return;
     e.preventDefault(); e.stopPropagation();
-    closeMenu();
+    dismissMenu();
   }, true);
   window.addEventListener('click', (e) => {
     if (!swallowing || e.detail === 0) return;
@@ -801,6 +822,8 @@
     openMenu([
       [t('Rename'), async () => { const name = await askName(t('Rename row'), nameOf(row)); if (name) { row.name = name; commit(); renderRows(); showActive(); } }],
       [t('Replace sound'), again([[t('Sample library'), () => openLibrary((file) => useFiles([file], row.id), () => chooseAudio(row), { single: true })], [t('Import audio file (WAV, MP3)'), () => chooseAudio(row)], null, ...generatedEntries((id) => replaceRow(row, id))])],
+      ...listenEntries(project, row, () => { commit(); renderRows(); }),
+      null,
       [t('Reset sound'), () => { delete row.tweaks[P.tweakKey(project, row)]; commit(); showActive(); }],
       [t('Download WAV'), () => downloadRow(row)],
       null,
@@ -877,7 +900,7 @@
     // Recorded audio can be shortened, but there is nothing to lengthen it with.
     $('decay').max = P.isSample(row) ? 1 : CONTROLS.find((c) => c.id === 'decay').max;
     const standard = P.soundOf(project, { ...row, tweaks: {} }).tweak;
-    for (const c of CONTROLS) { setHome($(c.id), standard[c.id]); $(c.id).value = tweak[c.id]; $(`${c.id}-value`).textContent = c.show(tweak[c.id]); }
+    for (const c of CONTROLS) { setHome($(c.id), standard[c.id]); $(c.id).value = tweak[c.id]; showValue(c, tweak[c.id]); }
     refreshPreview();
   }
 
@@ -939,6 +962,7 @@
   // Keys leave the selection alone, so the key of the selected row can be played in turns with the letters.
   function strike(row, e) { hit(row, e.type !== 'keydown'); recorder.hit(row, e); }
 
+  function showValue(c, v) { $(`${c.id}-value`).textContent = c.show(v); $(c.id).setAttribute('aria-valuetext', c.show(v)); }
   function addSlider(c, onInput, onChange, marked = false) {
     const label = element('label', {}, element('span', {}, t(c.label), element('output', { id: `${c.id}-value` })),
       element('input', { type: 'range', id: c.id, min: c.min, max: c.max, step: c.step }));
@@ -997,6 +1021,7 @@
   window.addEventListener('pointerdown', (e) => pointers.add(e.pointerId), true);
   for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, (e) => pointers.delete(e.pointerId), true);
   const toggleRecord = guarded(async (vocals = false) => {
+    settleTempo();
     if (recorder.active) return recorder.finish();
     if (!starting && !pointers.size) await recorder.start(vocals);
   });
@@ -1041,6 +1066,8 @@
     requestAnimationFrame(drawPlayhead);
   }
 
+  // Tapping is one change, however many taps it takes.
+  function settleTempo() { if (tapped === null) return; clearTimeout(tapped); tapped = null; setBpm(project.bpm); }
   function setBpm(value) {
     const bpm = Math.round(Number(value));
     if (!Number.isFinite(bpm) || !value) { $('bpm').value = project.bpm; return report(t('Enter a tempo from 40 to 240 BPM'), true); }
@@ -1055,8 +1082,11 @@
     const now = performance.now();
     if (taps.length && now - taps.at(-1) > 2000) taps = [];
     taps = [...taps, now].slice(-6);
-    if (taps.length > 2) setBpm(60000 / ((now - taps[0]) / (taps.length - 1)));
-    else report(t('Keep tapping in time'));
+    if (taps.length > 2) {
+      project.bpm = $('bpm').value = clamp(Math.round(60000 / ((now - taps[0]) / (taps.length - 1))), 40, 240);
+      clearTimeout(tapped);
+      tapped = setTimeout(settleTempo, 1000);
+    } else report(t('Keep tapping in time'));
   }
 
   function changeGrid(field, value) {
@@ -1090,11 +1120,14 @@
   };
   const exported = () => EXPORT_SCOPES[$('export-scope').value];
   const exportsSong = () => $('export-scope').value === 'song';
-  const exportName = () => `${exported().name()}_${project.bpm}bpm`;
+  const projectFile = () => (projects.named() ? safe(projects.nameOfOpen()) : null);
+  const exportName = () => `${[projectFile(), exported().name()].filter(Boolean).join('_')}_${project.bpm}bpm`;
   const hitName = (row, clip) => (row ? nameOf(row) : project.song.audio.find((a) => a.id === clip.audio)?.name ?? 'Audio');
 
   async function mixdown(options = {}) {
     const ticks = exported().ticks();
+    // Mixing keeps the page busy, so playback would stutter.
+    stopPlaying();
     report(t('Preparing the sound'));
     const hits = await player.hits($('export-scope').value, hitName);
     if (!hits.length) throw new Error(t('there is nothing audible to export'));
@@ -1218,7 +1251,7 @@
   for (const c of CONTROLS) addSlider(c, (v) => {
     const row = activeRow(), { tweak } = P.soundOf(project, row);
     row.tweaks[P.tweakKey(project, row)] = { ...tweak, [c.id]: v };
-    $(`${c.id}-value`).textContent = c.show(v);
+    showValue(c, v);
     refreshPreview();
   }, commit, true);
 
@@ -1238,7 +1271,6 @@
   $('pattern-clear').onclick = $('loop-clear').onclick = clearAll;
   $('mixer-toggle').onclick = toggleMixer;
   $('help').onclick = showHelp;
-  $('help-close').onclick = () => $('help-dialog').close();
   $('metronome').onclick = () => { project.metronome = !project.metronome; commit(); showSettings(); };
   $('undo').onclick = undo;
   $('redo').onclick = redo;
@@ -1315,7 +1347,7 @@
     saveFile([wavOf(buffer)], P.isSample(row) ? `${safe(nameOf(row))}_v${auditionVelocity}.wav` : `${safe(nameOf(row))}_${safe(soundName())}_v${auditionVelocity}_rr${variation + 1}.wav`, 'audio/wav');
   });
 
-  const saveAsFile = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], 'drum-project.json', 'application/json'));
+  const saveAsFile = guarded(async () => saveFile([JSON.stringify({ ...project, audio: samples.pack(P.samplesIn(project)) }, null, 1)], `${projectFile() ?? 'drum-project'}.json`, 'application/json'));
   $('file').onchange = openFile;
   $('export').onclick = () => {
     $('export-scope').options[0].textContent = t('Pattern {name}', { name: pattern().name });
@@ -1327,7 +1359,6 @@
   };
   const showExportScope = () => { $('loop').closest('label').hidden = exportsSong(); };
   $('export-scope').onchange = showExportScope;
-  $('export-close').onclick = () => $('export-dialog').close();
   document.querySelectorAll('[data-export]').forEach((b) => {
     b.onclick = guarded(async () => {
       const all = document.querySelectorAll('[data-export]');
@@ -1360,7 +1391,7 @@
     [t('Song'), [
       [t('Place the chosen block'), t('Click a track')], [t('Edit a pattern'), t('Double-click')], [t('Copy while moving'), t('⌥ drag')], [t('Select several blocks'), t('⇧ click')], [t('Fade a block in or out'), t('Drag its dots')],
       [t('Repeat blocks'), `${mod} D`], [t('Copy or paste blocks'), `${mod} C`, `${mod} V`], [t('Select all blocks'), `${mod} A`], [t('Delete blocks'), t('Delete key')],
-      [t('Move the focused block'), '←', '→', '↑', '↓'], [t('Loop a section'), t('Drag in the ruler')], [t('Back to the start'), t('Home key')],
+      [t('Move the selected blocks'), '←', '→', '↑', '↓'], [t('Loop a section'), t('Drag in the ruler')], [t('Back to the start'), t('Home key')],
     ]],
     [t('Sample library'), [
       [t('Next or previous sound'), '←', '→', '↑', '↓'], [t('Play the sound again'), t('Space')], [t('Add the sound'), t('Enter')],
@@ -1413,6 +1444,18 @@
     else if (document.querySelector('dialog[open]')) document.querySelector('dialog[open]').close();
     else if (tab === 'song' && !recorder.active) songView.deselect();
   }, true);
+  // Windows with a × also close with a press outside. Questions and names wait for an answer.
+  for (const shut of document.querySelectorAll('dialog .shut')) {
+    const dialog = shut.closest('dialog');
+    const outside = (e) => { const b = dialog.getBoundingClientRect(); return e.target === dialog && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom); };
+    let pressed = false;
+    shut.onclick = () => dialog.close();
+    dialog.addEventListener('pointerdown', (e) => { pressed = outside(e); });
+    dialog.addEventListener('click', (e) => { if (pressed && outside(e)) dialog.close(); pressed = false; });
+  }
+  // A number that was typed is done with Enter, so that the next key plays again.
+  window.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches?.('input[type=number]') && !e.target.closest('dialog')) e.target.blur(); });
+  window.addEventListener('storage', (e) => { if (e.key === STORAGE && e.newValue !== null) report(t('BroccoLoops is also open in another tab and was changed there. The last change in either tab is the one that stays, so close one of them'), true); });
   window.addEventListener('keydown', (e) => {
     const file = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && { s: projects.save, o: projects.browse }[e.key.toLowerCase()];
     if (file) {
@@ -1479,12 +1522,12 @@
   const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: addBeat, stopPlaying });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
-    project: () => project, commit, report, guarded, element, explain, percent, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, pressedTwice, levelAt, showSettings, openTab,
+    project: () => project, commit, report, guarded, element, explain, percent, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, listenEntries, toggleMute, toggleSolo, refocus, pressedTwice, levelAt, showSettings, openTab,
     get mixer() { return mixerView; }, get soundBox() { return soundBox; }, get starting() { return Boolean(starting); }, startPlaying,
     get instrumentControls() { return loopView.controls; },
     get songSelection() { return tab === 'song' && songView.chosen.clips.length ? songView.chosen : null; },
     editSource: (clip) => songView.editSource(clip), deselectBlocks: () => songView.deselect(),
-    activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), percent, renamePattern, openMenu, openBelow, openLibrary, askName, importFile, recordings, titleOf, reportImport, renderAll, player, samples,
+    activeRow: () => (tab === 'beat' ? activeRow() : tab === 'melody' ? loopView.current() : null), stripPlace: () => $(tab === 'melody' ? 'loop-strip' : 'row-strip'), renamePattern, openMenu, openBelow, openLibrary, askName, importFile, recordings, titleOf, reportImport, player, samples,
     openRecording: (recording) => openLibrary((file, sound) => songView.addSound(file, sound), () => $('song-file').click(), { single: true, label: t('Add to song'), recording }),
     editPattern(id) { project.current = id; commit(); openTab('beat'); },
     editLoop(id) { project.loop = id; commit(); openTab('melody'); },

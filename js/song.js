@@ -92,6 +92,7 @@
         if (!isBrush(kind, id)) return b;
         const more = element('button', { className: 'more', textContent: '⋯', title: t('Options'), onclick: () => app.openBelow(more, (x, y) => app.openMenu(menu, x, y)) });
         more.setAttribute('aria-label', t('Options'));
+        more.setAttribute('aria-haspopup', 'menu');
         return element('div', { className: 'source-row' }, b, more);
       };
       app.keepFocus($('sources'), () => $('sources').replaceChildren(
@@ -100,10 +101,10 @@
           [t('Edit pattern'), () => app.editPattern(p.id)],
           [t('Rename'), () => app.renamePattern(p)],
         ])),
-        ...(app.project().loops.length ? [element('h3', { textContent: t('Melody') })] : []),
+        ...(app.project().loops.length ? [element('h3', { textContent: t('Loops') })] : []),
         ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)], [t('Rename'), async () => { await app.loopView.rename(l); render(); }]], INSTRUMENTS[l.instrument].family)),
         element('h3', { textContent: t('Audio') }),
-        ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a beat row'), () => {}]] : [
+        ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a beat row'), null]] : [
           [t('Rename'), async () => { const name = await app.askName(t('Rename audio'), a.name); if (name) { a.name = name; commit(); render(); } }],
           [t('Remove from song'), () => removeAudio(a)],
         ]))));
@@ -179,22 +180,26 @@
       if (app.tab() === 'song') render();
     }
 
+    const clipButton = (clip) => (clip ? $('tracks').querySelector(`[data-clip="${clip.id}"]`) : null);
     const laneOf = (id) => $('tracks').querySelector(`[data-track="${id}"] .song-lane`);
 
     function trackRow(track) {
       const project = app.project(), plays = Boolean(song().solo ? song().solo === track.id : !track.muted), label = trackName(track);
       const led = element('button', { className: 'led', title: t('Click: mute. Right-click: solo') });
-      led.setAttribute('aria-label', t('{name} on', { name: label }));
+      led.setAttribute('aria-label', t(song().solo === track.id ? '{name}, solo' : '{name} on', { name: label }));
+      led.classList.toggle('solo', song().solo === track.id);
       led.setAttribute('aria-pressed', plays);
-      led.onclick = () => { if (song().solo) { song().solo = null; track.muted = false; } else track.muted = !track.muted; commit(); renderTimeline(); };
-      led.oncontextmenu = (e) => { e.preventDefault(); song().solo = song().solo === track.id ? null : track.id; commit(); renderTimeline(); };
+      led.onclick = () => { app.toggleMute(song(), track); commit(); renderTimeline(); };
+      led.oncontextmenu = (e) => { e.preventDefault(); app.toggleSolo(song(), track); commit(); renderTimeline(); };
       const name = element('button', { className: 'track-name', textContent: label, title: label });
       name.dataset.hint = t('Track options');
+      name.setAttribute('aria-haspopup', 'menu');
       const menu = (x, y) => app.openMenu([
         [t('Rename'), async () => { const next = await app.askName(t('Rename track'), label); if (next) { track.name = next; commit(); renderTimeline(); } }],
         [t('Change color'), () => { track.color = P.TRACK_COLORS[(P.TRACK_COLORS.indexOf(track.color) + 1) % P.TRACK_COLORS.length]; commit(); renderTimeline(); }],
-        [t('Move up'), () => moveTrack(track, -1)],
-        [t('Move down'), () => moveTrack(track, 1)],
+        ...app.listenEntries(song(), track, () => { commit(); renderTimeline(); }),
+        [t('Move up'), song().tracks[0] === track ? null : () => moveTrack(track, -1)],
+        [t('Move down'), song().tracks.at(-1) === track ? null : () => moveTrack(track, 1)],
         [t('Delete track'), () => deleteTrack(track)],
       ], x, y);
       name.onclick = () => { const b = name.getBoundingClientRect(); menu(b.left, b.bottom + 2); };
@@ -375,12 +380,12 @@
       song().clips = song().clips.filter((c) => c.track !== track.id);
       if (song().solo === track.id) song().solo = null;
       changed(t('Deleted {name}. Undo brings it back', { name }));
+      app.refocus($('tracks').querySelector('.track-name'));
     }
 
     function moveTrack(track, by) {
-      const { tracks } = song(), at = tracks.indexOf(track), to = at + by;
-      if (to < 0 || to >= tracks.length) return;
-      tracks.splice(at, 1); tracks.splice(to, 0, track);
+      const { tracks } = song(), at = tracks.indexOf(track);
+      tracks.splice(at, 1); tracks.splice(at + by, 0, track);
       changed();
       laneOf(track.id).parentElement.querySelector('.track-name').focus();
     }
@@ -390,6 +395,7 @@
       song().clips.push(...copies);
       selected = new Set(copies.map((c) => c.id));
       changed();
+      app.refocus(clipButton(copies[0]));
     }
 
     // ---- Fades ----
@@ -580,11 +586,13 @@
       },
       edit() { edit(chosen()[0]); },
       remove() {
-        const n = chosen().length;
+        const gone = chosen(), n = gone.length;
         if (!n) return;
         song().clips = song().clips.filter((c) => !selected.has(c.id));
         selected.clear();
         changed(t('Deleted {n} blocks. Undo brings them back', { n }));
+        const far = (c) => Math.abs(c.start - gone[0].start) + (c.track === gone[0].track ? 0 : 1e9);
+        app.refocus(clipButton([...song().clips].sort((a, b) => far(a) - far(b))[0]));
       },
     };
 
@@ -766,7 +774,7 @@
         if (action) { e.preventDefault(); action(); }
         return Boolean(action);
       }
-      if (key === 'home') { setCursor(0); return true; }
+      if (key === 'home' && e.target.type !== 'range') { setCursor(0); return true; }
       if ((key === 'delete' || key === 'backspace') && selected.size) { TOOLS.remove(); return true; }
       if (!on) return false;
       if (key === 'enter') {
@@ -779,12 +787,13 @@
       const step = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[key];
       if (!step) return false;
       e.preventDefault();
-      const clip = clipOf(on.dataset.clip), { tracks } = song(), row = tracks.findIndex((k) => k.id === clip.track) + step[1];
-      if (tracks[row]) clip.track = tracks[row].id;
-      clip.start = Math.max(0, clip.start + step[0] * snapSize());
-      selected = new Set([clip.id]);
+      const clip = clipOf(on.dataset.clip), { tracks } = song(), rowOf = (c) => tracks.findIndex((k) => k.id === c.track);
+      if (!selected.has(clip.id)) selected = new Set([clip.id]);
+      const clips = chosen(), by = Math.max(step[0] * snapSize(), -Math.min(...clips.map((c) => c.start)));
+      const fits = clips.every((c) => tracks[rowOf(c) + step[1]]);
+      for (const c of clips) { c.start += by; if (fits) c.track = tracks[rowOf(c) + step[1]].id; }
       changed();
-      $('tracks').querySelector(`[data-clip="${clip.id}"]`).focus();
+      clipButton(clip).focus();
       return true;
     }
 

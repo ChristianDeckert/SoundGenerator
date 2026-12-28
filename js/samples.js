@@ -17,6 +17,7 @@
       request.onupgradeneeded = () => request.result.createObjectStore('files', { keyPath: 'id' });
       return settled(request);
     })();
+    opening.catch(() => { opening = null; });
     return opening;
   }
   const files = async (mode) => (await database()).transaction('files', mode).objectStore('files');
