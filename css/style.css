@@ -131,7 +131,7 @@ main { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 8p
 body:not([data-tab="beat"]) :is(.rack, .editor:not(.loop-editor)), body:not([data-tab="melody"]) :is(.melody, .loop-editor), body:not([data-tab="song"]) .song { display: none; }
 
 /* Recording: only the drum names, the key strip, Record, Play and the tabs stay in use */
-body.locked :is(.toolbar, .palette, #inspector, .editor, .mixer-view, .rack .head > :not(.name, .name.active + .pick), .track-head > *, #roll-chords) { opacity: .45; }
+body.locked :is(.toolbar, .palette, #synth-sound, #synth-modules, #inspector, .editor, .mixer-view, .rack .head > :not(.name, .name.active + .pick), .track-head > *, #roll-chords) { opacity: .45; }
 body.locked :is(.name, #roll-keys) { touch-action: none; }
 #start-over { display: none; align-items: center; gap: 6px; padding: 0 8px; white-space: nowrap; color: #ff9d90; }
 body.locked #start-over { display: flex; }
@@ -220,11 +220,15 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 
 /* Mixer channels: one beside the selected drum, all of them in the panel */
 .strip { display: flex; flex-direction: column; gap: 8px; }
-.amp-switch { display: flex; gap: 4px; margin-bottom: 8px; }
-.amp-switch button { min-height: 32px; padding: 0 12px; }
-.amp-switch[hidden], #loop-amp[hidden], #loop-strip[hidden], #loop-tone label[hidden] { display: none; }
-#loop-amp .title { display: flex; justify-content: flex-start; gap: 8px; width: auto; margin-bottom: 12px; }
-#loop-amp .knobs { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 8px 20px; }
+.views { display: flex; gap: 4px; }
+/* Which mixer number the effects belong to, and what else they change. */
+.channel { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: var(--label); color: var(--dim); white-space: nowrap; }
+.also { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; color: var(--accent); }
+.separate { height: 28px; padding: 0 10px; font-size: var(--label); }
+/* The sound of a loop as a whole: its name, the way back and saving it. */
+.sound-box { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.sound-box select { flex: 0 1 190px; min-width: 0; text-overflow: ellipsis; }
+.keep.kept::first-letter { color: #ffd34d; }
 .strip strong { font-size: 14px; font-weight: 600; }
 .strip small { flex: 1; min-width: 0; font-size: 12px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .knobs label { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: var(--label); color: var(--soft); white-space: nowrap; }
@@ -237,11 +241,12 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 .beside .level-area { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; font-size: var(--label); color: var(--soft); }
 .beside .fader { width: 100%; margin: 0; }
 .beside .meter { grid-column: 2; height: 6px; }
+.beside .homing[hidden] + .meter { grid-column: 1 / -1; }
 .beside .meter i { width: var(--level, 0); height: 100%; }
 .mixer-view { flex: none; overflow-x: auto; }
 #strips { display: flex; gap: 8px; padding: 8px; width: max-content; }
 #strips .strip > .title > strong:first-child:not(:only-child) { white-space: nowrap; }
-#strips .strip { width: 188px; box-shadow: inset 0 0 0 1px var(--edge); display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 4px 8px 12px 12px; border-radius: 8px; background: var(--header); }
+#strips .strip { width: 188px; box-shadow: inset 0 0 0 1px var(--edge); display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-content: start; padding: 4px 8px 12px 12px; border-radius: 8px; background: var(--header); }
 #strips .title { grid-column: 1 / -1; }
 #strips .strip.master { background: color-mix(in srgb, var(--accent) 12%, var(--header)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
 #strips .knobs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; align-content: start; }
@@ -253,22 +258,38 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 #strips .meter.marked::after { left: 0; top: auto; bottom: var(--full); width: 100%; height: 2px; }
 #strips .homing::before { left: -1px; right: -1px; top: auto; bottom: calc(7px + var(--home) * (100% - 16px)); width: auto; height: 2px; }
 #strips .shared { grid-template-columns: minmax(0, 1fr); align-content: start; }
+#strips .current { box-shadow: inset 0 0 0 1.5px var(--accent); }
 #strips .chosen strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #strips .chosen p { margin: 0 0 8px; font-size: 12px; line-height: 1.4; color: var(--dim); }
-#strips .strip:has(.amp-type) { position: relative; }
-#strips .amp-type { min-width: 0; flex: 1; padding-left: 8px; font-size: 13px; }
-#strips .amp-type + button { position: absolute; top: 4px; right: 8px; }
+#strips .title:has(.channel) { flex-wrap: wrap; height: auto; }
+#strips .title:has(.channel) > strong { line-height: var(--control); }
+#strips .channel { order: 1; flex: 1 0 100%; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; }
+#strips .also { flex: 0 1 100%; }
+#strips .shared select { width: 100%; }
+#strips .shared .field select { width: 120px; }
+#strips .sound-box { flex-wrap: wrap; margin-bottom: 8px; }
+#strips .sound-box select { flex: 1 0 100%; }
+#strips .sound-box .keep { flex: 1; }
+#strips .amp { display: grid; gap: 8px; }
 .shared .title strong { flex: 1; }
 .shared h3 { margin: 4px 0 0; font-size: 12px; color: var(--dim); }
 .shared .field { justify-content: space-between; font-size: var(--label); color: var(--soft); }
-.shared select { width: 120px; }
 
 /* Melody */
 .loop-item { display: flex; align-items: center; margin-bottom: 4px; }
 .loop-item .source { flex: 1; min-width: 0; }
 .melody .palette { width: var(--loops-width); padding-top: 8px; }
 #jam-to-song { width: 100%; margin-top: 8px; }
+/* Only the loops scroll, so the buttons to add more stay in view. */
+@media (min-width: 761px) {
+  .melody .palette { display: flex; flex-direction: column; }
+  .melody .palette > * { flex: none; }
+  .melody .palette > #loop-list { flex: 0 1 auto; min-height: 76px; overflow-y: auto; }
+}
 #loop-style, #loop-progression, #loop-instrument { max-width: 176px; }
+/* A small knob marks what can be shaped with knobs. */
+:is(.source.synth, #synth-add, [data-chip="romanesco"])::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 8px; vertical-align: -2px; border-radius: 50%; background: linear-gradient(currentColor, currentColor) 50% 1px / 2px 5px no-repeat; box-shadow: inset 0 0 0 1.5px currentColor; rotate: 40deg; }
+#loops-intro { margin: 0; color: var(--soft); }
 #loop-empty { flex: 1; min-width: 0; overflow-y: auto; padding: 24px; }
 #loop-empty .starters button { height: 40px; }
 #loop-empty h2 { font-size: var(--display); letter-spacing: -.01em; }
@@ -286,7 +307,8 @@ canvas { display: block; width: 100%; height: 84px; border-radius: 8px; backgrou
 .star[aria-pressed="true"], .star[aria-pressed="true"]:hover { background: none; color: #ffd34d; }
 button.star.icon { font-size: 22px; line-height: 1; }
 .starters .favorite::before { content: "★ "; color: #ffd34d; }
-.starters .favorite[aria-pressed="true"]::before { color: inherit; }
+.starters .sound::before { content: "♪ "; color: #ffd34d; }
+.starters :is(.favorite, .sound)[aria-pressed="true"]::before { color: inherit; }
 .mini-keys { display: flex; gap: 2px; touch-action: none; }
 .mini-keys button { width: 28px; height: 52px; padding: 0 0 6px; display: grid; align-items: end; justify-items: center; border-radius: 0 0 5px 5px; background: #dfe5e7; color: #22282b; font-size: var(--small); font-weight: 600; }
 .mini-keys .black { height: 36px; background: #0c0f10; color: var(--soft); }
@@ -363,6 +385,28 @@ dialog.browse h2 { margin: 0; }
 [data-style="Shuffle"] { --tag: #7ee0a1; }
 .cards .playing .bpm::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 2px; background: currentColor; }
 #roll-scroller { flex: 1; min-width: 0; overflow: auto; }
+#synth-panel { flex: 1; min-width: 0; overflow: auto; padding: 0 12px 12px; }
+:is(#synth-panel, #roll-scroller)[hidden] { display: none; }
+/* Makes room for the switch between notes and knobs, so the toolbar stays on one line. */
+@media (min-width: 761px) and (max-width: 1400px) { #loop-tools > select, #loop-tools #loop-progression { max-width: 160px; } #loop-tools:has(.views:not([hidden])) > select, #loop-tools:has(.views:not([hidden])) #loop-progression { width: 124px; } }
+/* The name of the sound and the keys to try it stay while the knobs scroll. */
+.synth-head { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 8px 0; background: var(--panel); }
+#synth-sound { flex: 1 1 360px; min-width: 0; }
+#synth-sound select { flex-basis: 300px; }
+.synth-head .mini-keys button { height: 44px; }
+.synth-head .mini-keys .black { height: 30px; }
+.modules { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
+.module { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 10px 12px 12px; border-radius: var(--round); background: var(--header); box-shadow: inset 0 0 0 1px var(--edge); }
+.module h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.module svg { width: 100%; height: 44px; border-radius: 4px; background: var(--well); }
+.module .open { fill: none; }
+.module path:not(.open) { fill: color-mix(in srgb, var(--accent) 14%, transparent); }
+.module path { stroke: var(--accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.module .knobs { display: flex; flex-wrap: wrap; gap: 8px 14px; padding-top: 7px; }
+.module .menus { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.module select { min-width: 0; max-width: 150px; }
+.module .toggles { display: flex; flex-wrap: wrap; gap: 4px; }
+.module .toggles button { min-height: 28px; padding: 0 10px; font-size: 12px; }
 .roll-sheet { position: relative; width: max-content; }
 .roll-sheet canvas { flex: none; border-radius: 0; background: none; }
 .roll-top, .roll-main, .roll-bottom { display: flex; position: relative; }
@@ -375,6 +419,18 @@ dialog.browse h2 { margin: 0; }
 .roll-sheet #roll { touch-action: pan-x pan-y; }
 .roll-sheet #roll-velocity { height: 56px; touch-action: none; cursor: ns-resize; }
 #roll-playhead { position: absolute; top: 0; bottom: 0; left: 56px; width: 2px; background: #fff; pointer-events: none; z-index: 1; }
+@media (min-width: 1181px) {
+  .loop-editor { grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1.05fr); }
+  .loop-editor.two { grid-template-columns: 200px minmax(0, 1fr); }
+}
+#loop-sound-box { flex: 1; min-width: 0; }
+#loop-tone { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+#loop-tone .knobs { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+#loop-tone .amp { display: flex; gap: 16px; }
+#loop-tone .amp-type { flex: 0 1 auto; min-width: 100px; max-width: 150px; }
+#loop-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.loop-row { display: flex; align-items: center; gap: 16px; }
+#loop-info { text-align: right; }
 #loop-controls { display: flex; gap: 20px; align-items: flex-start; padding-top: 6px; }
 #loop-controls > span { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: var(--label); color: var(--soft); }
 
@@ -466,9 +522,10 @@ dialog.browse h2 { margin: 0; }
 .bottom { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 16px; font-size: var(--label); color: var(--dim); }
 .bottom p { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bottom a { margin-left: 8px; font-size: 12px; color: var(--dim); text-decoration: none; }
-#status { color: var(--text); font-weight: 600; }
+/* Two lines fit beside the buttons without making the bar higher. */
+#status { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--text); font-weight: 600; line-height: 1.3; white-space: normal; }
 #status:empty, #status:not(:empty) + #hint { display: none; }
-#status.error { white-space: normal; }
+#status.error { display: block; }
 .error { color: #ffb4a3 !important; }
 
 /* Menus and dialogs */
@@ -549,8 +606,12 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   #play { padding: 0 10px; }
   #tap, .finish > button:not(.icon) { padding: 0 8px; }
 }
-@media (max-width: 1360px) and (min-width: 1277px) {
+@media (max-width: 1399px) and (min-width: 1277px) {
   .tabs kbd { display: none; }
+  .top { column-gap: 6px; }
+  .tabs button { padding: 0 8px; }
+  #project { width: 112px; }
+  .readout { padding: 0 6px; }
 }
 @media (max-width: 1276px) and (min-width: 761px) {
   /* Where you are and what you do with the project come first, the transport below. */
@@ -565,12 +626,17 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   .editor { grid-template-columns: 220px minmax(0, 1fr); row-gap: 8px; }
   .column.beside { grid-column: 1 / -1; padding: 8px 0 0; border-left: 0; border-top: 1px solid var(--hairline); }
   .beside .strip { display: grid; grid-template-columns: auto minmax(0, 1fr) 200px; align-items: center; gap: 16px; }
-  .beside .title { width: 188px; }
+  .beside .title { flex-wrap: wrap; width: 188px; height: auto; }
+  .beside .channel { order: 1; flex: 1 0 100%; flex-wrap: wrap; gap: 4px 8px; }
+  /* Without the sound between them, the loop and its effects fit side by side. */
+  .two .column.beside { grid-column: auto; padding: 0 0 0 16px; border-top: 0; border-left: 1px solid var(--hairline); }
+  .two .beside .strip { display: flex; align-items: stretch; gap: 8px; }
+  .two .beside .title { width: auto; }
+  .two .beside .channel { order: 0; flex: 0 1 auto; }
 }
 @media (max-width: 900px) and (min-width: 761px) {
   .beside .strip { grid-template-columns: auto minmax(0, 1fr) 140px; }
-  .beside .title { width: 120px; height: auto; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; }
-  .beside .title small { order: 1; flex-basis: 100%; }
+  .beside .title { width: 120px; }
 }
 /* On a big enough screen the page is a fixed frame: the grid or timeline scrolls inside it, the settings stay in view. */
 @media (min-width: 761px) and (min-height: 640px) {
@@ -615,7 +681,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   #roll-chords select { height: 44px; }
   body.locked #record-options, #start-over span { display: none; }
   body.locked #record { border-radius: 10px; }
-  .families { align-self: stretch; overflow-x: auto; }
+  .families { align-self: stretch; flex-wrap: wrap; }
   .families button { flex: 1 0 auto; height: 44px; padding: 0 12px; }
   .starters { grid-template-columns: 1fr 1fr; }
   .crumbs { flex-wrap: nowrap; overflow-x: auto; margin: 0 -24px; padding: 0 24px; scrollbar-width: none; }
@@ -657,7 +723,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   .beside .knobs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
   #strips .knob { width: 40px; height: 40px; }
   /* A larger area to touch than what is drawn. */
-  :is(.editor, #strips) .knob::before { content: ""; position: absolute; inset: -5px; }
+  :is(.editor, #strips, .module) .knob::before { content: ""; position: absolute; inset: -5px; }
   #strips .fader, #strips .meter { height: 252px; }
   #strips .title button:not(.icon) { padding: 0 8px; }
   .resizer { display: none; }
@@ -666,18 +732,37 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   #inspector .title { position: sticky; top: -12px; margin: -12px 0 0; padding-top: 12px; background: var(--panel); }
   .song:has(#inspector:not([hidden])) { padding-bottom: 45vh; }
   #loop-tools > * { flex: 1 0 40%; max-width: none; }
-  #loop-tools .field select, #loop-tools .field input { flex: 1; min-width: 0; width: auto; }
+  #loop-tools .field select, #loop-tools .field input, #loop-tools .field .homing { flex: 1; min-width: 0; width: auto; }
   :is(.rack, .melody) .palette { width: auto; padding: 8px; }
   #jam-to-song { width: auto; margin: 0; }
   #loop-list { display: flex; }
   .loop-item { margin: 0; }
   #roll-scroller { flex: none; height: 420px; }
-  #loop-controls { justify-content: space-around; }
-  #loop-controls .mixer { width: 64px; height: 44px; }
+  /* Its own scroll area would keep the head from sticking to the page. */
+  #synth-panel { flex: none; overflow: visible; }
+  /* Below what stays of the header while recording. */
+  body.locked .synth-head { top: 72px; }
+  .synth-head h2, #synth-sound { flex: 1 0 100%; }
+  #synth-panel .knob { width: 40px; height: 40px; }
+  .sound-box select { flex: 1 1 0; }
+  .module .toggles button { min-height: 44px; }
+  #loop-controls { flex: 1; justify-content: space-around; }
+  #loop-info { flex: none; }
+  .channel .mixer { width: 64px; height: 44px; }
+  .channel .mixer button { width: 24px; height: 20px; }
+  .separate { height: 44px; }
+  .beside .title:has(.also:not([hidden])) { flex-wrap: wrap; height: auto; }
+  .beside .title:has(.also:not([hidden])) .channel { order: 1; flex: 1 0 100%; }
+  #loop-sound .title { flex-wrap: wrap; height: auto; }
+  #loop-sound-box { flex: 1 0 100%; }
+  #loop-tone .amp { flex-direction: column; gap: 12px; }
+  #loop-tone .amp-type { max-width: none; }
   .palette { width: auto; display: flex; align-items: center; gap: 4px; padding: 8px; border: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
   :is(#sources, #patterns) { flex-direction: row; align-items: center; }
   #sources h3 { margin: 0 4px; }
   .palette .add { width: auto; margin: 0; }
+  /* First in the strip, or a long list of loops would push them out of sight. */
+  .melody .palette > .add { order: -1; }
   .song-sheet { --track-head: 124px; }
   .track { height: 96px; }
   .track-head { padding: 0 4px 0 8px; gap: 0 6px; flex-wrap: wrap; align-content: center; }
@@ -686,6 +771,6 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   /* The message lies over the end of the page, so the page gets longer while it shows. */
   body:has(#status:not(:empty)) { padding-bottom: 76px; }
   .bottom a { min-height: 44px; display: flex; align-items: center; }
-  #status { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; padding: 12px 16px; background: var(--raised); white-space: normal; }
+  #status { position: fixed; left: 0; right: 0; bottom: 0; z-index: 8; padding: 12px 16px; background: var(--raised); display: block; }
 }
 @media (prefers-reduced-motion: no-preference) { button { transition: background .1s; } }

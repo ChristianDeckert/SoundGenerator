@@ -326,7 +326,7 @@
     function trackFor(kind, id, start) {
       const clips = (k) => song().clips.filter((c) => c.track === k.id), free = (k) => clips(k).every((c) => c.start + length(c) < start + 1);
       let track = song().tracks.find((k) => clips(k).some((c) => c[kind] === id) && free(k)) ?? song().tracks.find((k) => !clips(k).length);
-      if (!track) song().tracks.push((track = P.newTrack(song())));
+      if (!track) track = P.addTrack(app.project());
       return track.id;
     }
 
@@ -792,7 +792,9 @@
     document.querySelectorAll('[data-song]').forEach((b) => { b.onclick = TOOLS[b.dataset.song]; });
     $('block-close').onclick = deselect;
     $('song-loop').onclick = () => { song().loop.on = !song().loop.on; changed(); };
-    $('add-track').onclick = () => { song().tracks.push(P.newTrack(song())); changed(); };
+    $('add-track').onclick = () => { P.addTrack(app.project()); changed(); };
+    app.homing($('zoom'));
+    app.setHome($('zoom'), zoom);
     $('zoom').oninput = (e) => {
       const scroller = $('song-scroller'), ratio = Number(e.target.value) / zoom;
       zoom = Number(e.target.value);
@@ -825,7 +827,7 @@
       await app.recorder.finish();
       const project = app.project(), { duration } = samples.buffer(id), ticks = duration / P.secondsPerTick(project);
       let track = root.DrumTake.trackFor(project, start, ticks, null);
-      if (!track) project.song.tracks.push((track = P.newTrack(project.song)));
+      if (!track) track = P.addTrack(project);
       addTake({ id, name, recording: recording.id, start, from: 0, seconds: duration, track: track.id });
       await app.openTab('song');
       report([...problems, t('{name} added at bar {bar}. Undo removes it', { name, bar: P.songPosition(project, start).bar })].join('. '), problems.length > 0);

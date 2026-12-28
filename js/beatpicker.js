@@ -99,7 +99,7 @@
     // The beat is added to a copy of the project, so it sounds as it will afterwards.
     function draft(starter) {
       const project = getProject();
-      const copy = { ...project, rows: project.rows.map((r) => ({ ...r, muted: false })), patterns: [...project.patterns], solo: null, metronome: false, bpm: starter.bpm ?? project.bpm };
+      const copy = { ...project, mixer: { ...project.mixer, strips: { ...project.mixer.strips } }, rows: project.rows.map((r) => ({ ...r, muted: false })), patterns: [...project.patterns], solo: null, metronome: false, bpm: starter.bpm ?? project.bpm };
       return { project: copy, pattern: starter.item ? P.addKeptBeat(copy, starter.item.project, starter.name) : P.addStarter(copy, starter) };
     }
 

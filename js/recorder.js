@@ -8,7 +8,7 @@
   // A take must fit into one imported file, which may be 600 seconds long.
   const LONGEST = 599, FILE_LIMIT = 599.9, SHORTEST = 0.3, FAINT = 0.003, LEAD = 0.5;
   // Everything that could change the project in the middle of a take. The playing surfaces, Record, Play and the tabs stay in use.
-  const LOCKED = '.toolbar, .palette, .editor, .mixer-view, .rack .ruler, .rack #below-rows, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track, #inspector, .resizer';
+  const LOCKED = '.toolbar, .palette, #synth-sound, #synth-modules, .editor, .mixer-view, .rack .ruler, .rack #below-rows, .rack .velocity, .rack .lane, .rack .head > :not(.name), #loop-empty, .roll-top, .roll-bottom, #roll, .song-ruler, #tracks, #add-track, #inspector, .resizer';
   const DISABLED = ['bpm', 'meter', 'tap', 'metronome', 'undo', 'redo', 'project', 'save', 'export', 'mixer-toggle', 'help', 'record-options'];
 
   // Records drums into the current pattern, notes into the open loop, or the microphone onto the timeline, depending on the workspace.
@@ -266,8 +266,7 @@
       if (project() !== target) throw new Error(t('the project changed while the recording was being stored'));
       reset();
       if (!stored) return report(problems.join('. '), true);
-      const ticks = seconds / spt, found = T.trackFor(target, start, ticks, lastTrack), track = found ?? P.newTrack(target.song);
-      if (!found) target.song.tracks.push(track);
+      const ticks = seconds / spt, found = T.trackFor(target, start, ticks, lastTrack), track = found ?? P.addTrack(target);
       lastTrack = track.id;
       app.songView.addTake({ id, name, recording: kept.item.id, start, from, seconds, track: track.id });
       const notes = [

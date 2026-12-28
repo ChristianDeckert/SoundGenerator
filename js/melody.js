@@ -1,6 +1,8 @@
 (function (root) {
   'use strict';
 
+  const S = typeof module !== 'undefined' && module.exports ? require('./synthsettings.js') : root.DrumSynth;
+
   const STEP = 24, BEAT = 96;
   const KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
   const QUALITIES = { '': [0, 4, 7], m: [0, 3, 7], 7: [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], sus4: [0, 5, 7], dim: [0, 3, 6] };
@@ -23,6 +25,7 @@
     acid: { name: 'Acid synth', family: 'synth', gm: 87 }, syncLead: { name: 'Sync lead', family: 'synth', gm: 84 }, chip: { name: '8-bit', family: 'synth', gm: 80 },
     polySynth: { name: 'Eighties synth', family: 'synth', gm: 90 }, choir: { name: 'Choir', family: 'synth', gm: 91 }, darkPad: { name: 'Dark pad', family: 'synth', gm: 95 },
     warmPad: { name: 'Warm pad', family: 'synth', gm: 89 }, synthPluck: { name: 'Pluck', family: 'synth', gm: 84 }, synthBell: { name: 'Bell', family: 'synth', gm: 98 },
+    romanesco: { name: 'Romanesco', family: 'synth', gm: 81 },
   };
   const FAMILIES = { keys: 'Keys', guitar: 'Guitar', strings: 'Strings', bass: 'Bass', synth: 'Synth' };
   // `middle`: the center of an empty piano roll. `typed`: the note of the A key.
@@ -490,9 +493,12 @@
     ['8-bit arpeggio', 'chip', 'tranceArp', 'pop', 0, 4, 140],
     ['Angel choir', 'choir', 'wide', 'emotional', 9, 4, 80], ['Dark drone', 'darkPad', 'wide', 'darkRock', 2, 4, 90],
     ['Trap bells', 'synthBell', 'trap', 'darkRock', 0, 4, 140], ['Ambient pad', 'warmPad', 'wide', 'emotional', 2, 4, 72], ['Ambient bells', 'synthBell', 'drops', 'emotional', 2, 4, 72],
-  ].map(([name, instrument, style, progression, key, bars, bpm]) => ({ name, instrument, style, progression, key, bars, bpm }));
-  const EMPTY = ['piano', 'steel', 'violin', 'finger', 'sawLead'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
-  const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family].includes(STYLES[style].family);
+    ['Wall of saws', 'romanesco', 'anthem', 'minorPop', 9, 4, 128, 'wall'], ['Running lights', 'romanesco', 'wide', 'emotional', 7, 4, 122, 'running'], ['Screaming sync', 'romanesco', 'lead', 'minorPop', 5, 4, 132, 'screamer'],
+    ['Wobble bass', 'romanesco', 'growls', 'darkRock', 5, 4, 140, 'wobble'], ['Squelchy bass', 'romanesco', 'acidLine', 'groove', 9, 4, 126, 'squelch'], ['Slow sunrise', 'romanesco', 'wide', 'emotional', 2, 4, 76, 'sunrise'],
+  ].map(([name, instrument, style, progression, key, bars, bpm, preset]) => ({ name, instrument, style, progression, key, bars, bpm, ...(preset && { preset }) }));
+  const EMPTY = ['piano', 'steel', 'violin', 'finger', 'sawLead', 'romanesco'].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
+  // The adjustable synth can be a bass as well.
+  const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family, ...(hasSynth(instrument) ? ['bass'] : [])].includes(STYLES[style].family);
   const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], strings: ['violins', 'longBows'], bass: ['finger', 'pocket'], synth: ['sawLead', 'anthem'] };
 
   const BASE_TONE = { brightness: 0.5, ring: 0.5, drive: 0, chorus: 0, space: 0.2 };
@@ -504,14 +510,24 @@
     bass808: { drive: 0.3, space: 0 }, reese: { drive: 0.35, space: 0.05 }, sawBass: { drive: 0.4, space: 0.05 }, growl: { drive: 0.4, space: 0.05 }, subBass: { space: 0 },
     megaSaw: { drive: 0.25, chorus: 0.2, space: 0.35 }, hoover: { drive: 0.2, chorus: 0.5, space: 0.3 }, hardLead: { drive: 0.35, chorus: 0.2, space: 0.3 }, acid: { drive: 0.4, space: 0.2 }, syncLead: { drive: 0.2, chorus: 0.25, space: 0.3 },
     chip: { space: 0.05 }, polySynth: { chorus: 0.4, space: 0.3 }, choir: { chorus: 0.35, space: 0.6 }, darkPad: { chorus: 0.4, space: 0.5 },
-    sawLead: { chorus: 0.25, space: 0.3 }, squareLead: { chorus: 0.2, space: 0.25 }, supersaw: { chorus: 0.2, space: 0.35 }, warmPad: { chorus: 0.45, space: 0.5 }, synthPluck: { chorus: 0.15, space: 0.35 }, synthBell: { chorus: 0.2, space: 0.45 },
+    sawLead: { chorus: 0.25, space: 0.3 }, squareLead: { chorus: 0.2, space: 0.25 }, supersaw: { chorus: 0.2, space: 0.35 }, warmPad: { chorus: 0.45, space: 0.5 }, synthPluck: { chorus: 0.15, space: 0.35 }, synthBell: { chorus: 0.2, space: 0.45 }, romanesco: { space: 0.25 },
   };
   // Every guitar has an amplifier, whose knobs stand in the middle at first. Its Gain is `drive`.
   const AMPS = { none: 'No amp', clean: 'Clean amp', crunch: 'Crunch amp', lead: 'High-gain amp', mega: 'Mega crunch amp', punk: 'Punk amp' };
   const AMP_OF = { clean: 'clean', crunch: 'crunch', metal: 'lead', rock: 'punk' }, AMP_KNOBS = { bass: 0.5, middle: 0.5, treble: 0.5, presence: 0.5 };
   const hasAmp = (instrument) => INSTRUMENTS[instrument]?.family === 'guitar';
   const ampOf = (instrument) => (hasAmp(instrument) ? { amp: AMP_OF[instrument] ?? 'none', ...AMP_KNOBS } : {});
-  const toneOf = (instrument) => ({ ...BASE_TONE, ...TONES[instrument], ...ampOf(instrument) });
+  const hasSynth = (instrument) => instrument === 'romanesco';
+  const toneOf = (instrument, preset = 'classic') => ({ ...BASE_TONE, ...TONES[instrument], ...ampOf(instrument), ...(hasSynth(instrument) && { synth: S.settingsOf(preset) }) });
+  // Compares by key, because upgraded and copied tones can have another order.
+  const isObject = (x) => typeof x === 'object' && x !== null;
+  const sameTone = (a, b) => a === b || (isObject(a) && isObject(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => Object.hasOwn(b, k) && sameTone(a[k], b[k])));
+  // The note of the A key.
+  const typedFrom = ({ instrument, octave }) => RANGES[INSTRUMENTS[instrument].family].typed + octave * 12;
+  // Where an instrument stands in the list of loops: the adjustable synth has a place of its own.
+  const chipOf = (instrument) => (hasSynth(instrument) ? 'romanesco' : INSTRUMENTS[instrument].family);
+  // The notes that are heard: of the synth, those its arpeggiator makes of the written ones.
+  const heardNotes = (instrument, tone, notes, ticks) => (hasSynth(instrument) ? S.arpeggiate(notes, tone.synth, ticks) : notes);
 
   function writer(loop, barTicks, bar, from, previousKeys, notes) {
     const chord = parse(loop.chords[bar]), next = parse(loop.chords[(bar + 1) % loop.bars]), steps = Math.min(16, barTicks / STEP - from), start = bar * barTicks + from * STEP, room = barTicks - from * STEP, shift = loop.octave * 12;
@@ -572,12 +588,13 @@
       && [1, 2, 4, 8, 12].includes(l.bars) && Array.isArray(l.chords) && l.chords.length === l.bars && l.chords.every((x) => [...CHOICES.major, ...CHOICES.minor].includes(x) || Object.values(PROGRESSIONS).some((p) => p.chords.includes(x)))
       && within(l.energy, 0, 1) && Number.isInteger(l.octave) && within(l.octave, -2, 2) && Number.isInteger(l.seed) && typeof l.edited === 'boolean'
       && within(l.pan, -1, 1) && within(l.volume, 0, 1.5) && Number.isInteger(l.mixer) && within(l.mixer, 1, 99)
-      && typeof l.along === 'boolean' && l.tone && Object.keys(BASE_TONE).every((k) => within(l.tone[k], 0, 1))
+      && (l.sound === undefined || typeof l.sound === 'string') && typeof l.along === 'boolean' && l.tone && Object.keys(BASE_TONE).every((k) => within(l.tone[k], 0, 1))
       && (!hasAmp(l.instrument) || (Object.hasOwn(AMPS, l.tone.amp) && Object.keys(AMP_KNOBS).every((k) => within(l.tone[k], 0, 1))))
+      && (!hasSynth(l.instrument) || S.valid(l.tone.synth))
       && Array.isArray(l.notes) && l.notes.length <= 5000 && l.notes.every((n) => within(n.t, 0, 1e5) && within(n.l, 1, 1e5) && Number.isInteger(n.p) && within(n.p, 12, 120) && within(n.v, 1, 127) && (n.d === undefined || within(n.d, 0, 200)));
   }
 
-  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, AMPS, ampOf, hasAmp, parse, chordName, generate, fitChords, validLoop, random };
+  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, sameTone, chipOf, typedFrom, AMPS, ampOf, hasAmp, hasSynth, heardNotes, parse, chordName, generate, fitChords, validLoop, random };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumMelody = api;
 })(typeof self !== 'undefined' ? self : globalThis);

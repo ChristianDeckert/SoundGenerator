@@ -4,6 +4,7 @@ const M = require('../js/melody.js');
 const P = require('../js/project.js');
 const X = require('../js/exports.js');
 const { createInstruments } = require('../js/instruments.js');
+const { createSynth } = require('../js/synth.js');
 
 const project = (...names) => {
   const p = P.newProject();
@@ -141,8 +142,8 @@ test('MIDI gives every loop a track of its own next to the drums', () => {
   assert.deepEqual(open, [0, 0, 0]);
 });
 
-const instruments = createInstruments(44100);
-const render = (instrument, notes, more = {}) => instruments.renderLoop({ instrument, tone: { ...M.toneOf(instrument), chorus: 0, space: 0 }, notes, ticks: 192, spt: 60 / 120 / 96, swing: 0, humanize: 0, ...more });
+const instruments = createInstruments(44100, createSynth);
+const render = (instrument, notes, more = {}) => instruments.renderLoop({ instrument, tone: { ...M.toneOf(instrument), chorus: 0, space: 0 }, notes, ticks: 192, spt: 60 / 120 / 96, swing: 0, humanize: 0, lfoSeconds: 0.25, ...more });
 
 test('every instrument plays in tune, at a sensible level, and falls silent', () => {
   assert.deepEqual(Object.keys(instruments.SOUNDS).sort(), Object.keys(M.INSTRUMENTS).sort());
@@ -176,7 +177,7 @@ test('every family has a first style, an empty loop and its note ranges', () => 
   const families = Object.keys(M.FAMILIES);
   assert.deepEqual([...new Set(Object.values(M.INSTRUMENTS).map((i) => i.family))].sort(), [...families].sort());
   for (const table of [M.FIRST_STYLE, M.RANGES]) assert.deepEqual(Object.keys(table), families);
-  assert.deepEqual(M.EMPTY.map((s) => M.INSTRUMENTS[s.instrument].family), families);
+  assert.deepEqual(M.EMPTY.map((s) => M.chipOf(s.instrument)), [...families, 'romanesco']);
   for (const f of families) {
     const [instrument, style] = M.FIRST_STYLE[f];
     assert.ok(M.INSTRUMENTS[instrument].family === f && M.STYLES[style].family === f && Number.isInteger(M.RANGES[f].middle) && Number.isInteger(M.RANGES[f].typed), f);
@@ -188,7 +189,7 @@ test('every family has a first style, an empty loop and its note ranges', () => 
 const REFERENCE = {
   violin: 'strings', violins: 'strings', orchestra: 'strings', spiccato: 'steel', pizzicato: 'steel', tremolo: 'strings', cello: 'strings',
   megaSaw: 'strings', hoover: 'strings', hardLead: 'epiano', acid: 'epiano', syncLead: 'epiano', chip: 'epiano', polySynth: 'strings', choir: 'strings', darkPad: 'strings', sawBass: 'finger', growl: 'finger', subBass: 'finger',
-  sawLead: 'epiano', squareLead: 'epiano', synthPluck: 'epiano', synthBell: 'epiano', supersaw: 'strings', warmPad: 'strings', bass808: 'finger', reese: 'finger' };
+  sawLead: 'epiano', squareLead: 'epiano', synthPluck: 'epiano', synthBell: 'epiano', supersaw: 'strings', warmPad: 'strings', bass808: 'finger', reese: 'finger', romanesco: 'epiano' };
 const peakOf = ({ left, right }) => Math.max(...[left, right].map((x) => x.reduce((m, y) => Math.max(m, Math.abs(y)), 0)));
 
 test('synths are as loud as the instruments they stand next to, and chords do not clip', () => {
@@ -204,6 +205,7 @@ test('synths are as loud as the instruments they stand next to, and chords do no
 test('synths stay clean from the lowest to the highest note at every slider extreme', () => {
   for (const id of Object.keys(REFERENCE)) for (const p of [24, 60, 108]) for (let bits = 0; bits < 32; bits++) {
     const tone = Object.fromEntries(['brightness', 'ring', 'drive', 'chorus', 'space'].map((k, i) => [k, (bits >> i) & 1]));
+    if (M.hasSynth(id)) tone.synth = M.toneOf(id).synth;
     for (const x of Object.values(render(id, [{ t: 0, l: 60, p, v: 127 }], { ticks: 48, tone })).slice(0, 2)) {
       const mean = x.reduce((a, y) => a + y, 0) / x.length;
       assert.ok(Math.abs(mean) < 0.01, `${id} at ${p}: ${mean}`);
@@ -263,6 +265,27 @@ test('bright high synth notes add no wrong tones', () => {
 });
 
 test('the instruments run on their own, as in the worker', () => {
-  const alone = require('node:vm').runInNewContext(`(${createInstruments})(44100)`), notes = [{ t: 0, l: 40, p: 60, v: 90 }], settings = (id) => ({ instrument: id, tone: M.toneOf(id), notes, ticks: 48, spt: 0.005, swing: 0, humanize: 0 });
+  const alone = require('node:vm').runInNewContext(`(${createInstruments})(44100, ${createSynth})`), notes = [{ t: 0, l: 40, p: 60, v: 90 }], settings = (id) => ({ instrument: id, tone: M.toneOf(id), notes, ticks: 48, spt: 0.005, swing: 0, humanize: 0, lfoSeconds: 0.25 });
   for (const id of Object.keys(M.INSTRUMENTS)) assert.deepEqual([...alone.renderLoop(settings(id)).left.slice(0, 3000)], [...instruments.renderLoop(settings(id)).left.slice(0, 3000)], id);
+});
+
+test('tones are compared by value, whatever the order of their keys', () => {
+  const reversed = (x) => Object.fromEntries(Object.entries(x).reverse().map(([k, v]) => [k, typeof v === 'object' ? reversed(v) : v]));
+  for (const id of ['piano', 'crunch', 'romanesco']) {
+    const tone = M.toneOf(id);
+    assert.ok(M.sameTone(tone, reversed(tone)), id);
+    assert.ok(!M.sameTone(tone, { ...tone, space: 0.9 }) && !M.sameTone(tone, { ...tone, more: 1 }) && !M.sameTone({ ...tone, more: 1 }, tone), id);
+  }
+  const tone = M.toneOf('romanesco');
+  assert.ok(!M.sameTone(tone, { ...tone, synth: { ...tone.synth, cutoff: 999 } }));
+  assert.ok(!M.sameTone(tone, M.toneOf('romanesco', 'wall')));
+});
+
+test('a loop can remember the saved sound it came from', () => {
+  const p = project('Pop piano'), [loop] = p.loops, copy = () => JSON.parse(JSON.stringify(p));
+  p.loop = loop.id;
+  assert.ok(P.validate(copy()));
+  loop.sound = 'fabc';
+  assert.equal(P.validate(copy()).loops[0].sound, 'fabc');
+  for (const wrong of [3, null, {}]) { loop.sound = wrong; assert.throws(() => P.validate(copy()), /loops/); }
 });

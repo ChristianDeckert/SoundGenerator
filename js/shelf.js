@@ -16,11 +16,12 @@
       request.onupgradeneeded = () => request.result.createObjectStore('items', { keyPath: 'id' });
       return settled(request);
     })();
+    opening.catch(() => { opening = null; });
     return opening;
   }
 
-  // What is kept in this browser: whole projects, and single beats and loops. Those are small projects too, so all are checked and upgraded alike.
-  // An item is { id, kind: 'project' | 'beat' | 'loop', name, saved, project, audio }. audio lists the imported files it needs, which samples.js stores.
+  // What is kept in this browser: whole projects, and single beats, loops and sounds. Those are small projects too, so all are checked and upgraded alike.
+  // An item is { id, kind: 'project' | 'beat' | 'loop' | 'sound', name, saved, project, audio }. audio lists the imported files it needs, which samples.js stores.
   function createShelf({ samples, onChange }) {
     let items = new Map(), protectedAudio = new Set();
 

@@ -1,8 +1,8 @@
 (function (root) {
   'use strict';
 
-  const P = root.DrumProject, { INSTRUMENTS, hasAmp } = root.DrumMelody;
-  const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = root.createEffects(root.DrumEngine.SR);
+  const P = root.DrumProject, { hasAmp, hasSynth } = root.DrumMelody;
+  const { NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = root.createEffects(root.DrumEngine.SR);
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
   // The level meters reach from -48 dB to +6 dB, with 100% at 0 dB.
@@ -17,14 +17,14 @@
     const KNOBS = () => [
       ['low', t('Low'), { min: -15, max: 15, neutral: 0, show: decibels, hint: t('more or less bass, like the thump of a kick') }],
       ['mid', t('Mid'), { min: -15, max: 15, neutral: 0, show: decibels, hint: t('how full it sounds. Less makes room for other instruments') }],
-      ['midFreq', t('Mid freq.'), { min: 150, max: 6000, neutral: NEUTRAL_STRIP.midFreq, show: hertz, log: true, hint: t('chooses which tones the Mid knob changes') }],
+      ['midFreq', t('Mid freq.'), { min: 150, max: 6000, neutral: NEUTRAL_CHANNEL.midFreq, show: hertz, log: true, hint: t('chooses which tones the Mid knob changes') }],
       ['high', t('High'), { min: -15, max: 15, neutral: 0, show: decibels, hint: t('more or less treble, for a brighter or duller sound') }],
       ['drive', t('Drive'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('makes the sound rough and dirty, like a loud amplifier') }],
       ['comp', t('Compress'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('evens out loud and quiet parts, so it sounds tighter') }],
     ];
 
     const SENDS = () => [
-      ['reverb', t('Reverb'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('puts the sound into a room. A lot makes it seem far away') }],
+      ['reverb', t('Reverb'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('adds the sound of a big hall. A lot makes it seem far away') }],
       ['delay', t('Delay'), { min: 0, max: 1, neutral: 0, show: app.percent, hint: t('repeats the sound as an echo that fades away') }],
     ];
     const knobs = (target, owner, list) => element('div', { className: 'knobs' }, ...list.map(([field, label, options]) => {
@@ -35,12 +35,13 @@
 
     function resetButton(title, act) {
       const reset = element('button', { className: 'quiet icon', textContent: '↺', title });
-      reset.setAttribute('aria-label', t('Reset'));
+      reset.setAttribute('aria-label', title);
       reset.onclick = act;
       return reset;
     }
 
-    function strip(key, title, names, target, redraw) {
+    // owner: what the messages of the knobs name. about: more about the channel, below its title. level: whether its volume can be changed here.
+    function strip(key, title, names, target, redraw, { owner = title, about = [], level: adjustable = true } = {}) {
       const box = element('section', { className: `strip${key === 'master' ? ' master' : ''}` });
       box.setAttribute('aria-label', title);
       const fader = element('input', { type: 'range', className: 'fader', min: 0, max: 1.5, step: 0.01 }), marked = app.homing(fader);
@@ -51,12 +52,14 @@
       show(target.volume);
       fader.oninput = () => { set(Number(fader.value)); app.report(`${title}, ${t('Volume')}: ${app.percent(target.volume)}`); };
       fader.onchange = commit;
-      const level = element('i'), gauge = element('div', { className: 'meter marked' }, level);
+      const volume = element('span', { textContent: t('Volume') }), level = element('i'), gauge = element('div', { className: 'meter marked' }, level);
       app.explain(gauge, t('Level'), t('how loud it is right now. Above the mark (100%) is too loud'));
       app.explain(fader, t('Volume'), key === 'master' ? t('how loud everything together is') : t('how loud this mixer channel is'));
       gauge.style.setProperty('--full', `${FULL}%`);
-      const reset = resetButton(t('Remove all effects from this channel'), () => { Object.assign(target, key === 'master' ? NEUTRAL_STRIP : NEUTRAL_CHANNEL); commit(); redraw(); });
-      const header = element('header', { className: 'title' }, element('strong', { textContent: title }), element('small', { textContent: names, title: names }), reset);
+      const own = key === 'master' ? KNOBS() : [...KNOBS(), ...SENDS()];
+      // The volume stays: it is no effect.
+      const reset = resetButton(t('Remove effects'), () => { for (const [field] of own) target[field] = P.NEUTRAL_EFFECTS[field]; commit(); redraw(); });
+      const header = element('header', { className: 'title' }, element('strong', { textContent: title }), ...about, element('small', { textContent: names, title: names }), reset);
       if (key === 'master') {
         const limiter = element('button', { textContent: t('Limiter'), title: t('Keeps loud moments from distorting') });
         limiter.setAttribute('aria-pressed', target.limiter);
@@ -64,8 +67,8 @@
         reset.before(limiter);
       }
       box.append(header,
-        knobs(target, title, key === 'master' ? KNOBS() : [...KNOBS(), ...SENDS()]),
-        element('div', { className: 'level-area' }, element('span', { textContent: t('Volume') }), marked, gauge));
+        knobs(target, owner, own), element('div', { className: 'level-area' }, volume, marked, gauge));
+      volume.hidden = marked.hidden = !adjustable;
       return { box, meter: [key, level, 0] };
     }
 
@@ -92,19 +95,39 @@
       return box;
     }
 
+    function labelOf(x) {
+      const { tracks } = app.project().song, at = tracks.indexOf(x);
+      return at < 0 ? app.nameOf(x) : x.name || t('Track {n}', { n: at + 1 });
+    }
+    // What else is heard through the channel of a row, loop or track.
+    const othersOn = (item) => P.usersOf(app.project(), item.mixer).filter((x) => x !== item).map(labelOf).join(', ');
+
+    // The effects of one row, loop or track. They change everything else on the same mixer number too, so that is said here.
+    function ownStrip(item, redraw, options = {}) {
+      const { mixer } = item, others = othersOn(item), isLoop = app.project().loops.includes(item);
+      const also = element('span', { className: 'also', textContent: t('Also: {names}', { names: others }), title: t('These effects also change {names}, because they use the same mixer number', { names: others }) });
+      const separate = element('button', { className: 'separate', textContent: t('Separate'), title: t('Give this loop its own effects. It sounds the same at first'), onclick: app.guarded(() => {
+        const n = P.ownChannel(app.project(), item);
+        commit(); redraw();
+        app.report(t('The loop now has its own mixer number {n}, so the others keep their effects', { n }));
+        // The button is gone now.
+        (app.songSelection ? $('strips') : app.stripPlace()).querySelector('.mixer-number').focus({ preventScroll: true });
+      }) });
+      // Hidden and not left out, because the keyboard focus is kept by counting the controls.
+      also.hidden = !others;
+      separate.hidden = !others || !isLoop;
+      const number = isLoop ? [element('span', { textContent: t('Mixer') }), app.mixerBox(item, item.name, undefined, redraw)] : [element('span', { textContent: t('Mixer {n}', { n: mixer }) })];
+      return strip(mixer, t('Effects'), '', targetOf(mixer), redraw, { ...options, owner: others ? t('Mixer {n}: {names}', { n: mixer, names: [labelOf(item), others].join(', ') }) : t('Effects'), about: [element('div', { className: 'channel' }, ...number, also, separate)] });
+    }
+
     // Keeps the keyboard focus on the control that caused the redraw.
     function replace(place, ...boxes) {
       app.keepFocus(place, () => place.replaceChildren(...boxes));
     }
 
     function channels() {
-      const project = app.project(), names = new Map();
-      const add = (number, name) => names.set(number, [...(names.get(number) ?? []), name]);
-      for (const row of [...project.rows, ...project.loops]) add(row.mixer, app.nameOf(row));
-      project.song.tracks.forEach((track, i) => {
-        if (project.song.clips.some((c) => c.audio && c.track === track.id)) add(track.mixer, track.name || t('Track {n}', { n: i + 1 }));
-      });
-      return names;
+      const project = app.project(), numbers = new Set([...project.rows, ...project.loops, ...project.song.tracks].map((x) => x.mixer));
+      return new Map([...numbers].map((n) => [n, P.usersOf(project, n).map(labelOf)]).filter(([, names]) => names.length));
     }
 
     // A strip is stored only once it is changed; until then the neutral values stand in for it.
@@ -116,8 +139,8 @@
       });
     }
 
-    const pane = (title, info, ...content) => {
-      const box = element('section', { className: 'strip shared' }, element('header', { className: 'title' }, element('strong', { textContent: title }), ...(info ? [element('small', { textContent: info, title: info })] : [])), ...content);
+    const pane = (title, ...content) => {
+      const box = element('section', { className: 'strip shared' }, element('header', { className: 'title' }, element('strong', { textContent: title })), ...content);
       box.setAttribute('aria-label', title);
       return box;
     };
@@ -126,7 +149,7 @@
       const single = patterns.length + loops.length + tracks.length === 1, [clip] = clips;
       const note = !single ? t('The channels of everything that is selected')
         : loops.length ? t('Changes are heard wherever this melody plays') : patterns.length ? t('The drums of this beat. Changes are heard wherever they play') : t('Changes are heard in all audio on this track');
-      const box = pane(title, '', element('p', { textContent: note }));
+      const box = pane(title, element('p', { textContent: note }));
       box.classList.add('chosen');
       box.firstChild.firstChild.title = title;
       if (single && !clip.audio) box.append(element('button', { textContent: patterns.length ? t('Edit pattern') : t('Edit melody'), onclick: () => app.editSource(clip) }));
@@ -135,9 +158,10 @@
     }
 
     function instrumentPanes(loop) {
-      const { ampControls, toneKnobs } = app.instrumentControls, name = t(INSTRUMENTS[loop.instrument].name);
-      const amp = hasAmp(loop.instrument) ? [pane(t('Amp'), '', ...ampControls(loop, () => { commit(); renderPanel(); }))] : [];
-      return [pane(t('Sound'), name, toneKnobs(loop)), ...amp];
+      const { soundControls, toneKnobs } = app.instrumentControls, synth = hasSynth(loop.instrument);
+      // Another instrument can also change the name and the notes, which the blocks show.
+      const changed = (note = '', switched = false) => { commit(); if (switched) app.songView.render(); renderPanel(); if (note) app.report(note); };
+      return [pane(t('Sound'), app.soundBox.box(loop, changed), toneKnobs(loop)), ...(synth || hasAmp(loop.instrument) ? [pane(t(synth ? 'Synth' : 'Amp'), ...soundControls(loop, changed))] : [])];
     }
 
     const keyOf = (selection) => (selection ? selection.clips.map((c) => c.pattern ?? c.loop ?? `${c.audio}/${c.track}`).join() : '');
@@ -152,9 +176,8 @@
 
     function renderSelection(selection) {
       const project = app.project(), names = channels(), heard = P.heardIn(project, selection.clips), alone = heard.channels.length === 1;
-      const strips = heard.channels.map((n) => (alone && !heard.patterns.length
-        ? strip(n, t('Effects'), t('Mixer {n}: {names}', { n, names: names.get(n).join(', ') }), targetOf(n), renderPanel)
-        : strip(n, String(n), names.get(n).join(', '), targetOf(n), renderPanel)));
+      const melodic = [...heard.loops, ...heard.tracks], single = melodic.length === 1 && !heard.patterns.length;
+      const strips = heard.channels.map((n) => (single ? ownStrip(melodic[0], renderPanel) : strip(n, String(n), names.get(n).join(', '), targetOf(n), renderPanel)));
       const master = strip('master', t('Master'), '', project.mixer.master, renderPanel);
       const instrument = heard.loops.length === 1 && alone ? instrumentPanes(heard.loops[0]) : [];
       replace($('strips'), selectionPane(selection, heard), ...instrument, ...strips.map((s) => s.box), sharedBox(), master.box);
@@ -171,7 +194,10 @@
       const all = [strip('master', t('Master'), '', app.project().mixer.master, renderPanel),
         ...numbers.map((n) => strip(n, String(n), names.get(n).join(', '), targetOf(n), renderPanel))];
       const [master, ...rest] = all.map((s) => s.box);
-      replace($('strips'), master, sharedBox(), ...rest);
+      // In the Melody workspace, the channel of the open loop comes first.
+      const open = app.tab() === 'melody' ? app.activeRow() : null, own = open && rest[numbers.indexOf(open.mixer)];
+      own?.classList.add('current');
+      replace($('strips'), ...(own ? [own] : []), master, sharedBox(), ...rest.filter((box) => box !== own));
       meters.panel = all.map((s) => s.meter);
     }
 
@@ -179,8 +205,8 @@
       const row = app.activeRow(), place = app.stripPlace();
       meters.row = [];
       if (!row) { place.replaceChildren(); return; }
-      const names = t('Mixer {n}: {names}', { n: row.mixer, names: channels().get(row.mixer).join(', ') });
-      const { box, meter } = strip(row.mixer, t('Effects'), names, targetOf(row.mixer), renderRow);
+      // A loop has a volume of its own right beside, so the second one only shows while it does something.
+      const { box, meter } = ownStrip(row, renderRow, { level: app.tab() === 'beat' || targetOf(row.mixer).volume !== 1 });
       replace(place, box);
       meters.row = [meter];
     }
@@ -202,7 +228,7 @@
       }
     }
 
-    return { render, renderRow, follow, sync, animate, knobs, resetButton, replace };
+    return { render, renderRow, follow, sync, animate, knobs, resetButton, replace, othersOn };
   }
 
   root.createMixerView = createMixerView;

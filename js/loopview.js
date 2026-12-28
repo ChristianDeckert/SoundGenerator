@@ -11,9 +11,9 @@
 
   // The Melody workspace: loops for piano, guitar, strings, bass and synths, with a generator and a piano roll.
   function createLoopView(app) {
-    const { element, report, commit, player } = app;
-    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '', picker = null;
-    const keys = new Map();
+    const { element, report, commit, player } = app, { atRisk } = app.soundBox;
+    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '', listed = null, picker = null, synthOpen = false, refreshKeys = null;
+    const keys = new Map(), synthView = root.createSynthView(app, () => { clearTimeout(refreshKeys); refreshKeys = setTimeout(prepareKeys, 300); }, toneKnobs);
 
     const project = () => app.project();
     const loop = () => project().loops.find((l) => l.id === project().loop) ?? null;
@@ -22,7 +22,6 @@
     // What the keys play: the loop that is being tried out in the list of loops, or the open one.
     const sounding = () => picker?.loop ?? loop();
     const chordOf = (p) => player.pitchesOf(p, M.STYLES[sounding().style].shape);
-    const firstTyped = (l) => M.RANGES[family(l)].typed + l.octave * 12;
     // With the notes that are being recorded right now.
     const shown = (l) => [...visible(l), ...app.recorder.notesOf(l)];
     const option = (value, textContent) => element('option', { value, textContent });
@@ -36,15 +35,23 @@
       if (selected && !l?.notes.includes(selected)) selected = null;
       renderList();
       $('loop-empty').hidden = Boolean(l);
-      for (const id of ['loop-tools', 'roll-scroller', 'loop-editor', 'jam-to-song']) $(id).hidden = !l;
+      const synth = Boolean(l) && M.hasSynth(l.instrument), knobs = synth && synthOpen;
+      for (const id of ['loop-tools', 'loop-editor', 'jam-to-song']) $(id).hidden = !l;
+      $('roll-scroller').hidden = !l || knobs;
+      $('synth-panel').hidden = !knobs;
+      $('loop-views').hidden = !synth;
+      for (const b of $('loop-views').children) b.setAttribute('aria-pressed', (b.dataset.view === 'knobs') === knobs);
+      // The panel with all knobs is the whole sound already.
+      $('loop-sound').hidden = knobs;
+      $('loop-editor').classList.toggle('two', knobs);
       if (!l) { picker.embed(); return; }
       renderTools(l);
-      renderRoll();
-      renderSound(l);
+      renderLoop(l);
+      if (knobs) synthView.render(l, sounded); else { renderSound(l); renderRoll(); }
       prepareKeys();
     }
 
-    function prepareKeys() { const l = sounding(); if (l) player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(firstTyped(l) + i)), KEY_VELOCITY); }
+    function prepareKeys() { const l = sounding(); if (l) player.prepareNotes(l, [...TYPED].map((_, i) => chordOf(M.typedFrom(l) + i)), KEY_VELOCITY); }
 
     function led(on, label, toggle, only) {
       const b = element('button', { className: 'led', title: t('Plays along: on or off. Right-click: only this one') });
@@ -68,13 +75,23 @@
 
     function renderList() {
       app.keepFocus($('loop-list'), () => $('loop-list').replaceChildren(...project().loops.map((l) => {
-        const b = element('button', { className: 'source', textContent: l.name, title: t('{name}. Double-click to rename, right-click for options', { name: l.name }) });
+        const b = element('button', { className: `source${M.hasSynth(l.instrument) ? ' synth' : ''}`, textContent: l.name, title: t('{name}. Double-click to rename, right-click for options', { name: l.name }) });
         b.setAttribute('aria-pressed', l.id === project().loop);
         // The first click redraws the list, so a dblclick event would never reach this button.
         b.onclick = (e) => { if (e.detail === 2) rename(l); else open(l); };
         b.oncontextmenu = (e) => { e.preventDefault(); open(l); openOptions(e.clientX, e.clientY); };
         return element('div', { className: 'loop-item' }, l.id === project().loop ? openLed(l.name) : led(l.along, l.name, () => { l.along = !l.along; }, () => alone(l)), b);
       })));
+      if (project().loop !== listed) showOpen();
+      listed = project().loop;
+    }
+
+    // The list scrolls by itself: a new loop is added at its end, and the settings below take more or less of its height.
+    function showOpen() {
+      const open = $('loop-list').querySelector('[aria-pressed="true"].source');
+      if (!open) return;
+      const { top, bottom } = open.getBoundingClientRect(), list = $('loop-list').getBoundingClientRect();
+      $('loop-list').scrollTop += Math.max(0, bottom - list.bottom) + Math.min(0, top - list.top);
     }
 
     function renderTools(l) {
@@ -176,59 +193,60 @@
     const TONE = [
       { id: 'brightness', label: 'Brightness', hint: 'makes the sound duller or brighter' },
       { id: 'ring', label: 'Sustain', hint: 'how long the notes keep sounding' },
-      { id: 'drive', label: 'Drive', hint: 'makes the instrument rougher, like a distorted guitar' },
+      { id: 'drive', label: 'Grit', hint: 'makes the instrument rougher, like a distorted guitar' },
       { id: 'chorus', label: 'Chorus', hint: 'makes it wide and soft, as if several played at once' },
       { id: 'space', label: 'Room', hint: 'puts the instrument into a room, from dry to spacious' },
     ];
-    function renderSound(l) {
+    // The Gain of an amplifier is the same setting as Grit, and the synth has its own knobs for brightness and length.
+    const hasTone = (l, id) => !(M.hasAmp(l.instrument) ? ['drive'] : M.hasSynth(l.instrument) ? ['brightness', 'ring'] : []).includes(id);
+    function renderLoop(l) {
       $('loop-name').textContent = l.name;
-      $('loop-info').textContent = `${t(M.INSTRUMENTS[l.instrument].name)}, ${M.KEYS[l.key]} ${majorMinor(l.mode)}`;
-      const standard = M.toneOf(l.instrument);
-      $('tone-drive').closest('label').hidden = M.hasAmp(l.instrument);
-      renderAmp(l);
-      for (const { id } of TONE) { app.setHome($(`tone-${id}`), standard[id]); $(`tone-${id}`).value = l.tone[id]; $(`tone-${id}-value`).textContent = app.percent(l.tone[id]); }
+      $('loop-info').textContent = `${M.KEYS[l.key]} ${majorMinor(l.mode)}`;
       const labelled = (label, control) => element('span', {}, control, element('span', { textContent: label }));
-      $('loop-controls').replaceChildren(
-        labelled(t('Pan'), app.panKnob(l)), labelled(t('Volume'), app.volumeKnob(l)), labelled(t('Mixer'), app.mixerBox(l, l.name)));
+      app.mixer.replace($('loop-controls'), labelled(t('Pan'), app.panKnob(l)), labelled(t('Volume'), app.volumeKnob(l)));
     }
 
-    let pane = 'amp';
-    function renderAmp(l) {
-      const guitar = M.hasAmp(l.instrument), amp = guitar && pane === 'amp';
-      $('amp-switch').hidden = !guitar;
-      $('loop-amp').hidden = !amp;
-      $('loop-strip').hidden = amp;
-      for (const b of $('amp-switch').children) b.setAttribute('aria-pressed', b.dataset.pane === pane);
-      if (!amp) return;
-      app.mixer.replace($('loop-amp'), ...ampControls(l, changed));
+    function renderSound(l) {
+      app.mixer.replace($('loop-sound-box'), app.soundBox.box(l, sounded));
+      app.mixer.replace($('loop-tone'), ...soundControls(l, sounded), toneKnobs(l));
     }
 
     function ampControls(l, changed) {
-      const standard = M.toneOf(l.instrument), { mixer } = app, dial = (v) => (v * 10).toFixed(1);
+      const home = app.soundBox.baseOf(l).tone, dial = (v) => (v * 10).toFixed(1);
       const type = element('select', { className: 'amp-type' }, ...Object.entries(M.AMPS).map(([id, name]) => option(id, t(name))));
       type.value = l.tone.amp;
       type.setAttribute('aria-label', t('Amp type'));
       app.explain(type, t('Amp type'), t('from clean to heavily distorted. Gain sets how much'));
       type.onchange = () => { l.tone.amp = type.value; changed(); };
-      const reset = mixer.resetButton(t('Set the amp back to the standard settings'), () => { Object.assign(l.tone, M.ampOf(l.instrument), { drive: standard.drive }); changed(); });
-      const setting = (field, label, hint) => [field, t(label), { min: 0, max: 1, neutral: standard[field], show: dial, hint: t(hint) }];
-      return [element('div', { className: 'title' }, type, reset), mixer.knobs(l.tone, t('Amp'), [
+      const setting = (field, label, hint) => [field, t(label), { min: 0, max: 1, neutral: home[field], show: dial, hint: t(hint) }];
+      return element('div', { className: 'amp' }, type, app.mixer.knobs(l.tone, t('Amp'), [
         setting('drive', 'Gain', 'how strongly the amp distorts'), setting('bass', 'Bass', 'more or less low end, for a thick or tight sound'),
         setting('middle', 'Middle', 'turn it down for metal, up for solos that cut through'), setting('treble', 'Treble', 'more or less bite'),
         setting('presence', 'Presence', 'the sparkle and sizzle at the very top'),
-      ])];
+      ]));
     }
 
-    // The Gain of the amplifier is the same setting as Drive.
+    // What only some instruments have.
+    const soundControls = (l, changed) => (M.hasSynth(l.instrument) ? [synthView.controls(l)] : M.hasAmp(l.instrument) ? [ampControls(l, changed)] : []);
+
     function toneKnobs(l) {
-      const standard = M.toneOf(l.instrument);
-      return app.mixer.knobs(l.tone, l.name, TONE.filter(({ id }) => id !== 'drive' || !M.hasAmp(l.instrument))
-        .map(({ id, label, hint }) => [id, t(label), { min: 0, max: 1, neutral: standard[id], show: app.percent, hint: t(hint) }]));
+      const home = app.soundBox.baseOf(l).tone;
+      return app.mixer.knobs(l.tone, l.name, TONE.filter(({ id }) => hasTone(l, id))
+        .map(({ id, label, hint }) => [id, t(label), { min: 0, max: 1, neutral: home[id], show: app.percent, hint: t(hint) }]));
     }
 
     // ---- Changing loops ----
 
     const changed = (note = '') => { commit(); render(); app.showSettings(); if (note) report(note); };
+    function sounded(note, switched = false) {
+      if (switched) showSynth();
+      changed(note);
+      if (switched) toKnobs();
+    }
+    // Stays open for other instruments, which have no knobs to show, so that undo leads back to the knobs.
+    function showSynth() { synthOpen ||= M.hasSynth(loop().instrument); selected = null; }
+    // On a phone the knobs begin below the settings of the loop.
+    function toKnobs() { if (app.phone.matches && !$('synth-panel').hidden) $('synth-panel').scrollIntoView(); }
     const open = (l) => { project().loop = l.id; selected = null; changed(); };
 
     async function rename(l) {
@@ -236,26 +254,41 @@
       if (name) { l.name = name; changed(); }
     }
 
+    const isSound = (starter) => starter.item?.kind === 'sound';
     // The first loop of a new project sets the tempo it feels right at.
-    function setsTempo(starter) { const { loops, song, patterns } = project(); return (starter.style !== 'own' || starter.item) && !loops.length && !song.clips.length && patterns.length === 1; }
+    function setsTempo(starter) { const { loops, song, patterns } = project(); return (starter.style !== 'own' || starter.item) && !isSound(starter) && !loops.length && !song.clips.length && patterns.length === 1; }
 
+    // The loop, and the channel it brings with it: null when that is neutral.
+    function make(starter) {
+      const { item, name, instrument } = starter;
+      if (!item) return { loop: P.newLoop(project(), starter, loop()), strip: null };
+      const strip = P.stripOfKept(item.project);
+      if (!isSound(starter)) return { loop: P.keptLoop(project(), item.project, name), strip };
+      const empty = P.newLoop(project(), { name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }, loop());
+      return { loop: { ...empty, tone: P.soundFrom(item.project).tone, sound: item.id }, strip };
+    }
     // Always the same id, so of several quick clicks only the newest is rendered.
-    const make = (starter) => (starter.item ? P.keptLoop(project(), starter.item.project, starter.name) : P.newLoop(project(), starter, loop()));
-    const draft = (starter) => ({ loop: { ...make(starter), id: 'preview' }, bpm: setsTempo(starter) ? starter.bpm : project().bpm });
+    const draft = (starter) => { const made = make(starter); return { loop: { ...made.loop, id: 'preview' }, strip: made.strip, bpm: setsTempo(starter) ? starter.bpm : project().bpm }; };
 
-    function add(starter) {
-      const { loops } = project(), like = loop(), kept = Boolean(starter.item), empty = starter.style === 'own' && !kept, retime = setsTempo(starter);
-      const made = make(starter);
+    // sounding: the preview was playing, so the melody goes on.
+    const add = app.guarded(async (starter, sounding = false) => {
+      const { loops, mixer } = project(), like = loop(), empty = starter.style === 'own' && (!starter.item || isSound(starter)), retime = setsTempo(starter);
+      const { loop: made, strip } = make(starter), { name } = made, synth = M.hasSynth(made.instrument);
+      if (strip && P.freeLoopMixer(project()) === null) throw new Error(t('there is no free mixer number left. Delete a loop first'));
+      P.clearLeftover(project(), made.mixer);
+      if (strip) mixer.strips[made.mixer] = strip;
       if (retime) project().bpm = starter.bpm;
       loops.push(made);
       project().loop = made.id;
-      const note = empty ? t('Empty loop added. Click in the grid to add notes')  : kept && like ? [t('{name} added', { name: made.name }), clash()].filter(Boolean).join('. ') : like ? t('{name} added with the key and chords of {other}, so they fit together', { name: made.name, other: like.name })
-        : retime ? t('{name} added, tempo set to {bpm} BPM', { name: made.name, bpm: starter.bpm }) : t('{name} added', { name: made.name });
+      showSynth();
+      const added = retime ? t('{name} added, tempo set to {bpm} BPM', { name, bpm: starter.bpm }) : t('{name} added', { name });
+      const note = synth ? [added, t('Turn the knobs and play with the keys A to K')].join('. ') : empty ? t('Empty loop added. Click in the grid to add notes')
+        : starter.item ? [added, like && clash()].filter(Boolean).join('. ') : like ? t('{name} added with the key and chords of {other}, so they fit together', { name, other: like.name }) : added;
       changed(note);
-    }
-
-    // Whether generating new notes would replace some that were edited by hand.
-    const atRisk = (l) => l.edited && l.style !== 'own' && l.notes.length > 0;
+      toKnobs();
+      // Starting clears the message.
+      if (sounding && await app.startPlaying()) report(note);
+    });
 
     function rewrite(note = '', lost = atRisk(loop())) {
       P.writeLoop(loop());
@@ -266,16 +299,6 @@
     function clash() {
       const l = loop(), chords = (x) => x.chords.map((c) => M.chordName(c, x.key)).join();
       return project().loops.some((o) => o !== l && o.along && chords(o) !== chords(l)) ? t('Other loops still play different chords. Choose Options, Use these chords in all loops') : '';
-    }
-
-    function changeInstrument(id) {
-      const l = loop(), before = family(l), starters = M.STARTERS.map((s) => t(s.name));
-      l.instrument = id;
-      l.tone = M.toneOf(id);
-      if (starters.includes(l.name) || Object.values(M.INSTRUMENTS).some((i) => t(i.name) === l.name)) l.name = t(M.INSTRUMENTS[id].name);
-      if (family(l) === before || l.style === 'own') return changed();
-      l.style = M.FIRST_STYLE[family(l)][1];
-      rewrite();
     }
 
     // What to say about notes that no longer had a place.
@@ -350,13 +373,13 @@
       changed(lost ? t('All loops use these chords now. Your own notes in them were replaced. Undo brings them back') : t('All loops use these chords now'));
     }
 
-    function duplicate() {
-      const l = loop(), copy = { ...structuredClone(l), id: P.newId('l'), name: t('{name} copy', { name: l.name }).slice(0, 40) };
-      copy.along = false;
+    const duplicate = app.guarded(() => {
+      const l = loop(), copy = { ...structuredClone(l), id: P.newId('l'), name: t('{name} copy', { name: l.name }).slice(0, 40), along: false };
+      P.ownChannel(project(), copy);
       project().loops.splice(project().loops.indexOf(l) + 1, 0, copy);
       project().loop = copy.id;
-      changed();
-    }
+      changed(t('{name} copied', { name: l.name }));
+    });
 
     const keep = app.guarded(async () => {
       const l = loop();
@@ -375,8 +398,8 @@
     }
 
     function openOptions(x, y) {
-      app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save to favorites'), keep], null,
-        [t('Use these chords in all loops'), shareChords], [t('Reset sound'), () => { loop().tone = M.toneOf(loop().instrument); changed(); }], null, [t('Delete'), remove]], x, y);
+      app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save loop to favorites'), keep], null,
+        [t('Use these chords in all loops'), shareChords], null, [t('Delete'), remove]], x, y);
     }
 
     // ---- Piano roll ----
@@ -472,8 +495,10 @@
       showPressed();
     }
     function showPressed() {
-      if (picker.loop) picker.showKeys(new Set([...keys.values()].map((k) => k.pitches[0])));
-      else if (loop() && view && $('roll-scroller').offsetWidth) drawKeys(loop());
+      const pressed = new Set([...keys.values()].map((k) => k.pitches[0]));
+      if (picker.loop) { picker.showKeys(pressed); return; }
+      synthKeys.show(pressed);
+      if (loop() && view && $('roll-scroller').offsetWidth) drawKeys(loop());
     }
     const releaseAll = (stamp) => { for (const id of [...keys.keys()]) release(id, stamp); };
 
@@ -488,7 +513,7 @@
     function type(e) {
       const at = e.key.length === 1 ? TYPED.indexOf(e.key.toLowerCase()) : -1;
       if (at < 0 || !sounding()) return false;
-      if (!e.repeat) { picker.hush(); press(e.code, firstTyped(sounding()) + at, e); }
+      if (!e.repeat) { picker.hush(); press(e.code, M.typedFrom(sounding()) + at, e); }
       return true;
     }
 
@@ -518,15 +543,17 @@
 
     // ---- Wiring ----
 
-    const byFamily = (make) => Object.entries(M.FAMILIES).map(([id, name]) => make(id, t(name)));
-    picker = root.createLoopPicker({ app, draft, add, press, release, releaseAll, typed: { LETTERS: TYPED, first: firstTyped, type, prepare: prepareKeys } });
+    const typed = { LETTERS: TYPED, first: M.typedFrom, type, prepare: prepareKeys };
+    picker = root.createLoopPicker({ app, draft, add, press, release, releaseAll, typed });
+    const synthKeys = root.createMiniKeys({ element, place: $('synth-keys'), typed, loop: () => ($('synth-panel').hidden ? null : loop()), press, release });
 
-    $('loop-instrument').append(...byFamily((id, name) => group(name, Object.entries(M.INSTRUMENTS).filter(([, i]) => i.family === id).map(([k, i]) => option(k, t(i.name))))));
+    const instruments = (chip) => Object.entries(M.INSTRUMENTS).filter(([id]) => M.chipOf(id) === chip).map(([id, i]) => option(id, t(i.name)));
+    $('loop-instrument').append(group(t('Shape it yourself'), instruments('romanesco')), ...Object.entries(M.FAMILIES).map(([id, name]) => group(t(name), instruments(id))));
     $('loop-key').append(...M.KEYS.map((name, i) => option(i, name)));
     $('loop-progression').append(option('', t('Own chords')), ...['major', 'minor'].map((mode) => group(majorMinor(mode), Object.entries(M.PROGRESSIONS).filter(([, p]) => p.mode === mode).map(([id, p]) => option(id, t(p.name))))));
     $('loop-bars').append(...[1, 2, 4, 8, 12].map((n) => option(n, n)));
     $('loop-octave').append(...[2, 1, 0, -1, -2].map((n) => option(n, n > 0 ? `+${n}` : n)));
-    $('loop-instrument').onchange = (e) => changeInstrument(e.target.value);
+    $('loop-instrument').onchange = (e) => app.soundBox.take(loop(), { instrument: e.target.value }, sounded);
     $('loop-style').onchange = (e) => {
       const l = loop(), lost = l.edited && l.notes.length > 0 && e.target.value !== 'own';
       l.style = e.target.value;
@@ -536,23 +563,18 @@
     $('loop-progression').onchange = (e) => changeProgression(e.target.value);
     $('loop-bars').onchange = (e) => changeBars(Number(e.target.value));
     $('loop-octave').onchange = (e) => changeOctave(Number(e.target.value));
+    app.homing($('loop-energy'));
+    app.setHome($('loop-energy'), 0.5);
     $('loop-energy').onchange = (e) => { loop().energy = Number(e.target.value); rewrite(); };
     $('loop-idea').onclick = newIdea;
     $('loop-to-song').onclick = () => app.songView.appendLoop(loop());
-    for (const b of $('amp-switch').children) b.onclick = () => { pane = b.dataset.pane; renderAmp(loop()); };
+    for (const b of $('loop-views').children) b.onclick = () => { synthOpen = b.dataset.view === 'knobs'; selected = null; render(); };
+    new ResizeObserver(showOpen).observe($('loop-list'));
     $('jam-to-song').onclick = () => app.songView.appendJam();
     $('loop-options').onclick = (e) => app.openBelow(e.currentTarget, openOptions);
-    for (const { id, label, hint } of TONE) {
-      const slider = element('input', { type: 'range', id: `tone-${id}`, min: 0, max: 1, step: 0.05 }), marked = app.homing(slider);
-      slider.oninput = () => { loop().tone[id] = Number(slider.value); $(`tone-${id}-value`).textContent = app.percent(loop().tone[id]); };
-      slider.onchange = commit;
-      const box = element('label', { title: t('Double-click to reset') }, element('span', {}, t(label), element('output', { id: `tone-${id}-value` })), marked);
-      app.explain(box, t(label), t(hint));
-      $('loop-tone').append(box);
-    }
 
     return {
-      controls: { ampControls, toneKnobs },
+      controls: { soundControls, toneKnobs },
       render, renderRoll, prepareKeys, keydown, type, release, releaseAll, add, closePicker: () => picker.close(), refreshPicker: () => picker.refresh(), rename,
       current: loop,
       changeMeter(meter) { const l = loop(); if (l) { l.meter = meter; rewrite(); } },
@@ -560,7 +582,7 @@
         const head = $('roll-playhead'), l = loop();
         head.hidden = tick === null || !l || !view;
         if (!head.hidden) head.style.transform = `translateX(${((tick % P.loopTicks(l)) / STEP) * view.step}px)`;
-        if (!l || !app.recorder.includes(l)) return;
+        if (!l || $('roll-scroller').hidden || !app.recorder.includes(l)) return;
         const notes = app.recorder.notesOf(l), text = notes.map((n) => `${n.t}/${n.l}/${n.p}`).join();
         if (text === drawn) return;
         drawn = text;

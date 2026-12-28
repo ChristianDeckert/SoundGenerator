@@ -2,13 +2,13 @@
   'use strict';
 
   const { SR } = root.DrumEngine;
-  const P = root.DrumProject;
+  const P = root.DrumProject, M = root.DrumMelody, S = root.DrumSynth;
   const NOTE_CACHE = 64, HOLD_SECONDS = 4, PREVIEW_SECONDS = 0.625;
 
   // Renders melodic loops in the background and keeps the newest version of each. While a changed loop is
   // still rendering, `ready` returns the previous version, so playback goes on.
   function createLoops({ getProject, onReady, onError }) {
-    const source = `const instruments = (${root.createInstruments})(${SR});
+    const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth});
       onmessage = ({ data }) => {
         try {
           const { left, right } = instruments.renderLoop(data);
@@ -16,7 +16,7 @@
         } catch (error) { postMessage({ error: error.message }); }
       };`;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    const { SOUNDS } = root.createInstruments(SR);
+    const { SOUNDS } = root.createInstruments(SR, root.createSynth);
 
     // One worker that asks `next` for a job whenever it is free.
     function createWorker(next) {
@@ -39,9 +39,11 @@
 
     const entries = new Map();
 
+    const swingOf = (loop, spt) => (M.hasSynth(loop.instrument) ? { lfoSeconds: S.swingSeconds(loop.tone.synth, spt, P.loopTicks(loop) / loop.bars) } : {});
+
     function settingsOf(loop, project = getProject()) {
-      const { instrument, tone, notes } = loop, ticks = P.loopTicks(loop);
-      return { instrument, tone, notes: notes.filter((n) => n.t < ticks), ticks, spt: P.secondsPerTick(project), swing: project.swing, humanize: project.humanize };
+      const { instrument, tone } = loop, spt = P.secondsPerTick(project);
+      return { instrument, tone, notes: P.heardNotes(loop), ticks: P.loopTicks(loop), spt, swing: project.swing, humanize: project.humanize, ...swingOf(loop, spt) };
     }
 
     const pump = createWorker(() => {
@@ -88,13 +90,15 @@
 
     // Returns { buffer, ready }. `held` notes are long enough to be faded when the key is released.
     function note(loop, { pitches, v = 96, m }, held = false, soon = true) {
-      const seconds = held ? HOLD_SECONDS : PREVIEW_SECONDS, spt = 0.5 / P.PPQ, l = Math.round(seconds / spt), { instrument, tone } = loop;
-      const key = JSON.stringify([instrument, tone, pitches, v, Boolean(m), held]);
+      const seconds = held ? HOLD_SECONDS : PREVIEW_SECONDS, { instrument, tone } = loop;
+      // Only the synth has an arpeggiator and an LFO that follow the tempo.
+      const spt = M.hasSynth(instrument) ? P.secondsPerTick(getProject()) : 0.5 / P.PPQ, l = Math.round(seconds / spt);
+      const key = JSON.stringify([instrument, tone, pitches, v, Boolean(m), held, spt]);
       let entry = cache.get(key);
       if (entry) cache.delete(key);
       else {
         entry = { buffer: null };
-        entry.job = { settings: { instrument, tone: { ...tone }, notes: pitches.map((p) => ({ t: 0, l, p, v, ...(m && { m }) })), ticks: l, spt, swing: 0, humanize: 0 } };
+        entry.job = { settings: { instrument, tone: { ...tone }, notes: M.heardNotes(instrument, tone, pitches.map((p) => ({ t: 0, l, p, v, ...(m && { m }) })), l), ticks: l, spt, swing: 0, humanize: 0, ...swingOf(loop, spt) } };
         entry.ready = new Promise((resolve, reject) => {
           entry.job.done = (buffer) => { entry.buffer = buffer; resolve(buffer); };
           entry.job.failed = (error) => { cache.delete(key); reject(error); };
@@ -115,7 +119,7 @@
       for (const pitches of chords) note(loop, { pitches, v }, true, false).ready.catch(onError);
     }
 
-    return { get, note, prepare, pitchesOf, tidy, ready: (loop) => entries.get(loop.id)?.buffer ?? null, releaseOf: (loop) => SOUNDS[loop.instrument].release };
+    return { get, note, prepare, pitchesOf, tidy, ready: (loop) => entries.get(loop.id)?.buffer ?? null, releaseOf: (loop) => (M.hasSynth(loop.instrument) ? loop.tone.synth.release / 4000 : SOUNDS[loop.instrument].release) };
   }
 
   root.createLoops = createLoops;

@@ -45,8 +45,8 @@
     let steps = [], revision = 0, plan = null, resync = false;
     // passed: ticks of all finished rounds of the pattern. origin: when and where playback began. extra: options of `play`. overdub: the take being recorded.
     let passed = 0, origin = null, extra = {}, overdub = null;
-    // A loop that can be heard although it is not part of the project.
-    let guest = null;
+    // A loop that can be heard although it is not part of the project, and its mixer channel, or null for a neutral one.
+    let guest = null, guestStrip = null;
     // A copy of the project with a beat that is only being tried out. It stands in for the real one while it is set.
     let trial = null;
     const getProject = () => trial?.project ?? ownProject(), getPattern = () => trial?.pattern ?? ownPattern();
@@ -115,10 +115,16 @@
       return { node, params: JSON.stringify(params) };
     }
 
+    // The number of a guest can still hold the effects of something deleted, which it would not get when it is added.
+    function paramsOf(number) {
+      const project = getProject();
+      return guest?.mixer === number && !P.usersOf(project, number).length ? guestStrip ?? FX.NEUTRAL_CHANNEL : P.stripOf(project, number);
+    }
+
     function strip(number) {
       if (!strips.has(number)) {
         // The headroom gain sits before the effects, as in exports, so thresholds react to the same levels.
-        const params = P.stripOf(getProject(), number), s = createStripNode(number, false, params), gain = new GainNode(audio, { gain: FX.HEADROOM });
+        const params = paramsOf(number), s = createStripNode(number, false, params), gain = new GainNode(audio, { gain: FX.HEADROOM });
         gain.connect(s.node).connect(master.node);
         const out = sends.map(({ effect, gain: way }) => { const amount = new GainNode(audio, { gain: params[effect] }); s.node.connect(amount).connect(way); return [effect, amount.gain]; });
         strips.set(number, { ...s, input: gain, sends: out });
@@ -171,7 +177,7 @@
       update(master, project.mixer.master);
       update(shared, sharedSettings());
       for (const [number, s] of strips) {
-        const params = P.stripOf(project, number);
+        const params = paramsOf(number);
         update(s, params);
         for (const [effect, amount] of s.sends) amount.setTargetAtTime(params[effect], now, 0.01);
       }
@@ -509,7 +515,7 @@
       return voice;
     }
 
-    function invite(loop) { guest = loop; }
+    function invite(loop, strip = null) { guest = loop; guestStrip = strip; }
 
     function tryOut(next) { stop(); trial = next; sync(); }
 

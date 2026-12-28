@@ -18,13 +18,15 @@
     return new Promise((done) => { dialog.onclose = () => done(dialog.returnValue || null); });
   }
 
-  // Favorites: beats and loops saved by the user, and ready-made ones marked with a star.
+  // Favorites: beats, loops and sounds saved by the user, and ready-made ones marked with a star.
   function createFavorites({ element, shelf, preferences, savePreferences, askName }) {
     const keyOf = (kind, starter) => `${kind}:${starter.name}`;
-    const confirmRemoval = async (name) => (await confirm(element, t('Delete {name}?', { name }), t('This cannot be undone.'), [['cancel', t('Cancel')], ['delete', t('Delete')]])) === 'delete';
+    const titleOf = (kind) => ({ beat: t('Save beat to favorites'), loop: t('Save loop to favorites'), sound: t('Save sound to favorites') })[kind];
+    const confirmRemoval = async (name, text = t('This cannot be undone.')) => (await confirm(element, t('Delete {name}?', { name }), text, [['cancel', t('Cancel')], ['delete', t('Delete')]])) === 'delete';
     return {
       confirmRemoval,
       own: (kind) => shelf.list(kind),
+      get: (id) => shelf.get(id),
       has: (kind, x) => Boolean(x.item) || preferences.stars.includes(keyOf(kind, x)),
       toggle(kind, starter) {
         const key = keyOf(kind, starter), at = preferences.stars.indexOf(key);
@@ -32,16 +34,17 @@
         savePreferences();
       },
       async save(kind, name, project) {
-        const wanted = await askName(t(kind === 'beat' ? 'Save beat to favorites' : 'Save loop to favorites'), name);
+        const wanted = await askName(titleOf(kind), name);
         return wanted && shelf.put({ id: P.newId('f'), kind, name: P.uniqueName(wanted, shelf.list(kind)), project });
       },
+      update: (item, project) => shelf.put({ ...item, project }),
       async rename(item) {
         const name = await askName(t('Rename'), item.name);
         if (name && name !== item.name) await shelf.rename(item, P.uniqueName(name, shelf.list(item.kind)));
       },
       // Returns whether it was deleted. Undo does not reach what is stored, so this asks first.
       async remove(item) {
-        if (!(await confirmRemoval(item.name))) return false;
+        if (!(await confirmRemoval(item.name, item.kind === 'sound' ? t('Loops that use it keep their sound. This cannot be undone.') : undefined))) return false;
         await shelf.remove(item);
         return true;
       },

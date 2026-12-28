@@ -6,6 +6,7 @@ const { DE } = require('../js/i18n.js');
 const P = require('../js/project.js');
 const { INSTRUMENTS } = require('../js/engine.js');
 const M = require('../js/melody.js');
+const S = require('../js/synthsettings.js');
 const { TAGS } = require('../js/beats.js');
 const { BLOCK_EFFECTS } = require('../js/blockfx.js');
 
@@ -29,6 +30,12 @@ test('every melodic instrument, style, progression and loop has a German name', 
   assert.deepEqual(missing([...named, ...Object.values(M.FAMILIES), ...TAGS, 'Major', 'Minor']), []);
 });
 
+test('every knob, choice and preset of the synth has a German text', () => {
+  const settings = Object.values(S.SETTINGS);
+  assert.deepEqual(missing([...S.SECTIONS, ...Object.values(S.PRESETS)].map((x) => x.name)), []);
+  assert.deepEqual(missing(settings.flatMap((x) => [x.name, x.hint, ...Object.values(x.choices ?? {})])), []);
+});
+
 test('every text on the page has a German version', () => {
   const body = read('index.html').replace(/^[\s\S]*<body[^>]*>/, '').replace(/<script[\s\S]*?<\/script>/g, '');
   const texts = [...body.matchAll(/>([^<]+)</g)].map((m) => m[1].trim()).concat([...body.matchAll(/ (?:title|aria-label|data-hint|placeholder)="([^"]*)"/g)].map((m) => m[1]));
@@ -44,12 +51,13 @@ test('translations keep their placeholders', () => {
 test('every slider, menu and knob explains itself at the bottom of the page', () => {
   const page = read('index.html').split('<dialog')[0];
   for (const line of page.split('\n')) if (/<select |<input [^>]*type="(range|number)"/.test(line)) assert.ok(/data-hint="/.test(line), line.trim());
-  for (const f of ['app', 'mixer', 'song']) {
+  for (const f of ['app', 'mixer', 'song', 'loopview', 'synthview']) {
     const code = read(`js/${f}.js`);
     for (const line of code.split('\n')) if (/min: .*neutral: .*show: /.test(line)) assert.ok(/ hint\b/.test(line), line.trim());
   }
   for (const [, hint, label] of page.matchAll(/<label class="field"[^>]* data-hint="([^"]*)">([^<]+?) </g)) assert.equal(DE[hint].split(':')[0], DE[label]);
   const hints = ['app', 'loopview'].flatMap((f) => [...read(`js/${f}.js`).matchAll(/ id: '\w+', label: '[^']*',(.*)/g)].map(([line, rest]) => { const m = / hint: '([^']*)'/.exec(rest); assert.ok(m, line); return m[1]; }));
-  assert.ok(hints.length > 9);
-  assert.deepEqual(missing(hints), []);
+  const labels = ['app', 'loopview'].flatMap((f) => [...read(`js/${f}.js`).matchAll(/ id: '\w+', label: '([^']*)'/g)].map((m) => m[1]));
+  assert.ok(hints.length > 9 && labels.includes('Grit'));
+  assert.deepEqual(missing([...hints, ...labels]), []);
 });

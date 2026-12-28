@@ -5,6 +5,7 @@
   const { INSTRUMENTS, STYLES, NEUTRAL, SR } = node ? require('./engine.js') : root.DrumEngine;
   const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
   const M = node ? require('./melody.js') : root.DrumMelody;
+  const S = node ? require('./synthsettings.js') : root.DrumSynth;
   const { t } = node ? require('./i18n.js') : root.DrumText;
   const { BLOCK_EFFECTS, validSettings } = node ? require('./blockfx.js') : root.DrumBlockEffects;
 
@@ -20,6 +21,8 @@
   const TRACK_COLORS = ['#7d4a6b', '#4f6f86', '#4d7a58', '#86683f', '#5d5a92', '#3f7a78', '#8a5548', '#6b7440'];
   const FIRST_AUDIO_MIXER = 21;
   const FIRST_LOOP_MIXER = 41;
+  // The effects of a mixer channel that belong to a sound. The volume of the channel does not.
+  const { volume, ...NEUTRAL_EFFECTS } = NEUTRAL_CHANNEL, EFFECTS = Object.keys(NEUTRAL_EFFECTS);
 
   const STARTERS = [
     { name: 'Straight rock', tags: ['Rock'], meter: '4/4', steps: '16', bars: 2, rows: {
@@ -69,7 +72,9 @@
     const used = new Set(project.rows.map((r) => r.mixer));
     let mixer = 1;
     while (used.has(mixer)) mixer++;
-    return { id: newId('r'), instrument, name: INSTRUMENTS[instrument].name, pan: 0, volume: 1, mixer: Math.min(99, mixer), muted: false, tweaks: {} };
+    mixer = Math.min(99, mixer);
+    clearLeftover(project, mixer);
+    return { id: newId('r'), instrument, name: INSTRUMENTS[instrument].name, pan: 0, volume: 1, mixer, muted: false, tweaks: {} };
   }
 
   function newSampleRow(sample, name, project) {
@@ -122,7 +127,22 @@
   }
   function loopAlone(project, loop) {
     const pattern = newPattern({ patterns: [] });
-    return excerpt(project, { patterns: [pattern], current: pattern.id, loops: [{ ...loop, along: false }], loop: loop.id });
+    return excerpt(project, { patterns: [pattern], current: pattern.id, loops: [{ ...loop, along: false }], loop: loop.id, mixer: mixerWith(loop.mixer, project.mixer.strips[loop.mixer]) });
+  }
+  // The sound of a loop to keep for others: its instrument, its knobs and the effects of its channel.
+  function soundAlone(project, loop) {
+    const { sound, ...plain } = loop;
+    return loopAlone({ ...project, mixer: mixerWith(loop.mixer, { ...effectsOf(project, loop.mixer), volume: 1 }) },
+      { ...plain, style: 'own', notes: [], edited: true, pan: 0, volume: 1, octave: 0 });
+  }
+  function soundFrom(kept) {
+    const [{ instrument, tone, mixer }] = kept.loops;
+    return { instrument, tone: structuredClone(tone), effects: effectsOf(kept, mixer) };
+  }
+  // The channel of a kept loop or sound, or null when it is neutral.
+  function stripOfKept(kept) {
+    const strip = stripOf(kept, kept.loops[0].mixer);
+    return Object.keys(NEUTRAL_CHANNEL).some((k) => strip[k] !== NEUTRAL_CHANNEL[k]) ? { ...strip } : null;
   }
 
   // Like a starter beat, a kept beat is played by the drums of the project. Only drums it does not have are added.
@@ -140,13 +160,43 @@
     return pattern;
   }
 
-  const freeLoopMixer = (project) => {
+  // Null when all numbers from `first` on are taken.
+  function freeMixer(project, first) {
     const used = new Set([...project.rows, ...project.loops, ...project.song.tracks].map((x) => x.mixer));
-    let mixer = FIRST_LOOP_MIXER;
-    while (used.has(mixer)) mixer++;
-    return Math.min(99, mixer);
-  };
-  const keptLoop = (project, kept, name) => ({ ...structuredClone(kept.loops[0]), id: newId('l'), name, mixer: freeLoopMixer(project) });
+    for (let mixer = first; mixer <= 99; mixer++) if (!used.has(mixer)) return mixer;
+    return null;
+  }
+  const freeLoopMixer = (project) => freeMixer(project, FIRST_LOOP_MIXER);
+  // Without a free number, a loop shares the last one.
+  const mixerForLoop = (project) => freeLoopMixer(project) ?? 99;
+  const keptLoop = (project, kept, name) => ({ ...structuredClone(kept.loops[0]), id: newId('l'), name, mixer: mixerForLoop(project) });
+
+  // Everything that is heard through a mixer number: rows, loops, and tracks with audio on them.
+  const usersOf = ({ rows, loops, song }, number) => [...rows, ...loops, ...song.tracks.filter((k) => song.clips.some((c) => c.audio && c.track === k.id))].filter((x) => x.mixer === number);
+
+  // What was deleted leaves its effects behind, which whatever gets the number next must not inherit.
+  function clearLeftover(project, number) { if (!usersOf(project, number).length) delete project.mixer.strips[number]; }
+
+  // Gives a row or loop a mixer number of its own that sounds the same, and returns it. `item` can be a copy that is not in the project yet.
+  function ownChannel(project, item) {
+    const number = freeMixer(project, item.tweaks ? 1 : FIRST_LOOP_MIXER), { strips } = project.mixer;
+    if (number === null) throw new Error(t('there is no free mixer number left. Delete a loop first'));
+    clearLeftover(project, number);
+    if (strips[item.mixer]) strips[number] = { ...strips[item.mixer] };
+    item.mixer = number;
+    return number;
+  }
+
+  // Gives a loop another sound. `effects`: null keeps those it has. `id`: the kept sound it comes from. Returns the new mixer number if the loop
+  // had to leave a shared one, otherwise null. The style is not touched, so the caller has to choose one that fits the instrument.
+  function putSound(project, loop, { instrument, tone, effects = null, id = null }) {
+    const now = effectsOf(project, loop.mixer), differs = effects !== null && EFFECTS.some((k) => effects[k] !== now[k]);
+    const moved = differs && usersOf(project, loop.mixer).some((x) => x.id !== loop.id) ? ownChannel(project, loop) : null;
+    if (differs) project.mixer.strips[loop.mixer] = { ...stripOf(project, loop.mixer), ...effects };
+    Object.assign(loop, { instrument, tone: structuredClone(tone) });
+    if (id === null) delete loop.sound; else loop.sound = id;
+    return moved;
+  }
 
   // For comparing: what was made, without what is only selected or switched on for listening.
   const contentOf = ({ id, current, loop, solo, metronome, loops, ...content }) => JSON.stringify({ ...content, loops: loops.map(({ along, ...l }) => l) });
@@ -165,11 +215,13 @@
     const loop = {
       id: newId('l'), name: t(starter.name), instrument: starter.instrument, style: starter.style, key, mode: like?.mode ?? mode, progression, bars,
       chords: like ? [...like.chords] : M.fitChords(chords, bars), meter: like?.meter ?? '4/4', energy: 0.5, octave: 0, seed: 1, edited: false,
-      tone: M.toneOf(starter.instrument), pan: 0, volume: 1, mixer: freeLoopMixer(project), along: false, notes: [],
+      tone: M.toneOf(starter.instrument, starter.preset), pan: 0, volume: 1, mixer: mixerForLoop(project), along: false, notes: [],
     };
     writeLoop(loop);
     return loop;
   }
+
+  const heardNotes = (loop) => { const end = loopTicks(loop); return M.heardNotes(loop.instrument, loop.tone, loop.notes.filter((n) => n.t < end), end); };
 
   function writeLoop(loop) {
     if (loop.style === 'own') { loop.edited = true; return; }
@@ -178,13 +230,22 @@
   }
 
   const newMixer = () => ({ master: { ...NEUTRAL_STRIP, limiter: true }, strips: {}, ...structuredClone(SHARED) });
+  const mixerWith = (number, strip) => ({ ...newMixer(), strips: strip ? { [number]: strip } : {} });
   const stripOf = (project, number) => project.mixer.strips[number] ?? NEUTRAL_CHANNEL;
+  const effectsOf = (project, number) => { const strip = stripOf(project, number); return Object.fromEntries(EFFECTS.map((k) => [k, strip[k]])); };
 
   function newTrack(song) {
     const used = new Set(song.tracks.map((k) => k.mixer));
     let mixer = FIRST_AUDIO_MIXER;
     while (used.has(mixer)) mixer++;
     return { id: newId('t'), name: '', color: TRACK_COLORS[song.tracks.length % TRACK_COLORS.length], volume: 1, muted: false, mixer: Math.min(99, mixer) };
+  }
+
+  function addTrack(project) {
+    const track = newTrack(project.song);
+    clearLeftover(project, track.mixer);
+    project.song.tracks.push(track);
+    return track;
   }
 
   // Pattern clips are measured in ticks and follow the tempo; audio clips are measured in seconds and do not.
@@ -334,7 +395,7 @@
     const spt = secondsPerTick(project);
     return passes.flatMap(({ loop, start, from, length, envelope, into }) => {
       const end = from + (length ?? loopTicks(loop) - from);
-      return loop.notes.filter((n) => n.t >= from && n.t < end).map((n) => ({ loop, at: start + n.t - from + loopSwing(project, n.t), length: Math.min(n.l, end - n.t), pitch: n.p, velocity: Math.max(1, n.v * gainAt(envelope, (into + n.t - from) * spt)) }));
+      return heardNotes(loop).filter((n) => n.t >= from && n.t < end).map((n) => ({ loop, at: start + n.t - from + loopSwing(project, n.t), length: Math.min(n.l, end - n.t), pitch: n.p, velocity: Math.max(1, n.v * gainAt(envelope, (into + n.t - from) * spt)) }));
     });
   }
   // What the given song blocks play, and the mixer channels it goes through: drums in the order of their rows, then loops, then audio.
@@ -399,6 +460,11 @@
       const { amp, bass, middle, treble, presence, ...rest } = { ...M.ampOf(l.instrument), ...l.tone };
       l.tone = { ...rest, amp, bass, middle, treble, presence };
     }
+    // Knobs the synth did not have yet when the loop was saved stand where the preset has them.
+    if (Array.isArray(p?.loops)) for (const l of p.loops) {
+      const synth = M.hasSynth(l?.instrument) && l.tone?.synth;
+      if (synth && typeof synth === 'object' && Object.hasOwn(S.PRESETS, synth.preset)) l.tone.synth = { ...S.settingsOf(synth.preset), ...synth };
+    }
     if (p?.version === 4) {
       p.version = 5;
       if (Array.isArray(p.loops)) for (const l of p.loops) if (l) { delete l.muted; l.along = false; }
@@ -459,7 +525,7 @@
   const ROW_KEYS = 'asdfghjkl', SELECTED_KEY = 'b';
   const rowOfKey = (project, key, selected) => project.rows.find((row, i) => (key === SELECTED_KEY ? row.id === selected : key === ROW_KEYS[i]));
 
-  const api = { heardIn, ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, addKeptBeat, keptLoop, contentOf, audioLevel, shiftAudio, sameContent, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { heardNotes, heardIn, ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, soundAlone, soundFrom, stripOfKept, addKeptBeat, keptLoop, EFFECTS, NEUTRAL_EFFECTS, effectsOf, usersOf, freeLoopMixer, clearLeftover, ownChannel, putSound, contentOf, audioLevel, shiftAudio, sameContent, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, addTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

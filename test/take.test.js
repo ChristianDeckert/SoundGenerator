@@ -8,6 +8,7 @@ const T = require('../js/take.js');
 const X = require('../js/exports.js');
 const { createEffects } = require('../js/effects.js');
 const { createInstruments } = require('../js/instruments.js');
+const { createSynth } = require('../js/synth.js');
 const { encodeWav24 } = require('../js/wav.js');
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
@@ -229,7 +230,7 @@ test('a mono take is equally loud on both sides of an export', async () => {
 test('a song with a synth loop, a mono take, reverb and delay sounds the same in playback and export', async () => {
   const { p } = setup(), FX = createEffects(SR), spt = P.secondsPerTick(p), { mixer } = p;
   const loop = P.newLoop(p, M.STARTERS.find((s) => M.INSTRUMENTS[s.instrument].family === 'synth'));
-  const { left, right } = createInstruments(SR).renderLoop({ ...loop, ticks: 384, notes: loop.notes.filter((n) => n.t < 384), spt, swing: 0, humanize: 0 });
+  const { left, right } = createInstruments(SR, createSynth).renderLoop({ ...loop, ticks: 384, notes: loop.notes.filter((n) => n.t < 384), spt, swing: 0, humanize: 0 });
   const mono = Float32Array.from({ length: SR }, (_, i) => 0.5 * Math.sin(i / 11) * Math.min(1, i / 500, (SR - i) / 500));
   mixer.strips = { 21: { ...FX.NEUTRAL_CHANNEL, delay: 0.6 }, 41: { ...FX.NEUTRAL_CHANNEL, reverb: 0.7, low: 3 } };
   const hits = [{ mixer: 41, name: 'loop', seconds: 0, gain: 0.8, left, right }, { mixer: 21, name: 'take', seconds: 0.5, gain: 1, left: mono, right: mono }];

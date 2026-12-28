@@ -25,7 +25,7 @@
   let selection = new Set(), past = [], future = [], taps = [], painting = null;
   // The mixer opens in the space below the timeline; the grid already shows the selected row's channel.
   const mixerOpen = { beat: false, melody: false, song: !matchMedia('(max-width: 760px)').matches };
-  let tab = 'beat', scope = 'pattern', songView, loopView, mixerView, recorder;
+  let tab = 'beat', scope = 'pattern', songView, loopView, mixerView, soundBox, recorder;
   const SCOPES = { beat: 'pattern', melody: 'jam', song: 'song' };
 
   const pattern = () => project.patterns.find((p) => p.id === project.current);
@@ -119,6 +119,7 @@
     showHistory();
     prepare();
     mixerView.sync();
+    soundBox.refresh();
     return true;
   }
 
@@ -283,6 +284,25 @@
     input.parentElement.style.setProperty('--home', (value - input.min) / (input.max - input.min));
   }
 
+  // How much slower a control moves while Shift is held.
+  const FINE = 0.2;
+
+  // Lets the mouse wheel turn a control, but only one that was clicked or reached by keyboard. Otherwise scrolling past it would change the sound.
+  // share: one step of the control as a share of its range. read, write: its position from 0 to 1. done: the wheel has come to rest.
+  function wheelTurns(el, { share, read, write, done }) {
+    let turn = null, rest = null;
+    el.addEventListener('wheel', (e) => {
+      if (document.activeElement !== el || el.disabled) return;
+      e.preventDefault();
+      // With Shift, some systems scroll sideways instead.
+      const moved = (e.deltaY || e.deltaX) * (e.deltaMode ? 33 : 1);
+      turn = clamp((turn ?? read()) - moved / 100 * Math.max(0.05, share) * (e.shiftKey ? FINE : 1), 0, 1);
+      write(turn);
+      clearTimeout(rest);
+      rest = setTimeout(() => { turn = null; done(); }, 250);
+    }, { passive: false });
+  }
+
   // Puts the slider into a box that shows its default. To be called before the slider gets its own listeners, so they read the value it landed on.
   function homing(input, snap = SNAP) {
     const box = element('div', { className: 'homing' });
@@ -294,23 +314,32 @@
       for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, () => { held = false; }, { once: true });
     });
     input.addEventListener('input', () => { if (held && Math.abs(input.value - input.dataset.home) <= snap * (input.max - input.min)) input.value = input.dataset.home; });
-    input.addEventListener('dblclick', () => {
+    const reset = () => {
       if (input.disabled) return;
       input.value = input.dataset.home;
       for (const type of ['input', 'change']) input.dispatchEvent(new Event(type));
+    };
+    input.addEventListener('dblclick', reset);
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); reset(); } });
+    const range = input.max - input.min;
+    wheelTurns(input, {
+      share: input.step / range,
+      read: () => (input.value - input.min) / range,
+      write: (turn) => { input.value = Number(input.min) + turn * range; input.dispatchEvent(new Event('input')); },
+      done: () => input.dispatchEvent(new Event('change')),
     });
     return box;
   }
 
-  function knob(target, field, label, { min, max, neutral, show, owner, hint, log = false }) {
+  function knob(target, field, label, { min, max, neutral, show, owner, hint, log = false, step = 0.01 }) {
     const el = element('div', { className: 'knob', tabIndex: 0 }, element('i'));
     explain(el, label, hint);
     el.setAttribute('role', 'slider');
     const toTurn = (v) => (log ? Math.log(v / min) / Math.log(max / min) : (v - min) / (max - min));
     const fromTurn = (x) => (log ? min * (max / min) ** x : min + x * (max - min));
-    const home = toTurn(neutral);
+    const home = toTurn(neutral), grain = Math.round(1 / step);
     el.style.setProperty('--home', `${home * 270 - 135}deg`);
-    const set = (value) => { target[field] = Math.round(clamp(value, min, max) * 100) / 100; draw(); player.sync(); };
+    const set = (value) => { target[field] = Math.round(clamp(value, min, max) * grain) / grain; draw(); player.sync(); };
     const draw = () => {
       const v = target[field], text = `${label}: ${show(v)}`;
       el.style.setProperty('--turn', `${toTurn(v) * 270 - 135}deg`);
@@ -325,18 +354,26 @@
     const finish = () => { commit(); if (target[field] !== shown) report(`${owner}, ${draw()}`); shown = target[field]; };
     el.onpointerdown = (e) => {
       if (e.button !== 0) return;
-      const y = e.clientY, from = toTurn(target[field]);
+      let y = e.clientY, turn = toTurn(target[field]);
       el.setPointerCapture(e.pointerId);
-      el.onpointermove = (m) => { const turn = clamp(from + (y - m.clientY) / 150, 0, 1); set(Math.abs(turn - home) <= SNAP ? neutral : fromTurn(turn)); report(`${owner}, ${draw()}`); };
+      el.onpointermove = (m) => { 
+        turn = clamp(turn + (y - m.clientY) / 150 * (m.shiftKey ? FINE : 1), 0, 1);
+        y = m.clientY;
+        set(!m.shiftKey && Math.abs(turn - home) <= SNAP ? neutral : fromTurn(turn));
+        report(`${owner}, ${draw()}`);
+      };
     };
     el.onpointerup = el.onpointercancel = () => { el.onpointermove = null; finish(); };
     el.ondblclick = () => { set(neutral); finish(); };
     el.onkeydown = (e) => {
       const by = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
-      const next = by ? fromTurn(clamp(toTurn(target[field]) + by / 30, 0, 1)) : { Home: fromTurn(0), End: fromTurn(1), Enter: neutral }[e.key];
+      // Settings with few values are counted through one by one.
+      const turned = by && ((max - min) / step <= 48 ? target[field] + by * step : fromTurn(clamp(toTurn(target[field]) + by / 30 * (e.shiftKey ? FINE : 1), 0, 1)));
+      const next = by ? (Math.abs(turned - target[field]) < step ? target[field] + by * step : turned) : { Home: fromTurn(0), End: fromTurn(1), Enter: neutral }[e.key];
       // Home would also move the start of the song.
       if (next !== undefined) { e.preventDefault(); e.stopPropagation(); set(next); finish(); }
     };
+    wheelTurns(el, { share: step / (max - min), read: () => toTurn(target[field]), write: (turn) => { set(fromTurn(turn)); report(`${owner}, ${draw()}`); }, done: finish });
     return el;
   }
 
@@ -344,10 +381,18 @@
   const panKnob = (row) => knob(row, 'pan', t('Pan'), { min: -1, max: 1, neutral: 0, show: showPan, owner: nameOf(row), hint: t('moves the sound to the left or right speaker') });
   const volumeKnob = (row) => knob(row, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: percent, owner: nameOf(row), hint: row.notes ? t('how loud this loop is compared to the rest') : t('how loud this sound is compared to the others') });
 
-  function mixerBox(target, owner, hint = t('Mixer number: everything with the same number shares one mixer channel')) {
+  // after: redraws what shows the channel, which commit() leaves alone while it has the keyboard focus.
+  function mixerBox(target, owner, hint = t('Mixer number: everything with the same number shares one mixer channel'), after = () => {}) {
     const input = element('input', { type: 'number', className: 'mixer-number', min: 1, max: 99, value: target.mixer });
     input.setAttribute('aria-label', t('{name} mixer number', { name: owner }));
-    const set = (v) => { target.mixer = clamp(Math.round(Number(v)) || target.mixer, 1, 99); input.value = target.mixer; commit(); };
+    const set = (v) => {
+      target.mixer = clamp(Math.round(Number(v)) || target.mixer, 1, 99);
+      input.value = target.mixer;
+      if (!commit()) return;
+      after();
+      const names = mixerView.othersOn(target);
+      if (names) report(t('Mixer {n} is shared with {names}, including its effects', { n: target.mixer, names }));
+    };
     input.onchange = () => set(input.value);
     const arrow = (text, by, label) => {
       const b = element('button', { textContent: text, tabIndex: -1, onclick: () => set(target.mixer + by) });
@@ -625,12 +670,14 @@
     await useFiles(files, importInto);
   });
 
-  function duplicateRow(row) {
+  const duplicateRow = guarded((row) => {
     const copy = { ...structuredClone(row), id: P.newId('r'), name: `${nameOf(row)} 2` };
+    P.ownChannel(project, copy);
     project.rows.splice(project.rows.indexOf(row) + 1, 0, copy);
     for (const p of project.patterns) if (p.notes[row.id]) p.notes[copy.id] = { ...p.notes[row.id] };
     activate(copy.id); commit(); renderRows(); showActive();
-  }
+    report(t('{name} copied', { name: nameOf(row) }));
+  });
 
   function deleteRow(row) {
     const index = project.rows.indexOf(row);
@@ -876,6 +923,7 @@
     player.stop();
     showPlaying();
   }
+  // Returns whether it plays.
   const startPlaying = guarded(async () => {
     const mine = (starting = {}), wanted = () => starting === mine;
     report(t('Preparing the sound'));
@@ -884,10 +932,11 @@
       starting = null;
       throw error;
     }
-    if (!wanted()) return;
+    if (!wanted()) return false;
     starting = null;
     report('');
     showPlaying();
+    return true;
   });
   const togglePlay = guarded(async () => {
     if (starting) return;
@@ -1120,7 +1169,8 @@
   const options = (select, entries) => select.append(...entries.map(([value, textContent]) => element('option', { value, textContent })));
   options($('meter'), Object.keys(P.METERS).map((m) => [m, m]));
   options($('steps'), Object.entries(P.STEPS).map(([id, s]) => [id, t(s.name)]));
-  addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1, hint: 'how hard a sound hits when you try it. Your beat stays as it is' }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null);
+  addSlider({ id: 'velocity', label: 'Preview velocity', min: 1, max: 127, step: 1, hint: 'how hard a sound hits when you try it. Your beat stays as it is' }, (v) => { auditionVelocity = v; $('velocity-value').textContent = v; refreshPreview(); }, null, true);
+  setHome($('velocity'), auditionVelocity);
   $('velocity').value = $('velocity-value').textContent = auditionVelocity;
   for (const c of CONTROLS) addSlider(c, (v) => {
     const row = activeRow(), { tweak } = P.soundOf(project, row);
@@ -1136,7 +1186,9 @@
   $('meter').onchange = (e) => changeGrid('meter', e.target.value);
   $('bars').onchange = (e) => changeGrid('bars', Number(e.target.value));
   $('steps').onchange = (e) => changeGrid('steps', e.target.value);
-  for (const id of ['swing', 'humanize']) {
+  for (const [id, home] of [['swing', 0], ['humanize', 15]]) {
+    homing($(id));
+    setHome($(id), home);
     $(id).oninput = (e) => { project[id] = Number(e.target.value); report(`${id === 'swing' ? t('Swing') : t('Humanize')}: ${e.target.value}%`); };
     $(id).onchange = commit;
   }
@@ -1250,7 +1302,7 @@
   const SHORTCUTS = [
     [t('Everywhere'), [
       [t('Start or stop'), t('Space')], [t('Record or stop recording'), 'R'], [t('Record vocals, also from Beat and Melody'), 'V'], [t('Start the recording over'), t('Delete key')], [t('Beat, Melody or Song'), '1', '2', '3'], [t('Show or hide the mixer'), 'M'],
-      [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Fine-tune a knob'), '↑', '↓'], [t('Reset a knob'), t('Double-click')], [t('Close a menu, window or panel'), 'Esc'], [t('This list'), '?'],
+      [t('My projects'), `${mod} O`], [t('Save project'), `${mod} S`], [t('Undo'), `${mod} Z`], [t('Redo'), `${mod} ⇧ Z`], [t('Turn the clicked knob'), '↑', '↓', t('Mouse wheel')], [t('Turn it slowly'), '⇧'], [t('Reset a knob'), t('Double-click'), '⏎'], [t('Close a menu, window or panel'), 'Esc'], [t('This list'), '?'],
     ]],
     [t('Melody'), [
       [t('Play notes'), 'A – L', 'W E', 'T Y U'], [t('Add a note'), t('Click')], [t('Move a note'), t('Drag')], [t('Change its length'), t('Drag its right edge')], [t('Delete notes'), t('Right-click')],
@@ -1354,14 +1406,14 @@
       null, [t('Delete'), then(async () => { if (await favorites.confirmRemoval(item.name)) await recordings.remove(item); })],
     ], x, y));
   }
-  const shelf = self.createShelf({ samples, onChange: () => { loopView.refreshPicker(); if (project) projects.show(); } });
+  const shelf = self.createShelf({ samples, onChange: () => { loopView.refreshPicker(); if (project) { projects.show(); soundBox.refresh(); } } });
   const favorites = self.createFavorites({ element, shelf, preferences, savePreferences, askName });
   const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, openMenu, openBelow, getProject: () => project, adopt, become, openTab, saveAsFile, chooseFile: () => $('file').click() });
   const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: addBeat, stopPlaying });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
     project: () => project, commit, report, guarded, element, explain, percent, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
-    get mixer() { return mixerView; },
+    get mixer() { return mixerView; }, get soundBox() { return soundBox; }, get starting() { return Boolean(starting); }, startPlaying,
     get instrumentControls() { return loopView.controls; },
     get songSelection() { return tab === 'song' && songView.chosen.clips.length ? songView.chosen : null; },
     editSource: (clip) => songView.editSource(clip), deselectBlocks: () => songView.deselect(),
@@ -1385,6 +1437,7 @@
   const mic = self.createMicrophone(app);
   recorder = self.createRecorder(app);
   songView = self.createSongView(app);
+  soundBox = self.createSoundBox(app);
   loopView = self.createLoopView(app);
   mixerView = self.createMixerView(app);
   document.querySelectorAll('[data-tab-button]').forEach((b) => { b.onclick = () => openTab(b.dataset.tabButton); });

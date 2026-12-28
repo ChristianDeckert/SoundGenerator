@@ -1,5 +1,6 @@
 // Piano, guitar, string, bass and synth sounds. Self-contained, because its source text is also run inside a worker.
-function createInstruments(SR) {
+// createSynth: what plays the instrument whose sound is set in detail.
+function createInstruments(SR, createSynth) {
   'use strict';
 
   const TAU = Math.PI * 2;
@@ -563,7 +564,7 @@ function createInstruments(SR) {
     return both(filter(filter(x, 'peak', 500, 0.9, -6), 'peak', 3200, 0.9, 5));
   }
 
-  // release: how fast a note stops. level: loudness in the mix. late: seconds until a slow note is at its strongest. centered: removes the offset that Drive adds to lopsided waves. amp: the amplifier the whole loop runs through, so chords distort together. Guitars choose theirs in their settings. turns: how many different versions of a note take turns. lift: noise of the finger leaving the string. direct: turned down by this much without an amplifier. was: its earlier name, which keeps its random details as they were.
+  // release: how fast a note stops. level: loudness in the mix. late: seconds until a slow note is at its strongest. centered: removes the offset that Drive adds to lopsided waves. amp: the amplifier the whole loop runs through, so chords distort together. Guitars choose theirs in their settings. synth: made as a whole by the adjustable synth. turns: how many different versions of a note take turns. lift: noise of the finger leaving the string. direct: turned down by this much without an amplifier. was: its earlier name, which keeps its random details as they were.
   const SOUNDS = {
     piano: { play: piano, release: 0.09, level: 0.095 }, epiano: { play: epiano, release: 0.11, level: 0.105 }, organ: { play: organ, release: 0.012, level: 0.13, sustained: true, leslie: true },
     strings: { play: strings, release: 0.22, level: 0.075, sustained: true }, brass: { play: brass, release: 0.07, level: 0.12, sustained: true },
@@ -590,9 +591,10 @@ function createInstruments(SR) {
     polySynth: { play: polySynth, release: 0.11, level: 0.083, sustained: true }, choir: { play: choir, release: 0.35, level: 0.089, sustained: true, late: 0.25 }, darkPad: { play: darkPad, release: 0.5, level: 0.086, sustained: true, late: 0.3 },
     sawBass: { play: sawBass, release: 0.03, level: 0.17, sustained: true, centered: true }, growl: { play: growl, release: 0.03, level: 0.17, sustained: true, centered: true }, subBass: { play: subBass, release: 0.05, level: 0.165, sustained: true },
     warmPad: { play: warmPad, release: 0.4, level: 0.089, sustained: true, late: 0.25 }, synthPluck: { play: synthPluck, release: 0.12, level: 0.105, sustained: true }, synthBell: { play: synthBell, release: 0.3, level: 0.1, sustained: true },
+    romanesco: { synth: true, level: 0.085, centered: true },
   };
 
-  const cache = new Map();
+  const cache = new Map(), synth = createSynth(SR);
 
   function noteSound(id, pitch, layer, mute, take, tone, seconds) {
     const key = [id, pitch, layer, mute, take, tone.brightness, tone.ring].join('/');
@@ -770,19 +772,20 @@ function createInstruments(SR) {
   }
 
   // Turns a loop into sound: one pass plus its ring-out. Every repeat plays this again, so the ring-out overlaps the next pass.
-  function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize }) {
+  function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize, lfoSeconds }) {
     const sound = SOUNDS[instrument];
     if (!sound) throw new Error('Unknown instrument: ' + instrument);
-    const loose = humanize / 100, tail = sound.release * 6 + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
+    const loose = humanize / 100, tail = (sound.synth ? synth.tailOf(tone.synth) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
     const amp = tone.amp ? AMPS[tone.amp] : { run: sound.amp };
     if (!amp) throw new Error('Unknown amplifier: ' + tone.amp);
     const takes = amp.double ? 2 : 1, turns = sound.turns ?? 2, stereo = !amp.run;
     const sides = Array.from({ length: takes }, (_, take) => {
-      const rng = random(77 + take * 1000), L = new Float32Array(n), R = stereo ? new Float32Array(n) : null, noise = random(501 + take);
+      const rng = random(77 + take * 1000), L = new Float32Array(n), R = stereo ? new Float32Array(n) : null, noise = random(501 + take), timed = [];
       notes.forEach((note, index) => {
         const late = note.t % 48 === 24 ? (swing / 100) * 8 : 0, jitter = (rng() - 0.5) * (0.014 * loose + 0.012 * take), force = 1 + (rng() - 0.5) * 0.3 * loose;
         const at = Math.max(0, Math.round(((note.t + late) * spt + jitter + (note.d ?? 0) / 1000) * SR)), v = clamp((note.v / 127) * force, 0.02, 1);
         const held = Math.max(0.03, (note.l - late) * spt), layer = clamp(Math.round(v * 5), 1, 5);
+        if (sound.synth) { timed.push({ at: at / SR, hold: held, from: note.t, to: note.t + note.l, p: note.p, v: layer / 5, gain: sound.level * v ** 1.3 }); return; }
         const { channels, gain } = noteSound(instrument, note.p, layer, Boolean(note.m), take * turns + (index % turns), tone, held + sound.release * 6);
         const level = gain * sound.level * (amp.run ? 1 : sound.direct ?? 1) * v ** 1.3, hold = Math.round(held * SR), fall = Math.exp(-1 / (sound.release * SR)), length = Math.min(n - at, channels[0].length, hold + Math.round(sound.release * 6 * SR));
         let g = level;
@@ -798,6 +801,7 @@ function createInstruments(SR) {
           if (R) R[at + hold + i] += x;
         }
       });
+      if (sound.synth) return synth.render(tone.synth, timed, n, lfoSeconds);
       if (amp.run) amp.run(L, tone.drive, take);
       return [L, R ?? L.slice()];
     });
