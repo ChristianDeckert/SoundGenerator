@@ -9,8 +9,8 @@
   const BAR = 4 * P.PPQ, STEP = P.PPQ / 4;
   const KEY_OF_MODE = { major: 'pop', minor: 'minorPop' };
 
-  function addLoop(project, { key, mode }, { name, instrument, chords, notes, mix, tone, ...settings }) {
-    const loop = Object.assign(P.newLoop(project, { name, instrument, style: 'own', progression: KEY_OF_MODE[mode], key, bars: chords.length }), { chords: [...chords], progression: null, ...settings });
+  function addLoop(project, { key, mode }, { name, instrument, preset, chords, notes, mix, tone, ...settings }) {
+    const loop = Object.assign(P.newLoop(project, { name, instrument, preset, style: 'own', progression: KEY_OF_MODE[mode], key, bars: chords.length }), { chords: [...chords], progression: null, ...settings });
     Object.assign(loop.tone, tone);
     P.writeLoop(loop);
     if (notes) loop.notes = notes.flatMap((bar, i) => bar.map(([step, size, p, v = 104]) => ({ t: i * BAR + step * STEP, l: size * STEP - 4, p, v })));

@@ -162,7 +162,7 @@
       ] },
       bass: { name: 'Rolling bass', instrument: 'reese', style: 'rolling', chords: ['i', 'i', 'bVI', 'bVI', 'iv', 'iv', 'bVII', 'bVII'], energy: 0.4, volume: 0.8 },
       bassHook: { name: 'Drop bass', instrument: 'reese', style: 'rolling', chords: ['i', 'i', 'bVI', 'bVI', 'iv', 'iv', 'bVII', 'bVII'], energy: 0.7, volume: 1 },
-      lead: { name: 'Drop melody', instrument: 'sawLead', chords: ['i', 'i', 'bVI', 'bVI', 'iv', 'iv', 'bVII', 'bVII'], volume: 1.2, pan: 0.1, mix: { reverb: 0.3, delay: 0.25 }, notes: [
+      lead: { name: 'Drop melody', instrument: 'kohlrabi', preset: 'stage', chords: ['i', 'i', 'bVI', 'bVI', 'iv', 'iv', 'bVII', 'bVII'], volume: 1.4, pan: 0.1, mix: { reverb: 0.3, delay: 0.25, volume: 1.06 }, notes: [
         [[0, 10, 83], [10, 3, 79], [13, 3, 81]],
         [[0, 12, 83], [12, 4, 86]],
         [[0, 10, 84], [10, 3, 83], [13, 3, 79]],
@@ -172,7 +172,7 @@
         [[0, 10, 86], [10, 3, 84], [13, 3, 81]],
         [[0, 6, 81], [6, 6, 78], [12, 4, 81]],
       ] },
-      calm: { name: 'Break melody', instrument: 'synthBell', chords: ['i', 'i', 'bVI', 'bVI', 'iv', 'iv', 'bVII', 'bVII'], volume: 0.9, pan: 0.15, mix: { reverb: 0.4, delay: 0.3 }, notes: [
+      calm: { name: 'Break melody', instrument: 'kohlrabi', preset: 'dream', chords: ['i', 'i', 'bVI', 'bVI', 'iv', 'iv', 'bVII', 'bVII'], volume: 1.4, pan: 0.15, mix: { reverb: 0.4, delay: 0.3, volume: 1.35 }, notes: [
         [[0, 8, 76], [8, 8, 79]], [[0, 16, 83]], [[0, 8, 79], [8, 8, 76]], [[0, 16, 72]],
         [[0, 8, 76], [8, 8, 81]], [[0, 16, 84]], [[0, 8, 81], [8, 8, 78]], [[0, 16, 74]],
       ] },
