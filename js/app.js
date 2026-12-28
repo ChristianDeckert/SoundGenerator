@@ -582,17 +582,35 @@
     if (next) { e.preventDefault(); next.focus(); }
   });
 
+  // Whether this press is the second of a double-click. The browser only says so after both have already changed something.
+  function pressedTwice(area) {
+    let last = null;
+    area.addEventListener('pointerdown', (e) => {
+      const twice = Boolean(last) && e.timeStamp - last.timeStamp < 400 && Math.hypot(e.clientX - last.clientX, e.clientY - last.clientY) < 8;
+      last = twice ? null : e;
+      area.dataset.twice = twice;
+    }, true);
+    return () => area.dataset.twice === 'true';
+  }
+  // The velocity at a height from 0 to 1. Close to the default it lands on it, unless Shift is held.
+  function levelAt(height, e, normal) {
+    const v = clamp(Math.round(height * 127), 1, 127);
+    return !e.shiftKey && Math.abs(v - normal) <= SNAP * 127 ? normal : v;
+  }
+
+  const graphTwice = pressedTwice($('graph'));
   function dragLevel(e) {
     const row = activeRow(), box = $('graph').getBoundingClientRect(), grid = P.gridOf(pattern());
     const index = Math.floor(((e.clientX - box.left) / box.width) * grid.length);
     const cell = grid[index];
     if (!row || !cell || !pattern().notes[row.id]?.[cell.tick]) return;
-    const v = clamp(Math.round((1 - (e.clientY - box.top) / box.height) * 127), 1, 127);
+    const top = parseFloat(getComputedStyle($('graph')).paddingTop), v = graphTwice() ? P.DEFAULT_VELOCITY : levelAt((box.bottom - e.clientY) / (box.height - top), e, P.DEFAULT_VELOCITY);
     pattern().notes[row.id][cell.tick] = v;
     $('graph').children[index].firstChild.style.setProperty('--v', v / 127);
     paintStep(stepAt(row, cell.tick), row);
     report(t('{name}, step {n}: velocity {v}', { name: nameOf(row), n: index + 1, v }));
   }
+  $('graph').style.setProperty('--normal', P.DEFAULT_VELOCITY / 127);
   $('graph').onpointerdown = (e) => { $('graph').setPointerCapture(e.pointerId); $('graph').onpointermove = dragLevel; dragLevel(e); };
   $('graph').onpointerup = $('graph').onpointercancel = () => { $('graph').onpointermove = null; commit(); };
 
@@ -1461,7 +1479,7 @@
   const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: addBeat, stopPlaying });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
   const app = {
-    project: () => project, commit, report, guarded, element, explain, percent, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, showSettings, openTab,
+    project: () => project, commit, report, guarded, element, explain, percent, knob, homing, setHome, mixerBox, nameOf, fail, panKnob, volumeKnob, pressedTwice, levelAt, showSettings, openTab,
     get mixer() { return mixerView; }, get soundBox() { return soundBox; }, get starting() { return Boolean(starting); }, startPlaying,
     get instrumentControls() { return loopView.controls; },
     get songSelection() { return tab === 'song' && songView.chosen.clips.length ? songView.chosen : null; },

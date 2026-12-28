@@ -44,6 +44,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Export:** single sounds, kits with velocity layers and variations, loops, whole songs, separate tracks and MIDI (WAV: 44.1 kHz, 24-bit)
 - **Saving:** save projects in the browser, including imported audio. Click the project's name at the top left to open, copy, rename or delete them. **Save as file** writes a backup or takes a project to another computer
 - **Favorites:** mark ready-made beats and loops with a star, or save your own beats, loops and tuned sounds with their effects to use them in later projects. A project file carries its sounds, so opening it on another computer and pressing **Save sound** moves them there
+- **Velocity bars:** drag them up or down. The line marks the default, and a double-click brings a bar back to it
 - **Knobs and sliders:** drag them, or point at one and use the mouse wheel. The arrow keys turn the one you clicked last. **Shift** makes it slower, a **double-click** or **Enter** brings back the default
 - **Explanations:** point at any knob, slider or menu, and the line at the bottom left says in plain words what it does
 - **English and German:** follows your browser's language; add `?lang=de` or `?lang=en` to the address to choose

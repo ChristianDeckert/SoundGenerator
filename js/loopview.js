@@ -5,7 +5,7 @@
   const { t } = root.DrumText;
   const $ = (id) => document.getElementById(id);
   const STEP = P.PPQ / 4, EDGE = 7, LOWEST = 21, HIGHEST = 108;
-  const TYPED = 'awsedftgyhujkolp', KEY_VELOCITY = 110;
+  const TYPED = 'awsedftgyhujkolp', KEY_VELOCITY = 110, NORMAL_VELOCITY = 96;
   const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
   const noteName = (p) => `${M.KEYS[p % 12]}${Math.floor(p / 12) - 1}`;
 
@@ -268,6 +268,8 @@
       const v = canvas($('roll-velocity'), width, 56);
       v.fillStyle = '#14171a'; v.fillRect(0, 0, width, 56);
       for (const n of shown(l)) { v.fillStyle = n === selected ? '#fff' : accent; const h = (n.v / 127) * 52; v.globalAlpha = 0.75; v.fillRect((n.t / STEP) * step + 1, 56 - h, Math.max(3, step * 0.6), h); }
+      v.globalAlpha = 1;
+      v.fillStyle = '#ffffff66'; v.fillRect(0, Math.round(56 - (NORMAL_VELOCITY / 127) * 52), width, 1);
     }
 
     const TONE = [
@@ -502,7 +504,7 @@
         const right = ((note.t + note.l) / STEP) * view.step - point.x;
         drag = { mode: right < Math.min(EDGE, ((note.l / STEP) * view.step) / 2) ? 'resize' : 'move', note, from: point, before: { ...note } };
       } else {
-        selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: 96 };
+        selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: NORMAL_VELOCITY };
         l.notes.push(selected);
         l.edited = true;
         drag = { mode: 'move', note: selected, from: point, before: { ...selected } };
@@ -536,18 +538,19 @@
         // A finger scrolls the roll, so a tap both sets and clears notes.
         const point = at(e), note = noteAt(point);
         if (note) erase(note);
-        else { selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: 96 }; loop().notes.push(selected); loop().edited = true; hear(selected); }
+        else { selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: NORMAL_VELOCITY }; loop().notes.push(selected); loop().edited = true; hear(selected); }
         commit(); renderRoll();
       }
     });
     roll.addEventListener('pointercancel', () => { if (drag) { drag = null; app.revert(); } });
 
+    const velocityTwice = app.pressedTwice($('roll-velocity'));
     function setVelocity(e) {
       const b = $('roll-velocity').getBoundingClientRect(), tick = ((e.clientX - b.left) / view.step) * STEP, notes = visible(loop());
       if (!notes.length) return;
       const near = notes.reduce((a, n) => (Math.abs(n.t - tick) < Math.abs(a.t - tick) ? n : a)).t;
       if (Math.abs(near - tick) > STEP * 1.5) return;
-      const v = Math.round(Math.min(1, Math.max(0.01, (b.bottom - e.clientY) / 52)) * 127);
+      const v = velocityTwice() ? NORMAL_VELOCITY : app.levelAt((b.bottom - e.clientY) / 52, e, NORMAL_VELOCITY);
       for (const n of notes) if (n.t === near) n.v = v;
       loop().edited = true;
       report(`${t('Velocity')}: ${v}`);
