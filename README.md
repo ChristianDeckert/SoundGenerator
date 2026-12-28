@@ -24,7 +24,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Example songs:** four short songs to play and take apart: drum and bass with the Amen break, synth-pop rock, dirty drum and bass with dubstep growls, and bachata. New visitors start with the first one, and all of them are always in the project menu
 - **Playback follows you:** switch between Beat, Melody and Song while playing, and the new workspace plays from its start
 - **Five reference sounds:** Punchy, 70s, 80s, 90s and Garage, adjustable per sound and savable as your own
-- **Sample library:** 798 single drum, 808, bass and instrument sounds with preview and search, for beat rows and the song
+- **Sample library:** 1,047 single drum, 808, bass and instrument sounds with preview and search, for beat rows and the song
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as beat rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists. Filter them by decade and style or search, and listen before you add one
@@ -126,5 +126,5 @@ node tools/build-library.js
 Copyright © 2026 Christian Deckert
 
 - **The tool** is free for noncommercial use under the [PolyForm Noncommercial License 1.0.0](LICENSE.md). Commercial use needs permission from the author.
-- **The recordings in `samples/` and `library/`** are recordings from third parties: DR660, and single sounds from Producergrind packs and a few 808 collections (each folder is named after its pack). They are not covered by this project's licenses.
+- **The recordings in `samples/` and `library/`** are recordings from third parties: DR660, single sounds from Producergrind packs and a few 808 collections, and single hits cut from the loops of a dembow collection (each folder is named after its pack). They are not covered by this project's licenses.
 - **Sounds, loops and MIDI files made with it** are also free for noncommercial use. Commercial use requires a separate license, whose terms are still to be defined: see [License for generated sounds](SOUNDS-LICENSE.md).
