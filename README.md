@@ -64,21 +64,24 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 | Play the selected row, wherever it is in the list | B |
 | Set steps | Click or drag |
 | Clear steps | Right-click or drag with the right button |
+| Change the velocity of a step | Shift + Up/Down |
 | Mute or solo a row | Click or right-click its green light |
 | Rename, replace, fill, duplicate or delete a row | Right-click its name, or **Options** below the grid |
 | Rename, duplicate or delete a pattern | Right-click its name, or **⋯** |
-| Reorder rows | Drag the name, or Alt + Up/Down |
+| Reorder rows, patterns, loops or tracks | Drag the name, or Alt + Up/Down |
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
 | Let other loops play along with the selected one | Click the light next to its name (Melody) |
 | Play the open loop's instrument | A to L, with W E T Y U O P as black keys, or the keys on the left; notes sound as long as you hold them (Melody) |
 | Add reverb or delay to a channel | Turn its knob in the mixer |
-| Add, move, lengthen or delete a note | Click, drag, drag its right edge, right-click |
+| Add, move, lengthen or delete a note | Click, drag, drag its right edge, right-click. By touch: tap to add or select a note, then drag it or the handle at its end; everywhere else a finger scrolls |
+| Change the length or velocity of the selected note | Shift + Left/Right, Shift + Up/Down |
+| Add a note after the selected one | Enter |
 | Place a pattern, loop or audio in the song | Pick it on the left, then click a track, or drag it there |
 | Move or copy a block | Drag it, or Alt-drag for a copy |
-| Shorten or repeat a block | Drag its left or right edge |
+| Shorten or repeat a block | Drag its left or right edge, or Shift + Left/Right |
 | Repeat or select all blocks | Cmd/Ctrl + D, Cmd/Ctrl + A |
-| Set the song start or loop a section | Click or drag in the ruler |
+| Set the song start or loop a section | Click or drag in the ruler, or select it with Tab and use Left/Right or Shift + Left/Right |
 | Undo or redo | Cmd/Ctrl + Z, Shift + Cmd/Ctrl + Z |
 
 ## Using it with FL Studio
@@ -103,7 +106,7 @@ node tools/build-library.js
 | File | Purpose |
 | --- | --- |
 | `js/library.js`, `library/` | Sample picker and its generated sound files |
-| `js/listkeys.js` | Arrow keys in the lists of samples, beats and loops |
+| `js/listkeys.js`, `js/search.js` | Arrow keys and search in the lists of samples, beats and loops |
 | `js/engine.js` | Synthesizes the drums and processes imported audio |
 | `js/sounds.js` | Renders sounds in background workers |
 | `js/samples.js` | Reads and stores imported audio |
@@ -122,7 +125,9 @@ node tools/build-library.js
 | `js/blockfx.js`, `js/blocks.js` | Effects of song blocks and their rendering |
 | `js/demosongs.js`, `js/demo.js` | The example songs as data, and what builds projects from them |
 | `js/exports.js`, `js/wav.js` | WAV, MIDI and ZIP files |
-| `js/app.js` | Interface and the Beat workspace |
+| `js/app.js` | The open project, undo, transport, files and tabs, and what connects the rest |
+| `js/beatview.js` | Beat workspace with patterns, steps and the selected sound |
+| `js/controls.js`, `js/menus.js`, `js/sorting.js` | Knobs and sliders, menus and windows, and moving items of a list |
 | `js/beats.js` | Starter beats from three decades |
 | `js/melody.js` | Chords, playing styles and ready-made loops |
 | `js/instruments.js`, `js/loops.js` | Synthesizes piano, guitar, strings, bass and synths, in a background worker |

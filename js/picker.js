@@ -3,6 +3,7 @@
 
   const M = root.DrumMelody;
   const { t } = root.DrumText;
+  const { finder } = root.DrumSearch;
   const $ = (id) => document.getElementById(id);
 
   const INTROS = {
@@ -25,6 +26,9 @@
     const isSilent = (s) => isEmpty(s) || isSound(s);
     const nameOf = (s) => (s.item ? s.name : isEmpty(s) ? t(M.hasSynth(s.instrument) ? 'Start from scratch' : 'Empty loop') : t(s.name));
     const describe = (s) => (isSound(s) ? t('Own sound: {instrument}', { instrument: t(M.INSTRUMENTS[s.instrument].name) }) : isEmpty(s) ? t(M.INSTRUMENTS[s.instrument].name) : t('{instrument}, {style}', { instrument: t(M.INSTRUMENTS[s.instrument].name), style: t(M.STYLES[s.style].name) }));
+    // Everything a loop can be found by.
+    const wordsOf = (s) => [nameOf(s), describe(s), t(M.FAMILIES[M.INSTRUMENTS[s.instrument].family]), ...(isSilent(s) ? [] : [t(M.PROGRESSIONS[s.progression]?.name ?? '')]), s.preset ? t(M.MAKERS[s.instrument].PRESETS[s.preset].name) : ''].join(' ');
+    const searching = () => $('loop-search').value.trim() !== '';
     const say = (text) => { $('picked-hint').textContent = text; };
 
     const cardOf = (starter) => kept.get(starter) ?? buttons.get(starter);
@@ -34,21 +38,24 @@
       const row = M.hasSynth(chip) ? $('loop-makers') : $('loop-families');
       if (row.nextElementSibling !== $('loop-examples')) row.after($('loop-examples'));
       for (const b of chips) b.setAttribute('aria-pressed', b.dataset.chip === chip);
-      let any = false;
+      const search = searching(), matches = finder($('loop-search').value);
+      $('loop-picker').classList.toggle('searching', search);
+      let found = 0;
       for (const [s, b] of [...kept, ...buttons]) {
         const star = !s.item && !isEmpty(s) && favorites.has('loop', s);
-        b.hidden = chip === 'mine' ? !s.item && !star : M.chipOf(s.instrument) !== chip;
-        any ||= !b.hidden;
+        b.hidden = search ? !matches(wordsOf(s)) : chip === 'mine' ? !s.item && !star : M.chipOf(s.instrument) !== chip;
+        if (!b.hidden) found++;
         b.classList.toggle('favorite', star || (Boolean(s.item) && !isSound(s)));
         b.setAttribute('aria-pressed', s === chosen?.starter);
         b.classList.toggle('playing', Boolean(playing) && s === chosen?.starter);
       }
       keys.reach();
-      $('loops-none').hidden = any;
-      $('loops-intro').hidden = !INTROS[chip];
-      $('loops-intro').textContent = INTROS[chip] ? t(INTROS[chip]) : '';
+      const intro = !search ? INTROS[chip] && t(INTROS[chip]) : !found ? t('No loop matches this search.') : t(found === 1 ? '1 loop found' : '{n} loops found', { n: found });
+      $('loops-none').hidden = search || found > 0;
+      $('loops-reset').hidden = !search || found > 0;
+      $('loops-intro').textContent = intro || '';
       $('loop-pick').disabled = !chosen;
-      $('loop-pick').textContent = (chosen ? M.hasSynth(chosen.starter.instrument) : INTROS[chip]) ? t('Add and open knobs') : t('Add loop');
+      $('loop-pick').textContent = (chosen ? M.hasSynth(chosen.starter.instrument) : !search && INTROS[chip]) ? t('Add and open knobs') : t('Add loop');
       const own = chosen?.starter.item;
       $('loop-star').hidden = !chosen || Boolean(own) || isEmpty(chosen.starter);
       $('loop-rename').hidden = $('loop-delete').hidden = !own;
@@ -117,11 +124,12 @@
     }
 
     function card(s) {
-      return element('button', { textContent: nameOf(s), className: isEmpty(s) ? 'empty' : isSound(s) ? 'sound' : '', title: describe(s), onclick: (e) => { if (e.detail < 2) choose(s); }, ondblclick: () => { if (chosen?.starter !== s) choose(s); take(); } });
+      return element('button', { className: isEmpty(s) ? 'empty' : isSound(s) ? 'sound' : '', title: describe(s), onclick: (e) => { if (e.detail < 2) choose(s); }, ondblclick: () => { if (chosen?.starter !== s) choose(s); take(); } },
+        nameOf(s), element('small', { textContent: t(M.INSTRUMENTS[s.instrument].name) }));
     }
 
     const keys = root.createListKeys({
-      areas: [dialog, $('loop-empty')], list: $('loop-starters'), above: () => chips.find((b) => b.dataset.chip === chip), use: take,
+      areas: [dialog, $('loop-empty')], list: $('loop-starters'), above: () => (searching() ? $('loop-search') : openChip()), use: take,
       choose: (b) => choose([...kept, ...buttons].find(([, x]) => x === b)[0]),
     });
 
@@ -146,7 +154,21 @@
       try { await action(chosen.starter.item); app.repaint(); } catch (error) { say(error.message); throw error; }
     });
 
-    function place(where) { if ($('loop-picker').parentElement !== where) where.append($('loop-picker')); }
+    const openChip = () => chips.find((b) => b.dataset.chip === chip);
+
+    // Another place starts without a search.
+    function place(where) {
+      if ($('loop-picker').parentElement === where) return;
+      where.append($('loop-picker'));
+      $('loop-search').value = '';
+    }
+
+    function search() {
+      show();
+      if (!chosen || !cardOf(chosen.starter).hidden) return;
+      // Without a search, the chosen loop stays in view among those of its instrument.
+      if (searching()) close(); else { chip = M.chipOf(chosen.starter.instrument); show(); }
+    }
 
     // ---- Wiring ----
 
@@ -164,12 +186,14 @@
       buttons.set(s, b);
       $('loop-starters').append(b);
     }
+    $('loop-search').oninput = search;
+    $('loops-reset').onclick = () => { $('loop-search').value = ''; search(); openChip().focus(); };
     $('loop-pick').onclick = take;
     $('loop-star').onclick = () => { favorites.toggle('loop', chosen.starter); show(); if (cardOf(chosen.starter).hidden) close(); };
     $('loop-rename').onclick = manage(favorites.rename);
     $('loop-delete').onclick = manage(favorites.remove);
     const miniKeys = root.createMiniKeys({ element, place: $('mini-keys'), typed, loop: () => chosen?.loop ?? null, press(...key) { hush(); show(); press(...key); }, release });
-    function open() { place(dialog); show(); dialog.showModal(); chips.find((b) => b.dataset.chip === chip).focus(); }
+    function open() { place(dialog); show(); dialog.showModal(); openChip().focus(); }
     $('loop-add').onclick = open;
     for (const [button, maker] of [['synth-add', 'romanesco'], ['keys-add', 'kohlrabi'], ['guitar-add', 'jalapeno']]) $(button).onclick = () => {
       close();
@@ -179,8 +203,8 @@
       cardOf(first).focus();
       choose(first);
     };
-    dialog.addEventListener('close', () => { close(); place($('loop-empty')); });
-    dialog.addEventListener('keydown', (e) => { if (!e.metaKey && !e.ctrlKey && !e.altKey) typed.type(e); });
+    dialog.addEventListener('close', () => { close(); place($('loop-empty')); show(); });
+    dialog.addEventListener('keydown', (e) => { if (e.target !== $('loop-search') && !e.metaKey && !e.ctrlKey && !e.altKey) typed.type(e); });
 
     refresh();
     return {

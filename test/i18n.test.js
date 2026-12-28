@@ -51,13 +51,13 @@ test('translations keep their placeholders', () => {
 test('every slider, menu and knob explains itself at the bottom of the page', () => {
   const page = read('index.html').split('<dialog')[0];
   for (const line of page.split('\n')) if (/<select |<input [^>]*type="(range|number)"/.test(line)) assert.ok(/data-hint="/.test(line), line.trim());
-  for (const f of ['app', 'mixer', 'song', 'loopview', 'synthview']) {
+  for (const f of ['controls', 'beatview', 'mixer', 'song', 'loopview', 'synthview']) {
     const code = read(`js/${f}.js`);
     for (const line of code.split('\n')) if (/min: .*neutral: .*show: /.test(line)) assert.ok(/ hint\b/.test(line), line.trim());
   }
   for (const [, hint, label] of page.matchAll(/<label class="field"[^>]* data-hint="([^"]*)">([^<]+?) </g)) assert.equal(DE[hint].split(':')[0], DE[label]);
-  const hints = ['app', 'loopview'].flatMap((f) => [...read(`js/${f}.js`).matchAll(/ id: '\w+', label: '[^']*',(.*)/g)].map(([line, rest]) => { const m = / hint: '([^']*)'/.exec(rest); assert.ok(m, line); return m[1]; }));
-  const labels = ['app', 'loopview'].flatMap((f) => [...read(`js/${f}.js`).matchAll(/ id: '\w+', label: '([^']*)'/g)].map((m) => m[1]));
+  const hints = ['beatview', 'loopview'].flatMap((f) => [...read(`js/${f}.js`).matchAll(/ id: '\w+', label: '[^']*',(.*)/g)].map(([line, rest]) => { const m = / hint: '([^']*)'/.exec(rest); assert.ok(m, line); return m[1]; }));
+  const labels = ['beatview', 'loopview'].flatMap((f) => [...read(`js/${f}.js`).matchAll(/ id: '\w+', label: '([^']*)'/g)].map((m) => m[1]));
   assert.ok(hints.length > 9 && labels.includes('Grit'));
   assert.deepEqual(missing([...hints, ...labels]), []);
 });

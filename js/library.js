@@ -2,6 +2,7 @@
   'use strict';
 
   const { t } = root.DrumText;
+  const { finder } = root.DrumSearch;
   const $ = (id) => document.getElementById(id);
   const waiting = new Map();
 
@@ -94,8 +95,8 @@
     }
 
     function render() {
-      const words = $('library-search').value.trim().toLowerCase().split(/\s+/);
-      const found = allSounds().filter((s) => { const text = `${s.name} ${t(s.category)} ${s.kit}`.toLowerCase(); return (!category || s.category === category) && words.every((w) => text.includes(w)); });
+      const matches = finder($('library-search').value);
+      const found = allSounds().filter((s) => (!category || s.category === category) && matches(`${s.name} ${t(s.category)} ${s.kit}`));
       $('library-categories').replaceChildren(...[null, RECORDINGS, ...CATEGORIES].map((c) => {
         const b = element('button', { textContent: c ? t(c) : t('All'), onclick: () => { category = c; render(); $('library-categories').querySelector('[aria-pressed=true]').focus(); } });
         b.setAttribute('aria-pressed', c === category);

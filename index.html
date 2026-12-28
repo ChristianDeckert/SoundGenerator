@@ -101,10 +101,11 @@
       <div id="loop-empty"><h2>Pick a loop to start with</h2><p>You can change everything afterwards.</p></div>
       <div class="scroller" id="roll-scroller"><div class="roll-sheet">
         <div class="roll-top"><span class="roll-corner octaves" data-hint="Which octave the letters A to K play. It leaves the notes of the loop alone"><button id="octave-down" title="Letter keys one octave lower (Page down)" aria-label="Letter keys one octave lower"></button><button id="octave-up" title="Letter keys one octave higher (Page up)" aria-label="Letter keys one octave higher"></button></span><div id="roll-chords"></div></div>
-        <div class="roll-main"><canvas id="roll-keys" aria-hidden="true" data-hint="Press a key to hear it. The letters show what the computer keyboard plays. Scroll for higher and lower octaves, right-click to move the letters"></canvas><button id="octave-here" tabindex="-1" hidden title="Move the letter keys to this octave">A – K</button><canvas id="roll" tabindex="0" role="application" aria-label="Notes of this loop. Arrow keys move the selected note, Alt and arrow keys select another one" data-hint="Click: add a note. Drag: move it. Right-click: delete it. Light rows fit the chord"></canvas><div id="roll-playhead" hidden></div></div>
+        <div class="roll-main"><canvas id="roll-keys" aria-hidden="true" data-hint="Press a key to hear it. The letters show what the computer keyboard plays. Scroll for higher and lower octaves, right-click to move the letters"></canvas><button id="octave-here" tabindex="-1" hidden title="Move the letter keys to this octave">A – K</button><canvas id="roll" tabindex="0" role="application" aria-label="Notes of this loop. Arrow keys move the selected note, Alt and arrow keys select another one. Shift and arrow keys change its length and velocity, Enter adds a note after it" data-hint="Click: add a note. Drag: move it, its right edge changes the length. Right-click: delete it"></canvas><div id="roll-playhead" hidden></div></div>
         <div class="roll-bottom"><span class="roll-corner">Velocity</span><canvas id="roll-velocity" aria-hidden="true" data-hint="Drag up or down to set how hard each note is played. The line marks the default, a double-click brings it back"></canvas></div>
       </div></div>
     </div>
+    <div class="toolbar" id="note-tools" role="group" aria-label="Selected note"><span id="note-info"></span><button id="note-shorter" data-hint="Make the selected note one step shorter (Shift and left arrow)">Shorter</button><button id="note-longer" data-hint="Make the selected note one step longer (Shift and right arrow)">Longer</button><button id="note-delete" data-hint="Delete the selected note (Delete key)">Delete</button></div>
   </section>
   <section class="panel song" aria-label="Song">
     <div class="toolbar">
@@ -119,7 +120,7 @@
       <div class="palette"><div id="sources"></div><button id="song-sample" class="quiet add" aria-haspopup="dialog" title="Add a ready-made sound from the sample library or your own WAV or MP3 file">+ Sample</button><button id="import-song" class="quiet add" title="Add your own WAV and MP3 files">+ Add audio</button></div>
       <div class="resizer sources" data-pane="sources" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Width of the pattern list" data-hint="Drag to make this panel wider or narrower. Double-click to reset"></div>
       <div class="scroller" id="song-scroller"><div class="song-sheet" id="song-sheet">
-        <div class="song-ruler"><div class="track-head labels" aria-hidden="true"><span>On</span><span>Track</span><span>Vol</span><span>Mix</span></div><div id="song-ruler" title="Click: set the start. Drag: loop a section"></div></div>
+        <div class="song-ruler"><div class="track-head labels" aria-hidden="true"><span>On</span><span>Track</span><span>Vol</span><span>Mix</span></div><div id="song-ruler" role="slider" tabindex="0" aria-label="Start marker" aria-valuemin="0" title="Click or arrow keys: set the start. Drag, or Shift and arrow keys: loop a section"></div></div>
         <div id="tracks" data-hint="Click: place a block. Drag: move it, its edges change the length, its dots fade it"></div>
         <button id="add-track" class="quiet add" data-hint="Add an empty row for more blocks">+ Add track</button>
         <div id="song-playhead" hidden></div>
@@ -223,12 +224,14 @@
 <dialog id="loop-dialog" aria-labelledby="loop-dialog-title">
   <header class="dialog-head"><h2 id="loop-dialog-title">Add a loop</h2><button class="shut quiet icon" title="Close" aria-label="Close">×</button></header>
   <div id="loop-picker">
+    <input type="search" id="loop-search" placeholder="Search for a loop, instrument or style" aria-label="Search">
     <h3>Shape it yourself</h3>
     <div class="makers" id="loop-makers" data-hint="Generators with all their knobs. Choose one to see its loops" role="group" aria-label="Shape it yourself"></div>
     <div class="examples" id="loop-examples">
-      <p id="loops-intro" hidden></p>
+      <p id="loops-intro" role="status"></p>
       <div class="starters" id="loop-starters"></div>
       <p id="loops-none" hidden>No favorites yet. Mark a loop with the star, or save your own loops and sounds.</p>
+      <button id="loops-reset" hidden>Clear search</button>
     </div>
     <h3>Ready-made loops</h3>
     <div class="families" id="loop-families" data-hint="Choose an instrument to see its loops" role="group" aria-label="Instruments"></div>
@@ -299,11 +302,16 @@
 <script src="library/index.js"></script>
 <script src="js/panes.js"></script>
 <script src="js/recordings.js"></script>
+<script src="js/search.js"></script>
 <script src="js/listkeys.js"></script>
 <script src="js/library.js"></script>
 <script src="js/shelf.js"></script>
 <script src="js/projects.js"></script>
 <script src="js/beatpicker.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/menus.js"></script>
+<script src="js/sorting.js"></script>
+<script src="js/beatview.js"></script>
 <script src="js/song.js"></script>
 <script src="js/minikeys.js"></script>
 <script src="js/soundbox.js"></script>

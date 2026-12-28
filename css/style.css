@@ -25,6 +25,8 @@ body[data-tab="song"] { --accent: var(--song); --on-accent: var(--on-song); }
 body { -webkit-user-select: none; user-select: none; }
 /* No bouncing at the end of a scroll area. Areas inside the page still pass vertical scrolling on, or a phone could not scroll past them. */
 * { overscroll-behavior-x: none; }
+/* Buttons that cut off a long name count as scroll areas and would stop a swipe along the list on phones. */
+.palette * { overscroll-behavior-x: auto; }
 html, body, dialog, dialog *, #menu { overscroll-behavior-y: none; }
 input { -webkit-user-select: text; user-select: text; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; background: var(--page); color: var(--text); font: var(--body)/1.4 var(--font); }
@@ -162,7 +164,7 @@ body.locked #song-hint { visibility: hidden; }
 .head.labels :nth-child(5) { padding-left: 10px; }
 .track-head.labels :nth-child(2) { flex: 1; text-align: left; padding-left: 10px; }
 .row { height: var(--row); }
-.row.dragging { opacity: .55; }
+.dragging { opacity: .55; }
 .led { width: 28px; height: var(--cell); padding: 0; background: none !important; display: grid; place-items: center; }
 .led::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: #4a5358; }
 .led:hover::after { background: #6a757b; }
@@ -308,6 +310,8 @@ canvas { display: block; width: 100%; height: 84px; border-radius: var(--round);
 [data-icon="bass"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.8c0-2.3 1.8-3.8 4-3.8 2.5 0 4.2 1.7 4.2 4.3 0 3.7-3 6.3-7.7 8.2'/%3E%3Ccircle cx='4.6' cy='6' r='1.7' fill='%23000' stroke='none'/%3E%3Cpath d='M14 4.3v.01M14 8.2v.01' stroke-width='2.2'/%3E%3C/svg%3E"); }
 [data-icon="synth"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 11.5 5.7 4v8L10.4 4v8L15 4.8'/%3E%3C/svg%3E"); }
 #loops-intro { margin: 0; color: var(--soft); }
+/* Hidden, it would not be read out when its text comes back. */
+#loops-intro:empty { margin-bottom: -10px; }
 #loop-empty { flex: 1; min-width: 0; overflow-y: auto; padding: 24px; }
 #loop-empty .starters button { height: 40px; }
 #loop-empty h2 { font-size: var(--display); letter-spacing: -.01em; }
@@ -339,6 +343,7 @@ canvas { display: block; width: 100%; height: 84px; border-radius: var(--round);
 .families button[aria-pressed="false"] { background: none; color: var(--soft); }
 .starters { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-content: start; gap: 6px; }
 .starters button { overflow: hidden; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.starters small { display: none; }
 .starters .playing::after { content: ""; float: right; width: 9px; height: 9px; margin-top: 4px; border-radius: 2px; background: currentColor; }
 .audition { position: sticky; bottom: 0; display: flex; align-items: center; gap: 16px; padding: 12px 0 0; background: var(--panel); }
 .chosen { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -355,6 +360,13 @@ button.star.icon { font-size: 22px; line-height: 1; }
 .mini-keys.off { opacity: .4; pointer-events: none; }
 .starters .empty { background: none; box-shadow: inset 0 0 0 1px var(--hairline); }
 .starters .empty:hover { background: var(--raised); }
+/* A search shows the loops of all instruments, so nothing to choose one with. */
+#loop-picker.searching > :is(h3, .makers, .families) { display: none; }
+.searching .makers + .examples { box-shadow: none; }
+#loop-picker.searching .starters button { height: 48px; }
+.searching .starters small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.searching .starters .playing::after { content: none; }
+#loops-reset { align-self: flex-start; }
 #loop-dialog .audition { bottom: -24px; margin-bottom: -24px; padding-bottom: 24px; }
 #loop-dialog { width: min(1180px, calc(100vw - 48px)); height: min(860px, calc(100vh - 48px)); max-height: none; overflow-y: auto; }
 @media (max-width: 760px) { #loop-dialog { width: calc(100vw - 24px); height: calc(100dvh - 24px); } }
@@ -397,7 +409,6 @@ dialog.browse[open] { display: flex; flex-direction: column; gap: 10px; height: 
 #projects-hint { margin-top: 8px; font-size: var(--label); color: var(--dim); }
 @media (prefers-reduced-motion: no-preference) { #projects-dialog[open] { animation: slide-in .18s ease-out; } }
 @keyframes slide-in { from { translate: -100% 0; } }
-#beat-search { flex: none; padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: var(--round); }
 .crumbs { flex: none; display: flex; flex-wrap: wrap; gap: 6px; }
 .crumbs button { height: 28px; padding: 0 12px; border-radius: 14px; }
 .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-rows: max-content; align-content: start; gap: 6px; padding: 2px; }
@@ -424,7 +435,7 @@ dialog.browse[open] { display: flex; flex-direction: column; gap: 10px; height: 
 [data-style="Hip-hop"] { --tag: #ffe066; }
 [data-style="Electronic"] { --tag: #5fdcf0; }
 [data-style="Shuffle"] { --tag: #7ee0a1; }
-:is(.cards .playing .bpm, #library-list .playing small)::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 2px; background: currentColor; }
+:is(.cards .playing .bpm, #library-list .playing small, .searching .playing small)::after { content: ""; display: inline-block; width: 9px; height: 9px; margin-left: 6px; border-radius: 2px; background: currentColor; }
 #roll-scroller { flex: 1; min-width: 0; overflow: auto; }
 #roll-scroller[hidden] { display: none; }
 @media (min-width: 761px) and (max-width: 1400px) { #loop-tools > select, #loop-tools #loop-progression { max-width: 160px; } }
@@ -435,7 +446,7 @@ dialog.browse[open] { display: flex; flex-direction: column; gap: 10px; height: 
 @media (min-width: 761px) {
   .loop-editor.open { height: clamp(300px, 45vh, 620px); }
   .loop-editor.open > .column { min-height: 0; }
-  @media (max-height: 800px) { main:has(.loop-editor.open) .melody .palette > button { height: 26px; margin-top: 0; } }
+  @media (max-height: 800px) { main:has(.loop-editor.open) .melody .palette > button { height: 26px; margin-top: 0; } main:has(.loop-editor.open) #note-tools { padding: 3px 12px; } main:has(.loop-editor.open) #note-tools button { height: 26px; } }
   /* The letters are on the keys beside the notes. */
   #synth-keys { display: none; }
   .loop-editor.open .modules { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
@@ -474,6 +485,8 @@ dialog.browse[open] { display: flex; flex-direction: column; gap: 10px; height: 
 #roll-chords select { height: 28px; padding: 0 6px; font-weight: 600; }
 .roll-sheet #roll { touch-action: pan-x pan-y; }
 .roll-sheet #roll-velocity { height: 56px; touch-action: none; cursor: ns-resize; }
+#note-tools { border: 0; border-top: 1px solid var(--line); }
+#note-info { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
 #roll-playhead { position: absolute; top: 0; bottom: 0; left: 56px; width: 2px; background: #fff; pointer-events: none; z-index: 1; }
 @media (min-width: 1181px) {
   .loop-editor { grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1.05fr); }
@@ -522,6 +535,7 @@ dialog.browse[open] { display: flex; flex-direction: column; gap: 10px; height: 
 .song-sheet { position: relative; width: calc(var(--track-head) + var(--time)); --track-head: var(--tracks-width); }
 .song-ruler { display: flex; height: 28px; position: sticky; top: 0; z-index: 4; background: var(--panel); }
 #song-ruler { position: relative; width: var(--time); cursor: pointer; touch-action: pan-x; overflow: hidden; }
+#song-ruler:focus-visible { outline-offset: -2px; }
 #song-ruler span { position: absolute; top: 6px; padding-left: 5px; font-size: var(--label); font-weight: 600; color: var(--dim); font-variant-numeric: tabular-nums; pointer-events: none; }
 #loop-region { position: absolute; inset: 0 auto 0 0; pointer-events: none; }
 #loop-region.on { background: color-mix(in srgb, var(--accent) 25%, transparent); box-shadow: inset 0 3px var(--accent); }
@@ -643,13 +657,14 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
 #library-dialog[open] { display: flex; flex-direction: column; gap: 12px; height: min(640px, calc(100vh - 24px)); }
 #library-dialog .dialog-end { margin: 0; }
 .library-top { display: flex; gap: 8px; }
-#library-search { flex: 1; min-width: 0; padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: var(--round); }
+input[type=search] { flex: none; min-width: 0; height: var(--control); padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: var(--round); }
+#library-search { flex: 1; }
 #library-categories { gap: 4px; }
 #library-categories button { height: var(--control); }
 #library-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-auto-rows: max-content; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); align-content: start; gap: 4px; padding: 2px; }
 #library-list button { height: auto; min-height: 48px; padding: 6px 12px; display: grid; align-content: center; gap: 1px; text-align: left; }
 #library-list :is(span, small) { overflow: hidden; text-overflow: ellipsis; }
-#library-list small { font-size: var(--small); font-weight: 500; opacity: .65; }
+:is(#library-list, .starters) small { font-size: var(--small); font-weight: 500; opacity: .65; }
 #library-status { flex: 1; align-self: center; }
 
 /* German labels are longer. This keeps the header in one row on common laptops, and in two on tablets. */
@@ -760,7 +775,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   .mini-keys { order: 1; flex: 1 0 100%; }
   .mini-keys button { flex: 1; width: auto; min-width: 0; }
   #start-over { width: 44px; height: 48px; justify-content: center; }
-  dialog button, dialog select, dialog input:not([type=checkbox]) { height: 44px; }
+  dialog button, dialog select, dialog input:not([type=checkbox]), #loop-search { height: 44px; }
   dialog .shut { width: 44px; }
   .field input[type=range], .controls input[type=range] { height: 44px; }
   .finish { justify-content: flex-end; }
@@ -804,6 +819,8 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   :is(.rack, .melody) .palette { width: auto; padding: 8px; }
   #jam-to-song { width: auto; margin: 0; }
   #loop-list { display: flex; }
+  #note-info { flex: 1 0 100%; }
+  #note-tools button { flex: 1; }
   .loop-item { margin: 0; }
   #roll-scroller { flex: none; height: 420px; }
   .sound-box select { flex: 1 1 0; }

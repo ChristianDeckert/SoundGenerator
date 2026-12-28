@@ -2,17 +2,20 @@
   'use strict';
 
   const P = root.DrumProject, M = root.DrumMelody;
-  const { t } = root.DrumText;
+  const { t, locale } = root.DrumText;
+  const { dragToSort, sortWithKeys, sortEntries, moveBy } = root.DrumSorting;
   const $ = (id) => document.getElementById(id);
   const STEP = P.PPQ / 4, EDGE = 7, LOWEST = 21, HIGHEST = 108;
-  const TYPED = 'awsedftgyhujkolp', KEY_VELOCITY = 110, NORMAL_VELOCITY = 96;
+  const TYPED = 'awsedftgyhujkolp', KEY_VELOCITY = 110, NORMAL_VELOCITY = 96, VELOCITY_STEP = 8;
+  // Around the selected note: how far a finger may miss it, and how far it may shake before that is a drag.
+  const REACH = 22, HANDLE = 14, HANDLE_HEIGHT = 26, SHAKE = 8;
   const isBlack = (p) => [1, 3, 6, 8, 10].includes(p % 12);
   const noteName = (p) => `${M.KEYS[p % 12]}${Math.floor(p / 12) - 1}`;
 
   // The Melody workspace: loops for piano, guitar, strings, bass and synths, with a generator and a piano roll.
   function createLoopView(app) {
     const { element, report, commit, player } = app, { atRisk } = app.soundBox;
-    let selected = null, drag = null, lastLength = P.PPQ / 2, view = null, drawn = '', listed = null, written = '', picker = null, synthOpen = false, refreshKeys = null;
+    let selected = null, drag = null, tap = null, byFinger = false, lastLength = P.PPQ / 2, view = null, drawn = '', listed = null, written = '', picker = null, synthOpen = false, refreshKeys = null;
     const keys = new Map(), synthView = root.createSynthView(app, () => { clearTimeout(refreshKeys); refreshKeys = setTimeout(prepareKeys, 300); }, toneKnobs);
 
     const project = () => app.project();
@@ -36,7 +39,7 @@
       renderList();
       $('loop-empty').hidden = Boolean(l);
       const knobs = Boolean(l) && M.hasSynth(l.instrument) && synthOpen;
-      for (const id of ['loop-tools', 'loop-editor']) $(id).hidden = !l;
+      for (const id of ['loop-tools', 'loop-editor', 'note-tools']) $(id).hidden = !l;
       $('roll-scroller').hidden = !l;
       $('all-knobs').hidden = !l || !M.hasSynth(l.instrument);
       $('all-knobs').textContent = knobs ? `${t('Fewer knobs')} ▾` : `${t('All knobs')} ▴`;
@@ -128,16 +131,40 @@
     function renderList() {
       $('jam-to-song').hidden = !loop() || P.jamOf(project()).loops.length < 2;
       app.keepFocus($('loop-list'), () => $('loop-list').replaceChildren(...project().loops.map((l) => {
-        const b = element('button', { className: `source${M.hasSynth(l.instrument) ? ' synth' : ''}`, textContent: l.name, title: t('{name}. Double-click to rename, right-click for options', { name: l.name }) });
+        const b = element('button', { className: `source${M.hasSynth(l.instrument) ? ' synth' : ''}`, textContent: l.name, title: t('{name}. Double-click to rename, right-click for options, drag to reorder', { name: l.name }) });
         b.dataset.icon = M.INSTRUMENTS[l.instrument].family;
         b.setAttribute('aria-pressed', l.id === project().loop);
         // The first click redraws the list, so a dblclick event would never reach this button.
         b.onclick = (e) => { if (e.detail === 2) rename(l); else open(l); };
         b.oncontextmenu = (e) => { e.preventDefault(); open(l); openOptions(e.clientX, e.clientY); };
-        return element('div', { className: 'loop-item' }, l.id === project().loop ? openLed(l.name) : led(l.along, l.name, () => { l.along = !l.along; }, () => alone(l)), b);
+        b.onpointerdown = (e) => pressLoop(e, l, b);
+        b.onkeydown = (e) => { if (!app.recorder.active) sortWithKeys(e, (by) => moveLoop(l, by)); };
+        const item = element('div', { className: 'loop-item' }, l.id === project().loop ? openLed(l.name) : led(l.along, l.name, () => { l.along = !l.along; }, () => alone(l)), b);
+        item.dataset.loop = l.id;
+        return item;
       })));
       if (project().loop !== listed) showOpen();
       listed = project().loop;
+    }
+
+    // A finger scrolls the list. It moves loops with the menu.
+    function pressLoop(e, l, button) {
+      if (e.button !== 0 || e.pointerType === 'touch' || app.recorder.active) return;
+      dragToSort(e, {
+        items: () => [...$('loop-list').children], item: button.closest('.loop-item'), handle: button, press: () => {}, cancel: renderList,
+        sorted(els) {
+          const order = els.map((el) => el.dataset.loop);
+          project().loops.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+          loopsMoved(l);
+        },
+      });
+    }
+
+    function moveLoop(l, by) { if (moveBy(project().loops, l, by)) loopsMoved(l); }
+
+    function loopsMoved(l) {
+      commit(); renderList();
+      $('loop-list').children[project().loops.indexOf(l)].querySelector('.source').focus();
     }
 
     // The list scrolls by itself: a new loop is added at its end, and the settings below take more or less of its height.
@@ -262,12 +289,20 @@
       for (let i = 0; i <= steps; i++) { g.fillStyle = '#ffffff0a'; g.fillRect(i * step, 0, 1, rows * row); }
       for (const b of beats) { g.fillStyle = b.bar ? '#0b0d0e' : '#ffffff1c'; g.fillRect((b.tick / STEP) * step - (b.bar ? 1 : 0), 0, b.bar ? 2 : 1, rows * row); }
       for (const n of shown(l)) {
-        const x = (n.t / STEP) * step, y = (high - n.p) * row, w = Math.max(4, (n.l / STEP) * step - 1);
+        const { x, y, w } = boxOf(n);
         g.globalAlpha = (n.m ? 0.35 : 0.55) + (0.45 * n.v) / 127;
         g.fillStyle = n === selected ? '#fff' : accent;
         g.beginPath(); g.roundRect(x + 1, y + 1, w, row - 2, Math.min(3, row / 3)); g.fill();
       }
       g.globalAlpha = 1;
+      if (selected && byFinger) {
+        const x = handleAt(selected), y = boxOf(selected).y + row / 2;
+        g.fillStyle = '#fff'; g.strokeStyle = '#14181a';
+        g.beginPath(); g.roundRect(x, y - HANDLE_HEIGHT / 2, HANDLE, HANDLE_HEIGHT, 5); g.fill(); g.stroke();
+        g.fillStyle = '#14181a';
+        for (const line of [5, 8]) g.fillRect(x + line, y - 6, 1, 12);
+      }
+      showSelected();
       const v = canvas($('roll-velocity'), width, 56);
       v.fillStyle = '#14171a'; v.fillRect(0, 0, width, 56);
       for (const n of shown(l)) { v.fillStyle = n === selected ? '#fff' : accent; const h = (n.v / 127) * 52; v.globalAlpha = 0.75; v.fillRect((n.t / STEP) * step + 1, 56 - h, Math.max(3, step * 0.6), h); }
@@ -484,39 +519,81 @@
 
     function openOptions(x, y) {
       app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save loop to favorites'), keep], [t('Play only this loop'), () => { alone(loop()); commit(); renderList(); }], null,
-        [t('All notes one octave higher'), () => changeOctave(1)], [t('All notes one octave lower'), () => changeOctave(-1)], [t('Use these chords in all loops'), shareChords], null, [t('Delete'), remove]], x, y);
+        [t('All notes one octave higher'), () => changeOctave(1)], [t('All notes one octave lower'), () => changeOctave(-1)], [t('Use these chords in all loops'), shareChords], null, ...sortEntries(project().loops, loop(), (by) => moveLoop(loop(), by), app.phone.matches), [t('Delete'), remove]], x, y);
     }
 
     // ---- Piano roll ----
 
     const roll = $('roll');
-    const at = (e) => { const b = roll.getBoundingClientRect(); return { x: e.clientX - b.left, tick: ((e.clientX - b.left) / view.step) * STEP, pitch: view.high - Math.floor((e.clientY - b.top) / view.row) }; };
+    const at = (e) => { const b = roll.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top, tick: ((e.clientX - b.left) / view.step) * STEP, pitch: view.high - Math.floor((e.clientY - b.top) / view.row) }; };
     const noteAt = ({ tick, pitch }) => visible(loop()).findLast((n) => n.p === pitch && tick >= n.t && tick < n.t + Math.max(n.l, STEP / 2));
     const snap = (tick) => Math.floor(tick / STEP) * STEP;
     function erase(note) { const l = loop(); l.notes.splice(l.notes.indexOf(note), 1); l.edited = true; if (selected === note) selected = null; }
+    function addNote(tick, p) { selected = { t: tick, l: lastLength, p, v: NORMAL_VELOCITY }; loop().notes.push(selected); loop().edited = true; }
+
+    const boxOf = (n) => ({ x: (n.t / STEP) * view.step, y: (view.high - n.p) * view.row, w: Math.max(4, (n.l / STEP) * view.step - 1) });
+    // The handle stays inside the grid, also for a note at its end.
+    const handleAt = (n) => { const { x, w } = boxOf(n); return Math.min(x + w, view.steps * view.step - HANDLE); };
+    // What a finger that starts here drags: the length or the place of the selected note, or nothing, so that it scrolls.
+    function grabAt({ x, y }) {
+      if (!selected) return null;
+      const box = boxOf(selected), handle = handleAt(selected);
+      if (Math.abs(y - box.y - view.row / 2) > REACH) return null;
+      if (x >= handle && x < handle + HANDLE + REACH) return 'resize';
+      return x >= Math.min(box.x, handle - REACH) - REACH / 2 && x < handle ? 'move' : null;
+    }
+    // Browsers decide when a touch starts whether it may scroll, so touch-action would come too late.
+    roll.addEventListener('touchstart', (e) => { if (drag || (e.touches.length === 1 && grabAt(at(e.touches[0])))) e.preventDefault(); }, { passive: false });
+
+    function touchRoll(e) {
+      const point = at(e);
+      byFinger = true;
+      // The first finger again: what came before has ended, even if its end was missed because the workspace was left.
+      if (e.isPrimary) drag = tap = null;
+      if (drag) return;
+      // A second finger is no tap.
+      if (tap) { tap = null; return; }
+      tap = { id: e.pointerId, x: e.clientX, y: e.clientY, point, mode: grabAt(point), note: selected };
+    }
+    function moveTouch(e) {
+      if (e.pointerId !== tap.id || tap.moved || Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < SHAKE) return;
+      tap.moved = true;
+      if (tap.mode) { drag = { id: tap.id, mode: tap.mode, note: tap.note, from: tap.point, before: { ...tap.note } }; tap = null; }
+    }
+    function endTap(e) {
+      const { id, moved, point } = tap;
+      if (e.pointerId !== id) return;
+      tap = null;
+      if (moved) return;
+      const note = noteAt(point);
+      if (note) selected = note; else addNote(snap(point.tick), point.pitch);
+      hear(selected);
+      commit(); renderRoll();
+    }
 
     roll.addEventListener('contextmenu', (e) => e.preventDefault());
     roll.addEventListener('pointerdown', (e) => {
-      const l = loop(), point = at(e), note = noteAt(point);
-      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'touch') return touchRoll(e);
+      byFinger = false;
+      const point = at(e), note = noteAt(point);
       roll.setPointerCapture(e.pointerId);
-      if (e.button === 2) { drag = { mode: 'erase' }; if (note) { erase(note); draw(); } return; }
+      if (e.button === 2) { drag = { id: e.pointerId, mode: 'erase' }; if (note) { erase(note); draw(); } return; }
       if (e.button !== 0) return;
       if (note) {
         selected = note;
         const right = ((note.t + note.l) / STEP) * view.step - point.x;
-        drag = { mode: right < Math.min(EDGE, ((note.l / STEP) * view.step) / 2) ? 'resize' : 'move', note, from: point, before: { ...note } };
+        drag = { id: e.pointerId, mode: right < Math.min(EDGE, ((note.l / STEP) * view.step) / 2) ? 'resize' : 'move', note, from: point, before: { ...note } };
       } else {
-        selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: NORMAL_VELOCITY };
-        l.notes.push(selected);
-        l.edited = true;
-        drag = { mode: 'move', note: selected, from: point, before: { ...selected } };
+        addNote(snap(point.tick), point.pitch);
+        drag = { id: e.pointerId, mode: 'move', note: selected, from: point, before: { ...selected } };
       }
       hear(selected);
       draw();
     });
     roll.addEventListener('pointermove', (e) => {
       if (!view || !loop()) return;
+      if (tap) moveTouch(e);
+      if (drag && e.pointerId !== drag.id) return;
       const point = at(e);
       if (!drag) {
         const note = e.pointerType !== 'touch' && noteAt(point);
@@ -524,9 +601,9 @@
         return;
       }
       if (drag.mode === 'erase') { const note = noteAt(point); if (note) { erase(note); draw(); } return; }
-      const { note, before, from } = drag, by = Math.round((point.tick - from.tick) / STEP) * STEP, end = P.loopTicks(loop());
+      const { note, before, from } = drag, rows = e.pointerType === 'touch' ? Math.round((from.y - point.y) / view.row) : point.pitch - from.pitch, by = Math.round((point.tick - from.tick) / STEP) * STEP, end = P.loopTicks(loop());
       const next = drag.mode === 'resize' ? { l: Math.min(end - note.t, Math.max(STEP, before.l + by)) }
-        : { t: Math.min(end - STEP, Math.max(0, before.t + by)), p: Math.min(view.high, Math.max(view.low, before.p + point.pitch - from.pitch)) };
+        : { t: Math.min(end - STEP, Math.max(0, before.t + by)), p: Math.min(view.high, Math.max(view.low, before.p + rows)) };
       if (Object.entries(next).every(([k, v]) => note[k] === v)) return;
       const heard = next.p !== undefined && next.p !== note.p;
       Object.assign(note, next);
@@ -536,16 +613,62 @@
       draw();
     });
     roll.addEventListener('pointerup', (e) => {
-      if (drag) { drag = null; commit(); renderRoll(); }
-      else if (e.pointerType === 'touch') {
-        // A finger scrolls the roll, so a tap both sets and clears notes.
-        const point = at(e), note = noteAt(point);
-        if (note) erase(note);
-        else { selected = { t: snap(point.tick), l: lastLength, p: point.pitch, v: NORMAL_VELOCITY }; loop().notes.push(selected); loop().edited = true; hear(selected); }
-        commit(); renderRoll();
-      }
+      if (drag?.id === e.pointerId) { drag = null; commit(); renderRoll(); }
+      else if (tap) endTap(e);
     });
-    roll.addEventListener('pointercancel', () => { if (drag) { drag = null; app.revert(); } });
+    roll.addEventListener('pointercancel', (e) => {
+      if (tap?.id === e.pointerId) tap = null;
+      if (drag?.id === e.pointerId) { drag = null; app.revert(); }
+    });
+
+    // ---- The selected note ----
+
+    const lengthOf = (n) => Math.min(n.l, P.loopTicks(loop()) - n.t);
+    const inSteps = (ticks) => (ticks / STEP).toLocaleString(locale, { maximumFractionDigits: 2 });
+    function describe(n) {
+      const { bar, beat, step } = P.positionIn(loop().meter, n.t);
+      return t('{note} at {place}, length {n}, velocity {v}', { note: noteName(n.p), place: `${bar}.${beat}.${step}`, n: inSteps(lengthOf(n)), v: n.v });
+    }
+    function showSelected() {
+      $('note-info').textContent = selected ? describe(selected) : t('Click or tap in the grid to add a note');
+      for (const id of ['note-shorter', 'note-longer', 'note-delete']) $(id).disabled = !selected;
+    }
+    function revealSelected() {
+      reveal(selected.p, selected.p);
+      const scroller = $('roll-scroller'), room = scroller.clientWidth - $('roll-keys').offsetWidth, { x, w } = boxOf(selected);
+      if (x < scroller.scrollLeft) scroller.scrollLeft = x;
+      else if (x + Math.min(w, room) > scroller.scrollLeft + room) scroller.scrollLeft = x + Math.min(w, room) - room;
+    }
+    // The message comes last, because storing the change clears it.
+    function noteChanged(message, held = false) {
+      if (selected) hear(selected);
+      if (!held) commit();
+      renderRoll();
+      if (selected) revealSelected();
+      if (held) app.commitOnRelease(message); else report(message);
+    }
+    function changeLength(by, held) {
+      const now = lengthOf(selected), next = by < 0 ? Math.min(now, Math.max(STEP, now - STEP)) : Math.min(P.loopTicks(loop()) - selected.t, now + STEP);
+      if (next !== now) { selected.l = lastLength = next; loop().edited = true; }
+      noteChanged(`${t('Length')}: ${inSteps(next)}`, held);
+    }
+    function changeVelocity(by, held) {
+      const next = Math.min(127, Math.max(1, selected.v + by * VELOCITY_STEP));
+      if (next !== selected.v) { selected.v = next; loop().edited = true; }
+      noteChanged(`${t('Velocity')}: ${next}`, held);
+    }
+    function deleteSelected() {
+      erase(selected);
+      noteChanged(t('Note deleted. Undo brings it back'));
+      roll.focus({ preventScroll: true });
+    }
+    function addAfter() {
+      const l = loop(), tick = selected ? Math.ceil((selected.t + selected.l) / STEP) * STEP : 0, pitch = selected?.p ?? M.RANGES[family(l)].middle;
+      if (tick >= P.loopTicks(l)) return report(t('There is no room after this note'));
+      const there = noteAt({ tick, pitch });
+      if (there) selected = there; else addNote(tick, pitch);
+      noteChanged(describe(selected));
+    }
 
     const velocityTwice = app.pressedTwice($('roll-velocity'));
     function setVelocity(e) {
@@ -615,21 +738,28 @@
       if (e.metaKey || e.ctrlKey) return false;
       if (!l) return !e.altKey && type(e);
       if (moveKey(e)) return true;
+      if (e.target === roll && key === 'enter' && !e.altKey && !e.shiftKey) { e.preventDefault(); if (!e.repeat) addAfter(); return true; }
       const move = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, 1], arrowdown: [0, -1] }[key];
       if (e.target === roll && move) {
         e.preventDefault();
+        if (e.shiftKey && !e.altKey) {
+          if (!selected) report(t('Select a note first'));
+          else if (move[0]) changeLength(move[0], true);
+          else changeVelocity(move[1], true);
+          return true;
+        }
         const notes = visible(l).sort((a, b) => a.t - b.t || a.p - b.p);
         if (!selected || e.altKey) selected = notes[Math.min(notes.length - 1, Math.max(0, notes.indexOf(selected) + (move[0] || move[1])))] ?? null;
         else {
-          selected.t = Math.min(P.loopTicks(l) - STEP, Math.max(0, selected.t + move[0] * STEP));
-          selected.p = Math.min(HIGHEST, Math.max(21, selected.p + move[1]));
-          l.edited = true;
-          commit(); renderRoll();
+          const next = { t: Math.min(P.loopTicks(l) - STEP, Math.max(0, selected.t + move[0] * STEP)), p: Math.min(HIGHEST, Math.max(LOWEST, selected.p + move[1])) };
+          if (next.t !== selected.t || next.p !== selected.p) { Object.assign(selected, next); l.edited = true; }
+          renderRoll();
+          app.commitOnRelease();
         }
-        if (selected) { hear(selected); draw(); reveal(selected.p, selected.p); }
+        if (selected) { hear(selected); draw(); revealSelected(); }
         return true;
       }
-      if ((key === 'delete' || key === 'backspace') && selected) { erase(selected); commit(); renderRoll(); return true; }
+      if ((key === 'delete' || key === 'backspace') && selected) { deleteSelected(); return true; }
       return !e.altKey && type(e);
     }
 
@@ -658,6 +788,9 @@
     $('loop-energy').oninput = (e) => { const shown = app.percent(Number(e.target.value)); e.target.setAttribute('aria-valuetext', shown); report(`${t('Fullness')}: ${shown}`); };
     $('loop-energy').onchange = (e) => { loop().energy = Number(e.target.value); rewrite(); };
     $('loop-idea').onclick = newIdea;
+    $('note-shorter').onclick = () => changeLength(-1);
+    $('note-longer').onclick = () => changeLength(1);
+    $('note-delete').onclick = deleteSelected;
     $('loop-to-song').onclick = () => app.songView.appendLoop(loop());
     $('all-knobs').onclick = () => { synthOpen = $('synth-modules').hidden; render(); };
     for (const [id, by, sign] of [['octave-down', -12, '▾'], ['octave-up', 12, '▴']]) { $(id).textContent = sign; $(id).onclick = () => moveTyped(by); }

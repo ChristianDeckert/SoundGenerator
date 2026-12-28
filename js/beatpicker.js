@@ -4,6 +4,7 @@
   const P = root.DrumProject;
   const { BEATS, TAGS } = root.DrumBeats;
   const { t } = root.DrumText;
+  const { finder } = root.DrumSearch;
   const $ = (id) => document.getElementById(id);
 
   const ERAS = ['mine', 'basics', 1970, 1980, 1990];
@@ -16,7 +17,7 @@
     button.setAttribute('aria-pressed', on);
   }
   // Everything a beat can be found by.
-  const wordsOf = (b) => [titleOf(b), b.artist, b.name, b.year, b.item ? t('My beat') : eraName(eraOf(b)), ...b.tags.map((x) => t(x)), b.meter].join(' ').toLowerCase();
+  const wordsOf = (b) => [titleOf(b), b.artist, b.name, b.year, b.item ? t('My beat') : eraName(eraOf(b)), ...b.tags.map((x) => t(x)), b.meter].join(' ');
 
   // The list of ready-made beats and the ones the user has kept. A click plays one with the drums of the project, "Add beat" adds it.
   function createBeatPicker({ element, guarded, player, showPlaying, stopPlaying, favorites, loadAudio, getProject, add }) {
@@ -64,7 +65,7 @@
     }
 
     function render() {
-      const words = $('beat-search').value.trim().toLowerCase().split(/\s+/), found = all.filter((b) => fits(b, era, tag) && words.every((w) => wordsOf(b).includes(w)));
+      const matches = finder($('beat-search').value), found = all.filter((b) => fits(b, era, tag) && matches(wordsOf(b)));
       renderCrumbs();
       cards.clear();
       $('beat-list').replaceChildren(...found.map(card));

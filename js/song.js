@@ -2,6 +2,7 @@
   'use strict';
 
   const P = root.DrumProject, { INSTRUMENTS } = root.DrumMelody;
+  const { dragToSort, sortWithKeys, sortEntries, moveBy } = root.DrumSorting;
   const { t } = root.DrumText;
   const { BLOCK_EFFECTS, toggleEffect, settingOf, sharedSweep, speedOf, isReversed } = root.DrumBlockEffects;
   const $ = (id) => document.getElementById(id);
@@ -47,6 +48,8 @@
     const roundUp = (x) => Math.ceil(x - 0.01);
     const splits = (c, tick) => tick - c.start >= 1 && c.start + length(c) - tick >= 1;
     const snapTo = (tick, way = Math.round) => way(tick / snapSize()) * snapSize();
+    // The next line of the grid before or behind a place.
+    const nextLine = (tick, way) => snapTo(tick, way > 0 ? (x) => Math.floor(x + 0.01) : roundUp) + way * snapSize();
     const clipOf = (id) => song().clips.find((c) => c.id === id);
     const chosen = () => song().clips.filter((c) => selected.has(c.id));
     const trackName = (track) => track.name || t('Track {n}', { n: song().tracks.indexOf(track) + 1 });
@@ -55,6 +58,7 @@
     const clipName = (clip) => (clip.pattern ? patternName(P.patternOf(app.project(), clip)) : clip.loop ? P.loopOf(app.project(), clip).name : audioName(clip.audio));
     const effectNames = (clip) => (clip.effects ?? []).map((e) => t(BLOCK_EFFECTS[e].name)).join(', ');
     const sourcesOf = (kind) => ({ pattern: () => app.project().patterns, loop: () => app.project().loops, audio: library })[kind]();
+    const placeText = (tick) => { const at = P.songPosition(app.project(), tick); return t('Bar {bar}', { bar: at.beat === 1 && at.step === 1 ? at.bar : `${at.bar}.${at.beat}.${at.step}` }); };
     const edit = (clip) => (clip.pattern ? app.editPattern(clip.pattern) : app.editLoop(clip.loop));
     const isBrush = (kind, id) => brush?.kind === kind && brush.id === id;
 
@@ -80,6 +84,7 @@
         const b = element('button', { className: `source ${kind}`, textContent: name, title: name });
         if (icon) b.dataset.icon = icon;
         b.dataset.hint = t(kind === 'audio' ? 'Click it, then click on a track. Or drag it there' : 'Click it, then click on a track. Or drag it there. Double-click to edit it');
+        b.dataset.source = id;
         b.setAttribute('aria-pressed', isBrush(kind, id));
         b.onpointerdown = (e) => startPaletteDrag(e, { kind, id });
         b.onclick = (e) => {
@@ -88,6 +93,7 @@
           renderPalette();
           $('sources').querySelector('[aria-pressed=true]').focus();
         };
+        if (kind !== 'audio') b.onkeydown = (e) => sortWithKeys(e, (by) => moveSource(kind, id, by));
         b.oncontextmenu = (e) => { e.preventDefault(); app.openMenu(menu, e.clientX, e.clientY); };
         if (!isBrush(kind, id)) return b;
         const more = element('button', { className: 'more', textContent: '⋯', title: t('Options'), onclick: () => app.openBelow(more, (x, y) => app.openMenu(menu, x, y)) });
@@ -100,9 +106,14 @@
         ...app.project().patterns.map((p) => item('pattern', p.id, p.name, [
           [t('Edit pattern'), () => app.editPattern(p.id)],
           [t('Rename'), () => app.renamePattern(p)],
+          ...sortEntries(app.project().patterns, p, (by) => moveSource('pattern', p.id, by), app.phone.matches),
         ])),
         ...(app.project().loops.length ? [element('h3', { textContent: t('Loops') })] : []),
-        ...app.project().loops.map((l) => item('loop', l.id, l.name, [[t('Edit loop'), () => app.editLoop(l.id)], [t('Rename'), async () => { await app.loopView.rename(l); render(); }]], INSTRUMENTS[l.instrument].family)),
+        ...app.project().loops.map((l) => item('loop', l.id, l.name, [
+          [t('Edit loop'), () => app.editLoop(l.id)],
+          [t('Rename'), async () => { await app.loopView.rename(l); render(); }],
+          ...sortEntries(app.project().loops, l, (by) => moveSource('loop', l.id, by), app.phone.matches),
+        ], INSTRUMENTS[l.instrument].family)),
         element('h3', { textContent: t('Audio') }),
         ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a beat row'), null]] : [
           [t('Rename'), async () => { const name = await app.askName(t('Rename audio'), a.name); if (name) { a.name = name; commit(); render(); } }],
@@ -112,7 +123,7 @@
 
     function renderTimeline() {
       const project = app.project(), bar = P.songBarTicks(project), end = P.songTicks(project);
-      const bars = Math.max(MIN_BARS, Math.ceil(Math.max(end, cursor, taking ? taking.start + taking.ticks : 0) / bar) + EXTRA_BARS), width = px(bars * bar);
+      const bars = Math.max(MIN_BARS, Math.ceil(Math.max(end, cursor, song().loop.end, taking ? taking.start + taking.ticks : 0) / bar) + EXTRA_BARS), width = px(bars * bar);
       const sheet = $('song-sheet'), every = [1, 2, 4, 8, 16, 32].find((n) => px(bar) * n >= 34) ?? 32;
       sheet.style.setProperty('--time', `${width}px`);
       sheet.style.setProperty('--bar', `${px(bar)}px`);
@@ -124,12 +135,15 @@
         ticks.push(mark);
       }
       $('song-ruler').replaceChildren(element('div', { id: 'loop-region' }), ...ticks, element('div', { id: 'song-cursor' }));
+      sheetEnd = bars * bar;
       drawMarkers();
+      const named = document.activeElement.matches('.track-name') && document.activeElement.closest('.track').dataset.track;
       app.keepFocus($('tracks'), () => {
         $('tracks').replaceChildren(...project.song.tracks.map(trackRow));
         for (const clip of project.song.clips) laneOf(clip.track).append(clipElement(clip));
       });
-      sheetEnd = bars * bar;
+      // Every track has its own number of blocks, so after sorting the same position can be a block, which the arrow keys would move.
+      if (named) laneOf(named)?.parentElement.querySelector('.track-name').focus({ preventScroll: true });
       $('song-hint').hidden = project.song.clips.length > 0;
       $('song-loop').setAttribute('aria-pressed', project.song.loop.on);
       showSelection();
@@ -140,6 +154,10 @@
       Object.assign($('loop-region').style, { left: `${px(loop.start)}px`, width: `${px(loop.end - loop.start)}px` });
       $('loop-region').classList.toggle('on', loop.on);
       $('song-cursor').style.left = `${px(cursor)}px`;
+      const ruler = $('song-ruler');
+      ruler.setAttribute('aria-valuemax', sheetEnd);
+      ruler.setAttribute('aria-valuenow', cursor);
+      ruler.setAttribute('aria-valuetext', loop.on ? `${placeText(cursor)}. ${t('Loop section |ruler')}: ${placeText(loop.start)} – ${placeText(loop.end)}` : placeText(cursor));
     }
 
     let sheetEnd = 0;
@@ -156,17 +174,22 @@
         const lane = laneOf(next.track?.id ?? 'new'), el = element('div', { id: 'song-take', className: 'clip' }, element('span', { textContent: t('Recording') }));
         lane.append(el);
         el.style.left = `${px(next.start)}px`;
-        reveal(el, lane);
+        revealRow(lane);
+        revealTick(next.start);
       }
       $('song-take').style.width = `${Math.max(4, px(next.ticks))}px`;
     }
 
     // Scrolls only the timeline, so the Record button stays on the screen of a phone.
-    function reveal(el, lane) {
-      const scroller = $('song-scroller'), box = scroller.getBoundingClientRect(), row = lane.getBoundingClientRect(), left = el.getBoundingClientRect().left, head = lane.parentElement.firstElementChild.offsetWidth;
+    function revealRow(lane) {
+      const scroller = $('song-scroller'), box = scroller.getBoundingClientRect(), row = lane.getBoundingClientRect();
       if (row.bottom > box.bottom) scroller.scrollTop += row.bottom - box.bottom + 8;
       else if (row.top < box.top + 28) scroller.scrollTop -= box.top + 28 - row.top;
-      if (left < box.left + head || left > box.right - 80) scroller.scrollLeft += left - box.left - head - 40;
+    }
+
+    function revealTick(tick) {
+      const scroller = $('song-scroller'), left = px(tick) - scroller.scrollLeft;
+      if (left < 0 || left > scroller.clientWidth - $('song-ruler').offsetLeft - 80) scroller.scrollLeft = px(tick) - 40;
     }
 
     // A finished microphone recording: its audio, its block and the change to the project in one step.
@@ -180,7 +203,7 @@
       if (app.tab() === 'song') render();
     }
 
-    const clipButton = (clip) => (clip ? $('tracks').querySelector(`[data-clip="${clip.id}"]`) : null);
+    const clipButton = (clip) => $('tracks').querySelector(`[data-clip="${clip.id}"]`);
     const laneOf = (id) => $('tracks').querySelector(`[data-track="${id}"] .song-lane`);
 
     function trackRow(track) {
@@ -192,18 +215,19 @@
       led.onclick = () => { app.toggleMute(song(), track); commit(); renderTimeline(); };
       led.oncontextmenu = (e) => { e.preventDefault(); app.toggleSolo(song(), track); commit(); renderTimeline(); };
       const name = element('button', { className: 'track-name', textContent: label, title: label });
-      name.dataset.hint = t('Track options');
+      name.dataset.hint = t('Click for options, drag to move the track');
       name.setAttribute('aria-haspopup', 'menu');
       const menu = (x, y) => app.openMenu([
         [t('Rename'), async () => { const next = await app.askName(t('Rename track'), label); if (next) { track.name = next; commit(); renderTimeline(); } }],
         [t('Change color'), () => { track.color = P.TRACK_COLORS[(P.TRACK_COLORS.indexOf(track.color) + 1) % P.TRACK_COLORS.length]; commit(); renderTimeline(); }],
         ...app.listenEntries(song(), track, () => { commit(); renderTimeline(); }),
-        [t('Move up'), song().tracks[0] === track ? null : () => moveTrack(track, -1)],
-        [t('Move down'), song().tracks.at(-1) === track ? null : () => moveTrack(track, 1)],
+        ...sortEntries(song().tracks, track, (by) => moveTrack(track, by)),
         [t('Delete track'), () => deleteTrack(track)],
       ], x, y);
       name.onclick = () => { const b = name.getBoundingClientRect(); menu(b.left, b.bottom + 2); };
       name.oncontextmenu = (e) => { e.preventDefault(); menu(e.clientX, e.clientY); };
+      name.onpointerdown = (e) => pressTrack(e, track, name);
+      name.onkeydown = (e) => sortWithKeys(e, (by) => moveTrack(track, by));
       const volume = app.knob(track, 'volume', t('Volume'), { min: 0, max: 1.5, neutral: 1, show: app.percent, owner: label, hint: t('how loud everything on this track is') });
       const head = element('div', { className: 'track-head' }, led, name, volume, app.mixerBox(track, label, t('Mixer number: for audio only. Beats and loops keep their own numbers')));
       const row = element('div', { className: `track${plays ? '' : ' silent'}` }, head, element('div', { className: 'song-lane' }));
@@ -308,6 +332,7 @@
     // ---- Changing the song ----
 
     const changed = (note = '') => { commit(); renderTimeline(); if (note) report(note); };
+    const changedByKey = () => { renderTimeline(); app.commitOnRelease(); };
 
     function make(source, track, start) {
       const base = { id: P.newId('c'), track, start: Math.max(0, start) };
@@ -383,11 +408,38 @@
       app.refocus($('tracks').querySelector('.track-name'));
     }
 
-    function moveTrack(track, by) {
-      const { tracks } = song(), at = tracks.indexOf(track);
-      tracks.splice(at, 1); tracks.splice(at + by, 0, track);
+    function moveTrack(track, by) { if (moveBy(song().tracks, track, by)) tracksMoved(track); }
+
+    function tracksMoved(track) {
       changed();
       laneOf(track.id).parentElement.querySelector('.track-name').focus();
+    }
+
+    function pressTrack(e, track, name) {
+      // A finger scrolls here, and the click opens the menu.
+      if (e.button !== 0 || e.pointerType === 'touch') return;
+      dragToSort(e, {
+        items: () => [...$('tracks').children], item: name.closest('.track'), handle: name, press() {}, cancel: renderTimeline,
+        sorted(els) {
+          const order = els.map((r) => r.dataset.track);
+          song().tracks.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+          tracksMoved(track);
+        },
+      });
+    }
+
+    // Dragging an entry of the palette places a block, so its order is only changed by the menu and the keys.
+    function moveSource(kind, id, by) {
+      const list = sourcesOf(kind);
+      if (!moveBy(list, list.find((x) => x.id === id), by)) return;
+      commit(); renderPalette();
+      $('sources').querySelector(`[data-source="${id}"]`).focus();
+    }
+
+    // For blocks that were added or took the focused one with them. The arrow keys then move the block and no longer the start marker.
+    function focusBlock(clip) {
+      if (clip) $('song-ruler').blur();
+      app.refocus(clip && clipButton(clip));
     }
 
     function addCopies(clips, shift) {
@@ -395,7 +447,7 @@
       song().clips.push(...copies);
       selected = new Set(copies.map((c) => c.id));
       changed();
-      app.refocus(clipButton(copies[0]));
+      focusBlock(copies[0]);
     }
 
     // ---- Fades ----
@@ -528,9 +580,9 @@
       const clips = chosen(), [first] = clips;
       $('inspector').hidden = !first;
       if (!first) return;
-      const one = clips.length === 1, at = P.songPosition(app.project(), Math.min(...clips.map((c) => c.start)));
+      const one = clips.length === 1;
       $('block-name').textContent = one ? clipName(first) : t('{n} blocks', { n: clips.length });
-      $('block-info').textContent = one ? `${trackName(song().tracks.find((k) => k.id === first.track))} · ${t('Bar {bar}', { bar: at.beat === 1 && at.step === 1 ? at.bar : `${at.bar}.${at.beat}.${at.step}` })} · ${sizeText(length(first))}` : t('Changes apply to all of them');
+      $('block-info').textContent = one ? `${trackName(song().tracks.find((k) => k.id === first.track))} · ${placeText(first.start)} · ${sizeText(length(first))}` : t('Changes apply to all of them');
       document.querySelector('[data-song=edit]').hidden = !one || Boolean(first.audio);
       for (const [name, b] of effectButtons) b.setAttribute('aria-pressed', clips.every((c) => hasEffect(c, name)));
       const recorded = clips.filter((c) => c.audio);
@@ -592,7 +644,7 @@
         selected.clear();
         changed(t('Deleted {n} blocks. Undo brings them back', { n }));
         const far = (c) => Math.abs(c.start - gone[0].start) + (c.track === gone[0].track ? 0 : 1e9);
-        app.refocus(clipButton([...song().clips].sort((a, b) => far(a) - far(b))[0]));
+        focusBlock([...song().clips].sort((a, b) => far(a) - far(b))[0]);
       },
     };
 
@@ -662,7 +714,7 @@
       }
       drag.moved = true;
       const raw = ((e.clientX - drag.x) / zoom) * BEAT, main = drag.originals.get(drag.id);
-      if (drag.mode === 'move') moveClips(raw, main, laneAt(e.clientX, e.clientY)); else if (FADES[drag.mode]) fadeClips(raw, main); else resizeClips(raw, main);
+      if (drag.mode === 'move') moveClips(raw, main, laneAt(e.clientX, e.clientY)); else if (FADES[drag.mode]) fadeClips(raw, main); else resizeClips(raw, main, drag.originals, drag.mode === 'left');
       for (const c of chosen()) {
         const el = $('tracks').querySelector(`[data-clip="${c.id}"]`), lane = laneOf(c.track);
         if (el.parentElement !== lane) lane.append(el);
@@ -689,11 +741,11 @@
       report(side === 'fadeIn' ? t('Fade in: {n} beats', { n: beats }) : t('Fade out: {n} beats', { n: beats }));
     }
 
-    function resizeClips(raw, main) {
-      const spt = P.secondsPerTick(app.project()), left = drag.mode === 'left';
+    function resizeClips(raw, main, originals, left) {
+      const spt = P.secondsPerTick(app.project());
       const edge = left ? main.start : main.start + length(main), by = snapTo(edge + raw) - edge;
       for (const c of chosen()) {
-        const o = drag.originals.get(c.id), size = length(o), least = Math.min(STEP, size), end = o.start + size;
+        const o = originals.get(c.id), size = length(o), least = Math.min(STEP, size), end = o.start + size;
         let room = Infinity;
         if (o.audio) {
           const used = o.seconds * speedOf(o), whole = samples.buffer(o.audio)?.duration ?? o.from + used;
@@ -752,8 +804,10 @@
         song().loop = to === from ? { ...before } : { on: true, start: Math.min(from, to), end: Math.max(from, to) };
         drawMarkers();
       };
-      ruler.onpointerup = ruler.onpointercancel = () => {
-        ruler.onpointermove = ruler.onpointerup = ruler.onpointercancel = null;
+      const end = () => { ruler.onpointermove = ruler.onpointerup = ruler.onpointercancel = null; };
+      ruler.onpointercancel = () => { end(); if (ranged) app.revert(); };
+      ruler.onpointerup = () => {
+        end();
         if (ranged) return changed();
         setCursor(from);
       };
@@ -765,6 +819,21 @@
       player.seek(cursor);
     }
 
+    function moveCursor(tick) {
+      setCursor(tick);
+      if (cursor > sheetEnd - P.songBarTicks(app.project())) renderTimeline();
+      revealTick(cursor);
+    }
+
+    // One end of the section stays at the start marker, the other one moves. Where both meet, the section is switched off.
+    function extendLoop(way) {
+      const { loop } = song(), far = !loop.on ? cursor : loop.start === cursor ? loop.end : loop.end === cursor ? loop.start : cursor, to = Math.max(0, nextLine(far, way));
+      if (to === far) return;
+      song().loop = to === cursor ? { ...loop, on: false } : { on: true, start: Math.min(cursor, to), end: Math.max(cursor, to) };
+      changedByKey();
+      revealTick(to);
+    }
+
     // ---- Keyboard ----
 
     function keydown(e) {
@@ -774,7 +843,13 @@
         if (action) { e.preventDefault(); action(); }
         return Boolean(action);
       }
-      if (key === 'home' && e.target.type !== 'range') { setCursor(0); return true; }
+      if (key === 'home' && e.target.type !== 'range') { e.preventDefault(); moveCursor(0); return true; }
+      if (e.target === $('song-ruler') && !e.altKey && (key === 'arrowleft' || key === 'arrowright')) {
+        e.preventDefault();
+        const way = key === 'arrowleft' ? -1 : 1;
+        if (e.shiftKey) extendLoop(way); else moveCursor(nextLine(cursor, way));
+        return true;
+      }
       if ((key === 'delete' || key === 'backspace') && selected.size) { TOOLS.remove(); return true; }
       if (!on) return false;
       if (key === 'enter') {
@@ -789,10 +864,19 @@
       e.preventDefault();
       const clip = clipOf(on.dataset.clip), { tracks } = song(), rowOf = (c) => tracks.findIndex((k) => k.id === c.track);
       if (!selected.has(clip.id)) selected = new Set([clip.id]);
+      if (e.shiftKey && step[0]) {
+        const end = clip.start + length(clip), originals = new Map(chosen().map((c) => [c.id, { ...c }]));
+        resizeClips(nextLine(end, step[0]) - end, clip, originals, false);
+        // At the end of an audio file only rounding would change, which is no step to undo.
+        if (chosen().every((c) => Math.abs(length(c) - length(originals.get(c.id))) < 0.01)) for (const c of chosen()) Object.assign(c, originals.get(c.id));
+        changedByKey();
+        clipButton(clip).focus();
+        return true;
+      }
       const clips = chosen(), by = Math.max(step[0] * snapSize(), -Math.min(...clips.map((c) => c.start)));
       const fits = clips.every((c) => tracks[rowOf(c) + step[1]]);
       for (const c of clips) { c.start += by; if (fits) c.track = tracks[rowOf(c) + step[1]].id; }
-      changed();
+      changedByKey();
       clipButton(clip).focus();
       return true;
     }
