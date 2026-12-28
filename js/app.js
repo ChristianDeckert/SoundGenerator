@@ -254,15 +254,21 @@
   }
 
   function renderPatterns() {
+    const focused = $('patterns').contains(document.activeElement);
     keepFocus($('patterns'), () => $('patterns').replaceChildren(...project.patterns.map((p) => {
-      const b = element('button', { textContent: p.name, title: t('{name}. Double-click to rename, right-click for options', { name: p.name }) });
-      const open = () => { project.current = p.id; commit(); renderAll(); };
+      const b = element('button', { className: 'source', textContent: p.name, title: t('{name}. Double-click to rename, right-click for options', { name: p.name }) });
+      const open = () => { project.current = p.id; commit(); renderAll(); $('patterns').querySelector('[aria-pressed=true]').focus(); };
       // The first click redraws the buttons, so a dblclick event would never reach this one.
       b.onclick = (e) => { if (e.detail === 2) renamePattern(p); else open(); };
       b.oncontextmenu = (e) => { e.preventDefault(); open(); openPatternMenu(e.clientX, e.clientY); };
       b.setAttribute('aria-pressed', p.id === project.current);
-      return b;
+      if (p.id !== project.current) return b;
+      const more = element('button', { className: 'more', textContent: '⋯', title: t('Rename, duplicate or delete this pattern'), onclick: () => openBelow(more, openPatternMenu) });
+      more.setAttribute('aria-label', t('Pattern options'));
+      return element('div', { className: 'source-row' }, b, more);
     })));
+    // Copying or deleting a pattern takes the focused button away.
+    if (focused && !$('patterns').contains(document.activeElement)) $('patterns').querySelector('[aria-pressed=true]').focus();
   }
 
   // What a control does, for the line at the bottom. Its tooltip only shows the value and how to change it.
@@ -1148,7 +1154,6 @@
     commit(); renderAll();
   }
   $('pattern-new').onclick = () => { const { meter, steps, bars } = pattern(); addPattern({ meter, steps, bars }); };
-  $('pattern-menu').onclick = (e) => openBelow(e.currentTarget, openPatternMenu);
   function deletePattern() {
     const gone = pattern(), index = project.patterns.indexOf(gone);
     project.patterns.splice(index, 1);

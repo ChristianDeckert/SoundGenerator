@@ -127,6 +127,7 @@ input[type=number]::-webkit-inner-spin-button { appearance: none; }
 
 main { flex: 1; display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 0; }
 .scroller { overflow-x: auto; }
+.rack .scroller { flex: 1; min-width: 0; }
 body:not([data-tab="beat"]) :is(.rack, .editor:not(.loop-editor)), body:not([data-tab="melody"]) :is(.melody, .loop-editor), body:not([data-tab="song"]) .song { display: none; }
 
 /* Recording: only the drum names, the key strip, Record, Play and the tabs stay in use */
@@ -138,13 +139,13 @@ body.locked #tap { display: none; }
 body.locked #song-hint { visibility: hidden; }
 
 /* Beat: the grid */
-#patterns { gap: 4px; }
-#patterns button { min-width: var(--control); max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+#patterns { display: flex; flex-direction: column; gap: 4px; }
+.rack .palette { width: var(--patterns-width); padding-top: 8px; }
 #sound { width: 104px; }
 .sheet { position: relative; min-width: max-content; min-height: 100%; display: flex; flex-direction: column; padding-right: 12px; }
 .ruler, .row, .velocity { display: flex; }
 .head { position: sticky; left: 0; z-index: 2; flex: none; width: var(--head); display: flex; align-items: center; gap: 8px; padding-left: 8px; background: var(--panel); }
-.lane { flex: 1 0 calc(var(--steps) * 25px); max-width: calc(var(--steps) * 64px); display: grid; grid-template-columns: repeat(var(--steps), minmax(0, 1fr)); align-items: center; }
+.lane { flex: 1 0 calc(var(--steps) * 22px); max-width: calc(var(--steps) * 64px); display: grid; grid-template-columns: repeat(var(--steps), minmax(0, 1fr)); align-items: center; }
 .ruler { flex: none; height: 28px; position: sticky; top: 0; z-index: 3; background: var(--panel); }
 .ruler .lane { align-items: stretch; }
 .ruler .lane span { padding: 6px 0 0 5px; font-size: var(--label); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--dim); overflow: hidden; }
@@ -381,13 +382,13 @@ dialog.browse h2 { margin: 0; }
 .song, .melody { display: flex; flex-direction: column; }
 .song-body { position: relative; flex: 1; display: flex; min-height: 0; }
 /* The edge of a panel that can be dragged. It lies over the border and takes no room of its own. */
-.stage { position: relative; }
+.stage { position: relative; display: flex; }
 .resizer { position: relative; z-index: 5; flex: none; width: 8px; margin: 0 -4px; cursor: col-resize; touch-action: none; outline: none; }
 .resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; border-radius: 2px; background: var(--accent); opacity: 0; }
 .resizer:hover::after { opacity: .6; }
 .resizer:is(:focus-visible, .held)::after { opacity: 1; }
 .resizer:is(.rows, .tracks) { position: absolute; top: 0; bottom: 0; margin: 0; }
-.resizer.rows { left: calc(var(--rows-width) - 6px); }
+.resizer.rows { left: calc(var(--patterns-width) + var(--rows-width) - 6px); }
 .resizer.tracks { left: calc(var(--sources-width) + var(--tracks-width) - 6px); }
 .resizer:has(+ #inspector[hidden]) { display: none; }
 .palette { flex: none; width: var(--sources-width); padding: 0 8px 8px; border-right: 1px solid var(--line); overflow-y: auto; }
@@ -577,8 +578,8 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   * { overscroll-behavior-y: none; }
   main { min-height: 0; }
   .rack, .song, .melody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .stage { flex: 1; min-height: 0; display: flex; }
-  .rack .scroller { flex: 1; min-width: 0; overflow: auto; }
+  .stage { flex: 1; min-height: 0; }
+  .rack .scroller { overflow: auto; }
   body.mixing .editor { display: none; }
 }
 @media (max-width: 760px) {
@@ -632,7 +633,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   .crumbs button { height: 44px; border-radius: 22px; }
   .toolbar { padding: 12px; }
   .toolbar .spacer { display: none; }
-  #starter, #sound-anchor, .song #sound-field { flex: 1 0 40%; }
+  #pattern-to-song, #sound-anchor, .song #sound-field { flex: 1 0 40%; }
   #sound { flex: 1; }
   .fold { flex: 1 0 100%; border-radius: 8px; background: var(--header); }
   .fold > summary { display: list-item; list-style-position: inside; min-height: 44px; padding: 13px 14px; font-weight: 600; cursor: pointer; }
@@ -660,13 +661,13 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   #strips .fader, #strips .meter { height: 252px; }
   #strips .title button:not(.icon) { padding: 0 8px; }
   .resizer { display: none; }
-  .song-body { flex-direction: column; }
+  :is(.song-body, .stage) { flex-direction: column; }
   #inspector { position: fixed; inset: auto 0 0; z-index: 8; width: auto; max-height: 45vh; border: 0; border-top: 1px solid var(--hairline); border-radius: 14px 14px 0 0; background: var(--panel); box-shadow: 0 -12px 32px #00000080; overscroll-behavior: contain; }
   #inspector .title { position: sticky; top: -12px; margin: -12px 0 0; padding-top: 12px; background: var(--panel); }
   .song:has(#inspector:not([hidden])) { padding-bottom: 45vh; }
   #loop-tools > * { flex: 1 0 40%; max-width: none; }
   #loop-tools .field select, #loop-tools .field input { flex: 1; min-width: 0; width: auto; }
-  .melody .palette { width: auto; padding: 8px; }
+  :is(.rack, .melody) .palette { width: auto; padding: 8px; }
   #jam-to-song { width: auto; margin: 0; }
   #loop-list { display: flex; }
   .loop-item { margin: 0; }
@@ -674,7 +675,7 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
   #loop-controls { justify-content: space-around; }
   #loop-controls .mixer { width: 64px; height: 44px; }
   .palette { width: auto; display: flex; align-items: center; gap: 4px; padding: 8px; border: 0; border-bottom: 1px solid var(--line); overflow-x: auto; }
-  #sources { flex-direction: row; align-items: center; }
+  :is(#sources, #patterns) { flex-direction: row; align-items: center; }
   #sources h3 { margin: 0 4px; }
   .palette .add { width: auto; margin: 0; }
   .song-sheet { --track-head: 124px; }

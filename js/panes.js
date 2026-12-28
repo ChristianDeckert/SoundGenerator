@@ -3,6 +3,7 @@
 
   // Panels whose width the user can change. variable: the CSS width. room: what has to stay free next to all panels of the same tab.
   const PANES = {
+    patterns: { tab: 'beat', variable: '--patterns-width', home: 184, min: 130, max: 460 },
     rows: { tab: 'beat', variable: '--rows-width', home: 336, min: 296, max: 560 },
     loops: { tab: 'melody', variable: '--loops-width', home: 248, min: 150, max: 460 },
     sources: { tab: 'song', variable: '--sources-width', home: 224, min: 130, max: 460 },
