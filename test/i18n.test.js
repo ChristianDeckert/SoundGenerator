@@ -8,6 +8,7 @@ const { INSTRUMENTS } = require('../js/engine.js');
 const M = require('../js/melody.js');
 const { TAGS } = require('../js/beats.js');
 const { BLOCK_EFFECTS } = require('../js/blockfx.js');
+const { SETTINGS } = require('../js/audioedit.js');
 
 const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 const missing = (texts) => [...new Set(texts)].filter((x) => !Object.hasOwn(DE, x));
@@ -19,6 +20,7 @@ test('every text used by the code has a German version', () => {
   });
   assert.ok(texts.length > 100);
   assert.deepEqual(missing(texts), []);
+  assert.deepEqual(missing(Object.values(SETTINGS).flatMap((x) => [x.name, x.hint])), []);
   assert.deepEqual(missing(Object.values(BLOCK_EFFECTS).flatMap((e) => [e.name, e.hint, ...Object.values(e.settings).flatMap((x) => [x.name, x.hint])])), []);
   assert.deepEqual(missing([...Object.values(INSTRUMENTS), ...Object.values(P.STEPS), ...P.STARTERS].map((x) => x.name)), []);
   assert.deepEqual(missing(Object.values(INSTRUMENTS).map((i) => i.category)), []);

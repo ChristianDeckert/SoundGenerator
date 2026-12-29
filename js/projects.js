@@ -26,6 +26,9 @@
     const confirmRemoval = (name, text = t('This cannot be undone.')) => agreed(t('Delete {name}?', { name }), text, t('Delete'));
     return {
       confirmRemoval,
+      // For patterns and loops. blocks: how many places in the song go with it.
+      confirmDeletion: (name, blocks) => confirmRemoval(name, blocks ? t('Its blocks in the song are deleted too ({n}). Undo brings everything back.', { n: blocks }) : t('Undo brings it back.')),
+      confirmLeaving: (name) => confirm(element, t('Save changes to {name}?', { name }), t('Otherwise you lose what you have not saved.'), [['cancel', t('Cancel')], ['drop', t("Don't save")], ['save', t('Save')]]),
       confirmClearing: (name, text) => agreed(t('Clear {name}?', { name }), text, t('Clear')),
       own: (kind) => shelf.list(kind),
       get: (id) => shelf.get(id),

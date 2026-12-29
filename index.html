@@ -130,7 +130,7 @@
       <aside id="inspector" aria-label="Selected block" hidden>
         <div class="title"><h2 id="block-name"></h2><button id="block-close" class="quiet" aria-label="Close" title="Close and select nothing (Esc)">×</button></div>
         <p id="block-info"></p>
-        <div class="tiles"><button data-song="edit" data-hint="Open the beat or loop of this block">Edit</button><button data-song="repeat" data-hint="Put a copy right behind the selected blocks">Repeat</button><button data-song="split" data-hint="Cut the selected blocks in two at the start marker">Split</button><button data-song="copy" data-hint="Remember the selected blocks, so you can paste them">Copy</button><button data-song="remove" data-hint="Delete the selected blocks. Undo brings them back">Delete</button></div>
+        <div class="tiles"><button data-song="edit" data-hint="Open the beat, loop or recording of this block">Edit</button><button data-song="repeat" data-hint="Put a copy right behind the selected blocks">Repeat</button><button data-song="split" data-hint="Cut the selected blocks in two at the start marker">Split</button><button data-song="copy" data-hint="Remember the selected blocks, so you can paste them">Copy</button><button data-song="remove" data-hint="Delete the selected blocks. Undo brings them back">Delete</button></div>
         <div id="block-audio" class="adjust" hidden></div>
         <h3>Block effects</h3>
         <div class="tiles" id="block-effects"></div>
@@ -183,13 +183,24 @@
   <div id="shortcuts"></div>
   <p class="legal"><span>© 2026 Christian Deckert</span> <a href="https://github.com/ChristianDeckert/SoundGenerator/blob/main/LICENSE.md">Free for noncommercial use</a> <a href="https://github.com/ChristianDeckert/SoundGenerator">Source on GitHub</a></p>
 </dialog>
+<dialog id="editor-dialog" aria-labelledby="editor-title">
+  <header class="dialog-head"><h2 id="editor-title">Edit audio</h2><button class="shut quiet icon" title="Close" aria-label="Close">×</button></header>
+  <label class="stacked">Name <input id="editor-name" maxlength="40" autocomplete="off"></label>
+  <div class="editor-bar"><button id="editor-play" class="primary" aria-pressed="false" title="Play or stop (Space)">Play</button><output id="editor-time"></output><button id="editor-undo" title="Undo">Undo</button><button id="editor-redo" title="Redo">Redo</button><label class="editor-zoom">Zoom <input type="range" id="editor-zoom" min="0" max="1" step="0.01" value="0"></label></div>
+  <canvas id="editor-wave" tabindex="0" role="slider" aria-label="Position in the recording" aria-valuemin="0" title="Drag: select a part. Drag the two handles: new start and end. Click: play from here"></canvas>
+  <canvas id="editor-overview" aria-hidden="true"></canvas>
+  <div class="editor-part"><p id="editor-part"></p><div class="group"><button data-part="keep" title="Remove everything before and behind the selected part">Keep only this</button><button data-part="cut" title="Remove the selected part and close the gap (Delete key)">Cut out</button><button data-part="silence" title="Make the selected part silent. Everything else keeps its time">Silence</button><button data-part="restore" title="Bring back what was cut out or changed in the selected part">Restore</button></div><div id="editor-level" class="adjust"></div></div>
+  <div id="editor-settings" class="adjust"><button id="editor-loudest" title="Raise the volume until the loudest moment just fits">As loud as possible</button></div>
+  <p id="editor-note"></p>
+  <div class="editor-end"><p id="editor-status" role="status"></p><div class="dialog-end"><button id="editor-reset" class="quiet" title="Take back all changes to the sound">Back to the original</button><button id="editor-copy" title="Keep the recording as it is and save the result as a new one">Save as copy</button><button id="editor-save" class="primary">Save</button></div></div>
+</dialog>
 <dialog id="library-dialog" aria-labelledby="library-title">
   <header class="dialog-head"><h2 id="library-title">Sample library</h2><button class="shut quiet icon" title="Close" aria-label="Close">×</button></header>
   <div class="library-top"><input type="search" id="library-search" autofocus placeholder="Search" aria-label="Search"><button id="library-import" title="Import audio file (WAV, MP3)">Own file</button><button id="library-record" title="Sing or play along and keep it here (V)">Record vocals</button></div>
   <div class="group" id="library-categories" role="group" aria-label="Categories"></div>
   <div id="library-list"></div>
   <p id="library-empty" hidden>No sound matches this search.</p>
-  <div class="dialog-end"><p id="library-status" role="status"></p><button id="library-options" class="quiet icon" aria-haspopup="menu" aria-label="Options" title="Rename, save as WAV or delete this recording">⋯</button><button id="library-use" class="primary"></button></div>
+  <div class="dialog-end"><p id="library-status" role="status"></p><button id="library-edit" title="Trim this recording or change its volume and sound">Edit</button><button id="library-options" class="quiet icon" aria-haspopup="menu" aria-label="Options" title="Rename, save as WAV or delete this recording">⋯</button><button id="library-use" class="primary"></button></div>
 </dialog>
 <dialog id="projects-dialog" aria-labelledby="projects-title">
   <header class="dialog-head"><h2 id="projects-title">My projects</h2><button class="shut quiet icon" title="Close" aria-label="Close">×</button></header>
@@ -285,6 +296,7 @@
 <script src="js/guitarsettings.js"></script>
 <script src="js/melody.js"></script>
 <script src="js/blockfx.js"></script>
+<script src="js/audioedit.js"></script>
 <script src="js/project.js"></script>
 <script src="js/demosongs.js"></script>
 <script src="js/demo.js"></script>
@@ -305,6 +317,7 @@
 <script src="js/search.js"></script>
 <script src="js/listkeys.js"></script>
 <script src="js/library.js"></script>
+<script src="js/editor.js"></script>
 <script src="js/shelf.js"></script>
 <script src="js/projects.js"></script>
 <script src="js/beatpicker.js"></script>

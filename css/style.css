@@ -653,6 +653,28 @@ dialog button, dialog select, dialog input:not([type=checkbox]) { height: 40px; 
 #shortcuts kbd { margin: 0; padding: 3px 7px; border-radius: 5px; background: var(--well); opacity: 1; }
 .legal { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 16px; font-size: var(--label); color: var(--dim); }
 
+#editor-dialog { width: min(960px, calc(100vw - 24px)); }
+#editor-dialog[open] { display: flex; flex-direction: column; gap: var(--s3); }
+#editor-dialog > * { flex: none; }
+#editor-name { padding: 0 12px; background: var(--well); border: 1px solid var(--hairline); border-radius: var(--round); }
+.editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
+#editor-play { min-width: 96px; }
+#editor-time { margin-right: auto; padding: 0 var(--s1); font-size: var(--heading); font-weight: 600; font-variant-numeric: tabular-nums; }
+.editor-zoom { display: flex; align-items: center; gap: var(--s2); font-weight: 500; color: var(--soft); }
+#editor-wave { width: 100%; height: 170px; border-radius: var(--round); background: var(--well); touch-action: pan-y; }
+#editor-overview { width: 100%; height: 28px; border-radius: var(--round-s); background: var(--well); touch-action: pan-y; cursor: grab; }
+.editor-part { display: grid; grid-template-columns: minmax(0, 1fr) 220px; align-items: center; gap: var(--s2) var(--s4); padding: var(--s3); border-radius: var(--round); background: var(--well); }
+#editor-part { grid-column: 1 / -1; font-weight: 600; }
+.editor-part .group { display: flex; flex-wrap: wrap; gap: var(--s1); }
+#editor-settings { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s2) var(--s6); }
+#editor-loudest { align-self: end; }
+#editor-note { color: var(--dim); }
+/* Stays in view while the window scrolls. */
+.editor-end { position: sticky; bottom: calc(-1 * var(--s6)); z-index: 1; margin: 0 calc(-1 * var(--s6)) calc(-1 * var(--s6)); padding: var(--s3) var(--s6) var(--s4); border-top: 1px solid var(--hairline); background: var(--panel); }
+#editor-status:not(:empty) { margin-bottom: var(--s2); font-weight: 600; }
+#editor-dialog .dialog-end { flex-wrap: wrap; margin: 0; }
+#editor-reset { margin-right: auto; }
+
 #library-dialog { width: min(760px, calc(100vw - 24px)); }
 #library-dialog[open] { display: flex; flex-direction: column; gap: 12px; height: min(640px, calc(100vh - 24px)); }
 #library-dialog .dialog-end { margin: 0; }
@@ -777,6 +799,10 @@ input[type=search] { flex: none; min-width: 0; height: var(--control); padding: 
   #start-over { width: 44px; height: 48px; justify-content: center; }
   dialog button, dialog select, dialog input:not([type=checkbox]), #loop-search { height: 44px; }
   dialog .shut { width: 44px; }
+  .editor-part { grid-template-columns: minmax(0, 1fr); }
+  .editor-part .group button { flex: 1 0 40%; }
+  #editor-wave { height: 130px; }
+  #editor-overview { height: 44px; }
   .field input[type=range], .controls input[type=range] { height: 44px; }
   .finish { justify-content: flex-end; }
   .crumbs button { height: 44px; border-radius: 22px; }

@@ -6,7 +6,9 @@
   const { NEUTRAL_STRIP, NEUTRAL_CHANNEL, SHARED, DELAY_TICKS } = (node ? require('./effects.js').createEffects : root.createEffects)(SR);
   const M = node ? require('./melody.js') : root.DrumMelody;
   const { t } = node ? require('./i18n.js') : root.DrumText;
-  const { BLOCK_EFFECTS, validSettings } = node ? require('./blockfx.js') : root.DrumBlockEffects;
+  const { BLOCK_EFFECTS, validSettings, speedOf, isReversed } = node ? require('./blockfx.js') : root.DrumBlockEffects;
+
+  const { valid: validEdit, moveBlock } = node ? require('./audioedit.js') : root.DrumAudioEdit;
 
   const PPQ = 96;
   const Q = PPQ, E = PPQ / 2;
@@ -83,7 +85,8 @@
   const isSample = (row) => row.instrument === 'sample';
   const infoOf = (row) => (isSample(row) ? { name: row.name } : INSTRUMENTS[row.instrument]);
   const rowSamples = (project) => new Set(project.rows.filter(isSample).map((r) => r.sample));
-  const samplesIn = (project) => new Set([...rowSamples(project), ...project.song.audio.map((a) => a.id)]);
+  // Edited audio has the result as `id`, and in `edit` the changes and the `source` they were made to.
+  const samplesIn = (project) => new Set([...rowSamples(project), ...project.song.audio.flatMap((a) => (a.edit ? [a.id, a.edit.source] : [a.id]))]);
 
   // Imported audio does not belong to a reference sound, so its settings stay when that changes.
   const tweakKey = (project, row) => (isSample(row) ? 'sample' : project.sound);
@@ -205,7 +208,7 @@
   }
   const isUntouched = (project) => sameContent(project, newProject(project.kits));
 
-  const namesOfAudio = (project, ids) => [...new Set([...project.rows.filter((r) => ids.includes(r.sample)), ...project.song.audio.filter((a) => ids.includes(a.id))].map((x) => x.name))];
+  const namesOfAudio = (project, ids) => [...new Set([...project.rows.filter((r) => ids.includes(r.sample)), ...project.song.audio.filter((a) => ids.includes(a.id) || ids.includes(a.edit?.source))].map((x) => x.name))];
 
   // Loops for piano, guitar, strings, bass and synths. They take over the key and chords of `like`, so they fit together.
   function newLoop(project, starter, like = null) {
@@ -372,6 +375,23 @@
     if (ms) clip.timing = { ms, late }; else delete clip.timing;
   }
 
+  // The block after a change to its audio, or null when nothing of it is left. Its words stay at their place in the song. old, shown, next: see moveBlock.
+  function editedBlock(project, clip, old, shown, next) {
+    const speed = speedOf(clip), place = moveBlock({ from: clip.from, to: clip.from + clip.seconds * speed }, old, shown, next);
+    if (!place) return null;
+    const spt = secondsPerTick(project), start = clip.start + (isReversed(clip) ? -place.last : place.first) / speed / spt, early = Math.max(0, -start) * spt * speed;
+    const seconds = (place.to - place.from - early) / speed;
+    return seconds < 0.001 ? null : { ...clip, start: Math.max(0, start), from: place.from + (isReversed(clip) ? 0 : early), seconds };
+  }
+
+  // Puts changed audio into the song, in place of the one with `id`. audio: its new entry. Returns how many blocks disappeared.
+  function replaceAudio(project, id, audio, shown, next) {
+    const { song } = project, old = song.audio.find((a) => a.id === id), before = song.clips.length;
+    song.clips = song.clips.flatMap((c) => { const block = c.audio === id ? editedBlock(project, c, old.edit ?? null, shown, next) : c; return block ? [block === c ? c : { ...block, audio: audio.id }] : []; });
+    song.audio = song.audio.map((a) => (a === old ? audio : a));
+    return before - song.clips.length;
+  }
+
   const songAudio = (project, wanted = () => true) => project.song.clips.filter((c) => c.audio && wanted(c)).map((clip) => ({ clip, track: trackPlays(project, clip.track) })).filter((c) => c.track);
 
   // One entry for each time a loop is played. `from` is where it starts inside the loop. `length` is set when the block ends before the loop does.
@@ -512,7 +532,7 @@
     check(song && Object.hasOwn(METERS, song.meter) && song.loop && typeof song.loop.on === 'boolean' && within(song.loop.start, 0, 1e7) && within(song.loop.end, song.loop.start + 1, 1e7), 'song settings');
     check(texts(song.tracks, 'id', 'name', 'color') && song.tracks.length > 0 && song.tracks.every((k) => /^#[0-9a-f]{6}$/i.test(k.color) && within(k.volume, 0, 1.5) && typeof k.muted === 'boolean' && Number.isInteger(k.mixer) && within(k.mixer, 1, 99)), 'song tracks');
     const tracks = new Set(song.tracks.map((k) => k.id)), patterns = new Set(p.patterns.map((k) => k.id)), loops = new Set(p.loops.map((k) => k.id));
-    check(texts(song.audio, 'id', 'name') && (song.solo === null || tracks.has(song.solo)), 'song audio');
+    check(texts(song.audio, 'id', 'name') && song.audio.every((a) => a.edit === undefined || (validEdit(a.edit) && typeof a.edit.source === 'string')) && (song.solo === null || tracks.has(song.solo)), 'song audio');
     const audio = samplesIn(p), fadeOk = (f) => f === undefined || (f !== null && within(f.size, 0, 1e7) && Object.hasOwn(FADE_CURVES, f.curve));
     const effectsOk = (list) => list === undefined || (Array.isArray(list) && list.length > 0 && new Set(list).size === list.length && list.every((e) => typeof e === 'string' && Object.hasOwn(BLOCK_EFFECTS, e)));
     check(texts(song.clips, 'id', 'track') && song.clips.every((c) => tracks.has(c.track) && within(c.start, 0, 1e7) && fadeOk(c.fadeIn) && fadeOk(c.fadeOut) && effectsOk(c.effects) && (c.settings === undefined || validSettings(c.settings)) && (c.pattern || c.loop
@@ -524,7 +544,7 @@
   const ROW_KEYS = 'asdfghjkl', SELECTED_KEY = 'b';
   const rowOfKey = (project, key, selected) => project.rows.find((row, i) => (key === SELECTED_KEY ? row.id === selected : key === ROW_KEYS[i]));
 
-  const api = { heardNotes, heardIn, ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, soundAlone, soundFrom, stripOfKept, addKeptBeat, keptLoop, EFFECTS, NEUTRAL_EFFECTS, effectsOf, usersOf, freeLoopMixer, clearLeftover, ownChannel, putSound, contentOf, audioLevel, shiftAudio, sameContent, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, addTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
+  const api = { editedBlock, replaceAudio, heardNotes, heardIn, ROW_KEYS, SELECTED_KEY, rowOfKey, uniqueName, rowsWithSteps, beatAlone, loopAlone, soundAlone, soundFrom, stripOfKept, addKeptBeat, keptLoop, EFFECTS, NEUTRAL_EFFECTS, effectsOf, usersOf, freeLoopMixer, clearLeftover, ownChannel, putSound, contentOf, audioLevel, shiftAudio, sameContent, isUntouched, namesOfAudio, PPQ, METERS, STEPS, STARTERS, DEFAULT_VELOCITY, newId, stepTicks, barTicks, patternTicks, allowsTriplets, gridOf, newRow, newSampleRow, isSample, infoOf, rowSamples, samplesIn, stripOf, newTrack, addTrack, trackPlays, TRACK_COLORS, patternOf, clipTicks, songTicks, songBarTicks, fadeSize, envelopeOf, gainAt, songEvents, songAudio, songLoops, loopNotes, jamOf, jamPasses, loopPasses, loopTicks, loopSwing, meterTicks, loopOf, sourceTicks, newLoop, writeLoop, songPosition, positionIn, beatsIn, tweakKey, newPattern, addStarter, newProject, snap, snapPattern, audible, events, swingTicks, secondsPerTick, soundOf, validate };
   if (node) module.exports = api;
   else root.DrumProject = api;
 })(typeof self !== 'undefined' ? self : globalThis);

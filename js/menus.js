@@ -97,6 +97,8 @@
       // Some browsers focus the dropdown only after its list has closed.
       setTimeout(() => { if (document.activeElement === el) el.blur(); });
     }, true);
+    // A window with unsaved changes can refuse and ask first.
+    const leave = (dialog) => { if (dialog.dispatchEvent(new Event('leave', { cancelable: true }))) dialog.close(); };
     // Escape closes the topmost menu or window, one per press. The browser never gets it: it would also leave full screen or empty a search field.
     window.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape' || e.isComposing) return;
@@ -104,7 +106,7 @@
       e.stopPropagation();
       if (e.repeat) return;
       if (!$('menu').hidden) dismissMenu();
-      else if (document.querySelector('dialog[open]')) document.querySelector('dialog[open]').close();
+      else if (document.querySelector('dialog[open]')) leave(document.querySelector('dialog[open]'));
       else if (app.tab() === 'song' && !app.recorder.active) app.deselectBlocks();
     }, true);
     // Windows with a × also close with a press outside. Questions and names wait for an answer.
@@ -112,9 +114,11 @@
       const dialog = shut.closest('dialog');
       const outside = (e) => { const b = dialog.getBoundingClientRect(); return e.target === dialog && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom); };
       let pressed = false;
-      shut.onclick = () => dialog.close();
+      shut.onclick = () => leave(dialog);
+      // The back gesture of a phone.
+      dialog.addEventListener('cancel', (e) => { if (e.target === dialog) { e.preventDefault(); leave(dialog); } });
       dialog.addEventListener('pointerdown', (e) => { pressed = outside(e); });
-      dialog.addEventListener('click', (e) => { if (pressed && outside(e)) dialog.close(); pressed = false; });
+      dialog.addEventListener('click', (e) => { if (pressed && outside(e)) leave(dialog); pressed = false; });
     }
 
     return { openMenu, openBelow, closeMenu, askName };

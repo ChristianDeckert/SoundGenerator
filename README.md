@@ -39,6 +39,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Block panel:** select a block, and a panel at the right shows where it is, its actions, effects and fades
 - **Block effects:** reverse, slow, stutter, chop, tape stop, opening or closing filter, telephone and lo-fi for any block in the song, also combined, with sliders for speed, rhythm, depth and more. A filter can also move once over several blocks MIDI files contain the notes without these effects
 - **Vocals:** the record button in Song, or V anywhere, records your voice while the music plays. In Song the take lands on the timeline. All takes are kept in the sample library under Recordings, on this browser only, and can be added to a song, renamed or saved as WAV. The microphone settings have a volume boost and a timing correction of up to a second; both can also be changed later for each recording in the song
+- **Edit audio:** trim a recording, cut parts out, silence them or give them their own volume; change volume, fades, bass and treble, and remove rumble or noise in the pauses. The original is always kept, so everything can be adjusted or taken back later. Open it with **Edit** in the sample library, or with a double-click on an audio block in the song, where it also works for your own WAV and MP3 files
 - **Recording:** one button (R) for everything. In Beat you play sounds into the pattern, in Melody notes into the open loop, and in Song your microphone onto the timeline (up to 10 minutes). It counts in one bar, the metronome keeps ticking, and what you played repeats. When you play again in the next round, that round replaces the one before, so you can keep trying until it fits (switch this off in the options to add up rounds instead). **Start over** throws the take away and counts in again. One undo removes the whole take. The arrow next to the button has the options, including a level test and a timing correction for the microphone. Recordings stay on your computer
 - **Mixer:** the effects of the selected sound or loop beside its sound settings, and all channels in a panel (M), which in the song shows what belongs to the selected block: three-band EQ, drive, compressor and volume for every mixer number and the whole mix, plus a limiter. When several things share a mixer number, the effects say what else they change, and **Separate** gives a loop its own
 - **Reverb and delay:** shared by all channels, with a knob on each for how much goes in. The delay follows the tempo
@@ -121,6 +122,7 @@ node tools/build-library.js
 | `js/shelf.js`, `js/projects.js` | Stores and manages saved projects and favorites |
 | `js/beatpicker.js` | List of starter beats with filters and preview |
 | `js/recordings.js` | Stores recorded vocals in the browser |
+| `js/audioedit.js`, `js/editor.js` | Changes to a recording and the window for them |
 | `js/recorder.js`, `js/mic.js` | Record button, microphone and its settings |
 | `js/blockfx.js`, `js/blocks.js` | Effects of song blocks and their rendering |
 | `js/demosongs.js`, `js/demo.js` | The example songs as data, and what builds projects from them |

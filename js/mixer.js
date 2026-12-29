@@ -152,7 +152,7 @@
       const box = pane(title, element('p', { textContent: note }));
       box.classList.add('chosen');
       box.firstChild.firstChild.title = title;
-      if (single && !clip.audio) box.append(element('button', { textContent: patterns.length ? t('Edit pattern') : t('Edit loop'), onclick: () => app.editSource(clip) }));
+      if (single && (!clip.audio || clips.length === 1)) box.append(element('button', { textContent: clip.audio ? t('Edit audio') : patterns.length ? t('Edit pattern') : t('Edit loop'), onclick: () => app.editSource(clip) }));
       box.append(element('button', { textContent: t('Show all channels'), title: t('Select nothing and show the whole mixer (Esc)'), onclick: app.deselectBlocks }));
       return box;
     }

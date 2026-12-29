@@ -92,16 +92,15 @@
       commit(); app.renderAll();
     }
     $('pattern-new').onclick = () => { const { meter, steps, bars } = pattern(); addPattern({ meter, steps, bars }); };
-    function deletePattern() {
-      const gone = pattern(), index = project().patterns.indexOf(gone);
+    const deletePattern = guarded(async () => {
+      const gone = pattern(), index = project().patterns.indexOf(gone), removed = project().song.clips.filter((c) => c.pattern === gone.id).length;
+      if (!(await app.favorites.confirmDeletion(gone.name, removed))) return;
       project().patterns.splice(index, 1);
       project().current = (project().patterns[index] ?? project().patterns[index - 1]).id;
-      const blocks = project().song.clips.length;
       project().song.clips = project().song.clips.filter((c) => c.pattern !== gone.id);
-      const removed = blocks - project().song.clips.length;
       commit(); app.renderAll();
       report(removed ? t('Deleted pattern {name} and its {n} blocks in the song. Undo brings them back', { name: gone.name, n: removed }) : t('Deleted pattern {name}. Undo brings it back', { name: gone.name }));
-    }
+    });
     const saveBeat = guarded(async (p) => {
       if (!P.rowsWithSteps(project(), p).length) { report(t('This beat is still empty'), true); return; }
       const item = await app.favorites.save('beat', p.name.length > 2 ? p.name : t('My beat'), P.beatAlone(project(), p));

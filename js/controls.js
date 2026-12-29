@@ -87,6 +87,19 @@
       return box;
     }
 
+    // A labelled slider. apply: while it moves. done: when it is let go.
+    function adjuster({ name, hint, min, max, step, value, show, owner, snap }, apply, done) {
+      const input = element('input', { type: 'range', min, max, step }), marked = homing(input, snap), text = element('b');
+      setHome(input, value);
+      input.setAttribute('aria-label', `${owner}, ${t(name)}`);
+      const draw = (v) => { input.value = v; text.textContent = show(v); input.setAttribute('aria-valuetext', text.textContent); };
+      input.oninput = () => { const v = Number(input.value); apply(v); draw(v); };
+      input.onchange = () => done();
+      const label = element('label', { title: t('Double-click to reset') }, element('span', { textContent: t(name) }, text), marked);
+      explain(label, t(name), t(hint));
+      return { label, draw };
+    }
+
     function knob(target, field, label, { min, max, neutral, show, owner, hint, log = false, step = 0.01 }) {
       const el = element('div', { className: 'knob', tabIndex: 0 }, element('i'));
       explain(el, label, hint);
@@ -185,7 +198,7 @@
       return !e.shiftKey && Math.abs(v - normal) <= SNAP * 127 ? normal : v;
     }
 
-    return { percent, explain, setHome, homing, knob, panKnob, volumeKnob, mixerBox, toggleMute, toggleSolo, listenEntries, pressedTwice, levelAt };
+    return { percent, explain, setHome, homing, adjuster, knob, panKnob, volumeKnob, mixerBox, toggleMute, toggleSolo, listenEntries, pressedTwice, levelAt };
   }
 
   root.createControls = createControls;

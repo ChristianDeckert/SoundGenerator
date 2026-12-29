@@ -21,7 +21,7 @@
   // unsaved: why the browser does not keep the project at the moment. It joins every other message, or one about success would hide it.
   let fading = null, standing = '', unsaved = '';
   // An open window covers the page, so each has a line of its own.
-  const STATUS_LINES = ['status', 'export-status', 'library-status', 'mic-status', 'projects-hint'];
+  const STATUS_LINES = ['status', 'export-status', 'library-status', 'mic-status', 'editor-status', 'projects-hint'];
   const restingText = (id) => ({ status: standing, 'projects-hint': t('Saved in this browser only. Use Save as file for a backup') })[id] ?? '';
   function report(message, isError = false) {
     if (unsaved && message !== unsaved) { message = [message, unsaved].filter(Boolean).join('. '); isError = true; }
@@ -554,6 +554,7 @@
     editLoop(id) { project.loop = id; commit(); openTab('melody'); },
     get songView() { return songView; }, get loopView() { return loopView; }, get mic() { return mic; }, get recorder() { return recorder; },
     get openLibrary() { return openLibrary; }, get recordings() { return recordings; }, get favorites() { return favorites; },
+    wavOfChannels: (channels) => wavOfChannels(channels), editAudio: (options) => openEditor(options),
     preferences, savePreferences, hold, phone, hasAudio, missing, pattern, toggleRecord, showPlaying, stopPlaying, keepFocus, showHistory,
     tab: () => tab, scope: () => scope, loop: () => loopView.current(), velocity: () => beatView.velocity(),
     paint: (row, tick) => beatView.paint(row, tick),
@@ -661,6 +662,9 @@
       [t('Repeat blocks'), `${mod} D`], [t('Copy or paste blocks'), `${mod} C`, `${mod} V`], [t('Select all blocks'), `${mod} A`], [t('Delete blocks'), t('Delete key')],
       [t('Move the selected blocks'), '←', '→', '↑', '↓'], [t('Change the length of the selected blocks'), '⇧ ←', '⇧ →'], [t('Loop a section'), t('Drag in the ruler')], [t('Move the start marker'), t('In the ruler'), '←', '→'], [t('Set the loop section'), t('In the ruler'), '⇧ ←', '⇧ →'], [t('Back to the start'), t('Home key')],
     ]],
+    [t('Edit audio'), [
+      [t('Play or stop'), t('Space')], [t('Select a part'), t('Drag'), '⇧ ←', '⇧ →'], [t('Select everything'), `${mod} A`], [t('Cut out the selected part'), t('Delete key')],
+    ]],
     [t('Sample library'), [
       [t('Next or previous sound'), '←', '→', '↑', '↓'], [t('Play the sound again'), t('Space')], [t('Add the sound'), t('Enter')],
     ]],
@@ -729,7 +733,26 @@
   self.DrumPanes.createPanes({ preferences, savePreferences, redraw() { if (tab === 'beat') beatView.drawWave(); else if (tab === 'melody') loopView.renderRoll(); } });
 
   const recordings = self.createRecordings();
-  const openLibrary = self.createLibrary({ element, guarded, recordings, locale, stopPlaying, record: () => toggleRecord(true), optionsOf: openRecordingMenu });
+  const openLibrary = self.createLibrary({ element, guarded, recordings, locale, stopPlaying, record: () => toggleRecord(true), optionsOf: openRecordingMenu, edit: guarded(editRecording) });
+  const wavOfChannels = ([left, right]) => self.encodeWav24({ ...(right ? { left, right } : { mono: left }), sampleRate: SR });
+  // done: gets the id of the recording that was saved.
+  async function editRecording(item, done) {
+    const bytes = await recordings.original(item);
+    if (!bytes) throw new Error(t('{name} could not be loaded from the library', { name: item.name }));
+    const buffer = await new OfflineAudioContext(1, 1, SR).decodeAudioData(bytes.slice(0));
+    const nameFor = (name, id) => P.uniqueName(name, recordings.list().filter((r) => r.id !== id));
+    const store = async (keep, target, { edit, channels }) => {
+      const { edit: _, ...rest } = target, next = { ...rest, seconds: channels[0].length / SR, ...(edit && { edit }) };
+      const stored = await recordings[keep](next, edit ? wavOfChannels(channels) : bytes, edit && bytes);
+      done(next.id);
+      return stored ? t('{name} is saved. Click it to listen', { name: next.name }) : [t('{name} works until you close this page, because the browser could not store it. Save it as WAV with the button ⋯', { name: next.name }), true];
+    };
+    openEditor({
+      name: item.name, buffer, edit: item.edit, note: t('Songs that already use this recording keep their own copy. To change it there, edit the block in Song'),
+      save: (result) => store('change', { ...item, name: nameFor(result.name, item.id) }, result),
+      copy: (result) => store('put', { ...item, id: P.newId('v'), name: nameFor(result.name), saved: Date.now() }, result),
+    });
+  }
   function openRecordingMenu(button, item, refresh) {
     const then = (action) => guarded(async () => { await action(); refresh(); });
     openBelow(button, (x, y) => openMenu([
@@ -747,6 +770,7 @@
   const projects = self.createProjects({ element, guarded, report, shelf, favorites, samples, recorder: () => recorder, askName, openMenu, openBelow, getProject: () => project, adopt, become, openTab, saveAsFile, chooseFile: () => $('file').click() });
   const openBeats = self.createBeatPicker({ element, guarded, player, showPlaying, favorites, loadAudio, getProject: () => project, add: (starter) => beatView.addBeat(starter), stopPlaying });
   $('starter').onclick = guarded(async () => { await recorder.finish(); openBeats(); });
+  const openEditor = self.createAudioEditor(app);
   const mic = self.createMicrophone(app);
   recorder = self.createRecorder(app);
   beatView = self.createBeatView(app);

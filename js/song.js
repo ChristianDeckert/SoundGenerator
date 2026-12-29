@@ -5,6 +5,7 @@
   const { dragToSort, sortWithKeys, sortEntries, moveBy } = root.DrumSorting;
   const { t } = root.DrumText;
   const { BLOCK_EFFECTS, toggleEffect, settingOf, sharedSweep, speedOf, isReversed } = root.DrumBlockEffects;
+  const { toOriginal, fresh } = root.DrumAudioEdit;
   const $ = (id) => document.getElementById(id);
   const BEAT = P.PPQ, STEP = P.PPQ / 4;
   const EXTRA_BARS = 8, MIN_BARS = 32;
@@ -59,7 +60,7 @@
     const effectNames = (clip) => (clip.effects ?? []).map((e) => t(BLOCK_EFFECTS[e].name)).join(', ');
     const sourcesOf = (kind) => ({ pattern: () => app.project().patterns, loop: () => app.project().loops, audio: library })[kind]();
     const placeText = (tick) => { const at = P.songPosition(app.project(), tick); return t('Bar {bar}', { bar: at.beat === 1 && at.step === 1 ? at.bar : `${at.bar}.${at.beat}.${at.step}` }); };
-    const edit = (clip) => (clip.pattern ? app.editPattern(clip.pattern) : app.editLoop(clip.loop));
+    const edit = (clip) => (clip.pattern ? app.editPattern(clip.pattern) : clip.loop ? app.editLoop(clip.loop) : editAudio(clip.audio));
     const isBrush = (kind, id) => brush?.kind === kind && brush.id === id;
 
     // Audio on drum rows can be placed on the timeline too.
@@ -83,12 +84,12 @@
       const item = (kind, id, name, menu, icon) => {
         const b = element('button', { className: `source ${kind}`, textContent: name, title: name });
         if (icon) b.dataset.icon = icon;
-        b.dataset.hint = t(kind === 'audio' ? 'Click it, then click on a track. Or drag it there' : 'Click it, then click on a track. Or drag it there. Double-click to edit it');
+        b.dataset.hint = t('Click it, then click on a track. Or drag it there. Double-click to edit it');
         b.dataset.source = id;
         b.setAttribute('aria-pressed', isBrush(kind, id));
         b.onpointerdown = (e) => startPaletteDrag(e, { kind, id });
         b.onclick = (e) => {
-          if (e.detail === 2 && kind !== 'audio' && !app.phone.matches) return edit({ [kind]: id });
+          if (e.detail === 2 && !app.phone.matches) return edit({ [kind]: id });
           brush = { kind, id };
           renderPalette();
           $('sources').querySelector('[aria-pressed=true]').focus();
@@ -116,6 +117,7 @@
         ], INSTRUMENTS[l.instrument].family)),
         element('h3', { textContent: t('Audio') }),
         ...library().map((a) => item('audio', a.id, a.name, a.fromRow ? [[t('Used by a beat row'), null]] : [
+          [t('Edit audio'), () => edit({ audio: a.id })],
           [t('Rename'), async () => { const name = await app.askName(t('Rename audio'), a.name); if (name) { a.name = name; commit(); render(); } }],
           [t('Remove from song'), () => removeAudio(a)],
         ]))));
@@ -390,6 +392,37 @@
       if (kind === 'audio' && !song().audio.some((a) => a.id === id)) song().audio.push({ id, name: audioName(id) });
     }
 
+    // Changes the audio of this song. The library keeps its own copy.
+    const editAudio = app.guarded(async (id) => {
+      const audio = song().audio.find((a) => a.id === id);
+      if (!audio) return report(t('This sound belongs to a beat row. Place it in the song first'), true);
+      await app.recorder.finish();
+      const buffer = samples.buffer(audio.edit?.source ?? id);
+      if (!buffer) throw new Error(t('An audio file on the timeline is missing'));
+      app.stopPlaying();
+      const old = audio.edit ?? null, blocks = song().clips.filter((c) => c.audio === id), at = (s, ending) => (old ? toOriginal(old, s, ending) : s);
+      app.editAudio({
+        name: audio.name, buffer, edit: old, note: t('Changes only this song. The sample library keeps its recording as it is'),
+        // Fades and the handles belong to what is heard, not to what the microphone caught before it.
+        range: blocks.length ? [Math.min(...blocks.map((c) => at(c.from))), Math.min(buffer.duration, Math.max(...blocks.map((c) => at(c.from + c.seconds * speedOf(c), true))))] : null,
+        async save({ name, edit: next, shown, sameSound, channels }) {
+          const now = app.project(), title = P.uniqueName(name, now.song.audio.filter((a) => a !== audio));
+          let gone = 0;
+          if (sameSound) audio.name = title;
+          else {
+            const { edit: _, ...rest } = audio, source = audio.edit?.source ?? id, to = P.newId('s'), problems = [];
+            if (next && !(await app.importFile(to, new File([app.wavOfChannels(channels)], title), true, problems))) throw new Error(problems.join('. '));
+            if (app.project() !== now) throw new Error(t('the project changed while the recording was being stored'));
+            const entry = next ? { ...rest, id: to, name: title, edit: { ...next, source } } : { ...rest, id: source, name: title };
+            gone = P.replaceAudio(now, id, entry, shown, next ?? fresh(buffer.duration));
+            if (brush?.id === id) brush = { kind: 'audio', id: entry.id };
+          }
+          commit(); render();
+          return gone ? t('{name} changed. {n} blocks had nothing left to play and were removed. Undo brings them back', { name: title, n: gone }) : t('{name} changed. Undo brings the old version back', { name: title });
+        },
+      });
+    });
+
     function removeAudio(a) {
       const before = song().clips.length;
       song().clips = song().clips.filter((c) => c.audio !== a.id);
@@ -512,26 +545,13 @@
       return () => { const clips = having(); b.hidden = clips.length < 2; b.setAttribute('aria-pressed', joined(clips)); };
     }
 
-    // A labelled slider that changes the selected blocks while it moves and is stored when it is let go.
-    function adjuster({ name, hint, min, max, step, value, show, owner, snap }, apply) {
-      const input = element('input', { type: 'range', min, max, step }), marked = app.homing(input, snap), text = element('b');
-      app.setHome(input, value);
-      input.setAttribute('aria-label', `${owner}, ${t(name)}`);
-      const draw = (v) => { input.value = v; text.textContent = show(v); input.setAttribute('aria-valuetext', text.textContent); };
-      input.oninput = () => { const v = Number(input.value); apply(v); draw(v); };
-      input.onchange = () => changed();
-      const label = element('label', { title: t('Double-click to reset') }, element('span', { textContent: t(name) }, text), marked);
-      app.explain(label, t(name), t(hint));
-      return { label, draw };
-    }
-
     // Corrections of single recordings, for what the microphone settings did not get right.
-    const loudness = adjuster({ name: 'Volume', hint: 'makes a quiet recording louder', min: -12, max: 24, step: 1, value: 0, owner: t('Recording'), show: (db) => app.percent(P.audioLevel({ boost: db })) }, (v) => {
+    const loudness = app.adjuster({ name: 'Volume', hint: 'makes a quiet recording louder', min: -12, max: 24, step: 1, value: 0, owner: t('Recording'), show: (db) => app.percent(P.audioLevel({ boost: db })) }, (v) => {
       for (const c of chosen()) if (c.audio) { if (v) c.boost = v; else delete c.boost; }
-    });
-    const timing = adjuster({ name: 'Timing correction', hint: 'if the recording sounds late, move this to the left', min: -1000, max: 1000, step: 5, value: 0, snap: 0.005, owner: t('Recording'), show: (v) => app.mic.shiftText(-v) }, (v) => {
+    }, () => changed());
+    const timing = app.adjuster({ name: 'Timing correction', hint: 'if the recording sounds late, move this to the left', min: -1000, max: 1000, step: 5, value: 0, snap: 0.005, owner: t('Recording'), show: (v) => app.mic.shiftText(-v) }, (v) => {
       for (const c of chosen()) if (c.audio) P.shiftAudio(app.project(), c, -v);
-    });
+    }, () => changed());
     $('block-audio').append(loudness.label, timing.label, element('button', { textContent: t('Microphone settings'), onclick: () => app.mic.openSettings() }));
     const discard = element('button', { textContent: t('Delete recording'), onclick: app.guarded(async () => {
       const audio = song().audio.find((a) => a.id === chosen()[0].audio);
@@ -550,9 +570,9 @@
     const effectSettings = Object.entries(BLOCK_EFFECTS).filter(([, effect]) => Object.keys(effect.settings).length).map(([name, effect]) => {
       const box = element('section', {}, element('h4', {}, icon(name), element('span', { textContent: t(effect.name) })));
       const sliders = Object.entries(effect.settings).map(([key, { single, ...setting }]) => {
-        const { label, draw } = adjuster({ ...setting, owner: t(effect.name), show: showValue[setting.show] }, (v) => {
+        const { label, draw } = app.adjuster({ ...setting, owner: t(effect.name), show: showValue[setting.show] }, (v) => {
           for (const c of chosen()) if (hasEffect(c, name)) c.settings = { ...c.settings, [name]: { ...c.settings?.[name], [key]: v } };
-        });
+        }, () => changed());
         box.append(label);
         return (clip) => { draw(settingOf(clip, name, key)); label.hidden = Boolean(single) && chosen().length > 1; };
       });
@@ -583,7 +603,7 @@
       const one = clips.length === 1;
       $('block-name').textContent = one ? clipName(first) : t('{n} blocks', { n: clips.length });
       $('block-info').textContent = one ? `${trackName(song().tracks.find((k) => k.id === first.track))} · ${placeText(first.start)} · ${sizeText(length(first))}` : t('Changes apply to all of them');
-      document.querySelector('[data-song=edit]').hidden = !one || Boolean(first.audio);
+      document.querySelector('[data-song=edit]').hidden = !one;
       for (const [name, b] of effectButtons) b.setAttribute('aria-pressed', clips.every((c) => hasEffect(c, name)));
       const recorded = clips.filter((c) => c.audio);
       $('block-audio').hidden = !recorded.length;
@@ -779,7 +799,7 @@
 
     function openClipMenu(clip, x, y, tick) {
       app.openMenu([
-        ...(clip.audio ? [] : [[clip.pattern ? t('Edit pattern') : t('Edit loop'), () => edit(clip)]]),
+        [clip.audio ? t('Edit audio') : clip.pattern ? t('Edit pattern') : t('Edit loop'), () => edit(clip)],
         [t('Repeat'), TOOLS.repeat],
         ...(splits(clip, tick) ? [[t('Split here'), () => { split(clip, tick); changed(); }]] : []),
         [t('Copy'), TOOLS.copy],
@@ -789,7 +809,7 @@
 
     $('tracks').addEventListener('dblclick', (e) => {
       const el = e.target.closest('.clip'), clip = el && clipOf(el.dataset.clip);
-      if (clip && !clip.audio && !e.target.dataset.fade) edit(clip);
+      if (clip && !e.target.dataset.fade) edit(clip);
     });
 
     $('song-ruler').addEventListener('pointerdown', (e) => {

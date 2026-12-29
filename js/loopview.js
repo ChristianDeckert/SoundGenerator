@@ -508,14 +508,14 @@
       if (item) report(t('Saved {name}. You find it in Add loop, Favorites', { name: item.name }));
     });
 
-    function remove() {
-      const l = loop(), { loops, song } = project(), at = loops.indexOf(l), blocks = song.clips.length;
+    const remove = app.guarded(async () => {
+      const l = loop(), { loops, song } = project(), at = loops.indexOf(l), gone = song.clips.filter((c) => c.loop === l.id).length;
+      if (!(await app.favorites.confirmDeletion(l.name, gone))) return;
       loops.splice(at, 1);
       project().loop = (loops[at] ?? loops[at - 1])?.id ?? null;
       song.clips = song.clips.filter((c) => c.loop !== l.id);
-      const gone = blocks - song.clips.length;
       changed(gone ? t('Deleted {name} and its {n} blocks in the song. Undo brings them back', { name: l.name, n: gone }) : t('Deleted {name}. Undo brings it back', { name: l.name }));
-    }
+    });
 
     function openOptions(x, y) {
       app.openMenu([[t('Rename'), () => rename(loop())], [t('Duplicate'), duplicate], [t('Add to song'), () => app.songView.appendLoop(loop())], [t('Save loop to favorites'), keep], [t('Play only this loop'), () => { alone(loop()); commit(); renderList(); }], null,

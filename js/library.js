@@ -35,7 +35,7 @@
 
   const RECORDINGS = 'Recordings';
 
-  function createLibrary({ element, guarded, recordings, locale, stopPlaying, record, optionsOf }) {
+  function createLibrary({ element, guarded, recordings, locale, stopPlaying, record, optionsOf, edit }) {
     let audio = null, playing = null, category = null, chosen = null, onPick = null, onImport = null, once = false, own = [];
 
     const allSounds = () => [...own, ...SAMPLES];
@@ -90,7 +90,7 @@
       for (const b of $('library-list').children) b.setAttribute('aria-pressed', b.dataset.key === sample?.key);
       keys.reach();
       $('library-use').disabled = !sample;
-      $('library-options').hidden = !sample?.recording;
+      for (const id of ['library-edit', 'library-options']) $(id).hidden = !sample?.recording;
       if (sample && listen) preview(sample);
     }
 
@@ -118,11 +118,14 @@
     $('library-search').oninput = render;
     $('library-import').onclick = () => { if (once) $('library-dialog').close(); onImport(); };
     $('library-record').onclick = () => { $('library-dialog').close(); record(); };
+    // Shows the recordings again after one of them was changed. id: the one to choose.
+    const reread = (id) => { readRecordings(); choose(own.find((s) => s.recording.id === id) ?? null, false); render(); };
     $('library-options').onclick = () => {
       const { recording } = chosen;
       hush();
-      optionsOf($('library-options'), recording, () => { readRecordings(); choose(own.find((s) => s.recording.id === recording.id) ?? null, false); render(); });
+      optionsOf($('library-options'), recording, () => reread(recording.id));
     };
+    $('library-edit').onclick = () => { hush(); edit(chosen.recording, reread); };
     $('library-use').onclick = use;
     $('library-dialog').onclose = hush;
 
