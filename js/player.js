@@ -191,8 +191,8 @@
     const blocks = root.createBlocks({ sounds, samples, loops, hasAudio, spec, humanized, onReady: refreshLoops });
     const plain = (clip) => !clip.effects;
 
-    // What a scope contains, without song blocks that have effects: 'pattern', 'loop' (the current loop alone), 'jam' (the loops that play in the Melody tab) or 'song'.
-    const eventsOf = (scope) => ({ pattern: () => P.events(getProject(), getPattern()), loop: () => [], jam: () => [], song: () => P.songEvents(getProject(), plain) })[scope]();
+    // What a scope contains, without song blocks that have effects: 'pattern', 'loop' (the current loop alone), 'jam' (what plays in the Melody tab) or 'song'.
+    const eventsOf = (scope) => ({ pattern: () => P.events(getProject(), getPattern()), loop: () => [], jam: () => P.jamEvents(getProject()), song: () => P.songEvents(getProject(), plain) })[scope]();
     const passesOf = (scope) => ({ pattern: () => [], loop: () => P.loopPasses(getProject()), jam: () => P.jamPasses(getProject()), song: () => P.songLoops(getProject(), plain) })[scope]();
 
     // First takes of everything come before second takes, so playback can start early.
@@ -375,13 +375,13 @@
       };
     }
 
-    // The loops that play in the Melody tab, each repeating at its own length.
+    // The loops and the beat that play in the Melody tab, each repeating at its own length.
     function jamPlan(project) {
-      const { loops: playing, meter } = P.jamOf(project);
+      const { loops: playing, beat, meter } = P.jamOf(project);
       const pass = (loop, start) => ({ loop, start, from: 0, length: null, level: 1 });
       return {
         signature: playing.map((l) => [l.id, P.loopTicks(l)]), meter, range: null, end: playing.length ? Infinity : 0,
-        events: () => [],
+        events: (from, to) => (beat ? P.repeated(project, beat, from, to) : []),
         starts: (from, to) => playing.flatMap((l) => {
           const length = P.loopTicks(l), out = [];
           for (let at = Math.ceil(from / length) * length; at < to; at += length) out.push(pass(l, at));

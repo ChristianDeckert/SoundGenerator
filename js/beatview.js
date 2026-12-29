@@ -98,6 +98,7 @@
       project().patterns.splice(index, 1);
       project().current = (project().patterns[index] ?? project().patterns[index - 1]).id;
       project().song.clips = project().song.clips.filter((c) => c.pattern !== gone.id);
+      if (project().backing === gone.id) project().backing = null;
       commit(); app.renderAll();
       report(removed ? t('Deleted pattern {name} and its {n} blocks in the song. Undo brings them back', { name: gone.name, n: removed }) : t('Deleted pattern {name}. Undo brings it back', { name: gone.name }));
     });

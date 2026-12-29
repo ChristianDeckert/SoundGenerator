@@ -112,13 +112,16 @@
       const b = element('button', { className: 'led', title: t('Plays along: on or off. Right-click: only this one') });
       b.setAttribute('aria-label', t('{name} on', { name: label }));
       b.setAttribute('aria-pressed', on);
-      b.onclick = () => { toggle(); commit(); renderList(); };
+      b.onclick = () => { const message = toggle(); commit(); renderList(); report(message); };
       b.oncontextmenu = (e) => { e.preventDefault(); only(); commit(); renderList(); };
       return b;
     }
 
     // The selected loop plays anyway, whatever its own switch says.
-    function alone(l) { for (const other of project().loops) if (other.id !== project().loop) other.along = other === l; }
+    function alone(l, beat = null) {
+      for (const other of project().loops) if (other.id !== project().loop) other.along = other === l;
+      project().backing = beat;
+    }
 
     function openLed(label) {
       const b = led(true, label, () => {}, () => alone(loop()));
@@ -129,7 +132,8 @@
     }
 
     function renderList() {
-      $('jam-to-song').hidden = !loop() || P.jamOf(project()).loops.length < 2;
+      const jam = P.jamOf(project());
+      $('jam-to-song').hidden = jam.loops.length + (jam.beat ? 1 : 0) < 2;
       app.keepFocus($('loop-list'), () => $('loop-list').replaceChildren(...project().loops.map((l) => {
         const b = element('button', { className: `source${M.hasSynth(l.instrument) ? ' synth' : ''}`, textContent: l.name, title: t('{name}. Double-click to rename, right-click for options, drag to reorder', { name: l.name }) });
         b.dataset.icon = M.INSTRUMENTS[l.instrument].family;
@@ -139,12 +143,31 @@
         b.oncontextmenu = (e) => { e.preventDefault(); open(l); openOptions(e.clientX, e.clientY); };
         b.onpointerdown = (e) => pressLoop(e, l, b);
         b.onkeydown = (e) => { if (!app.recorder.active) sortWithKeys(e, (by) => moveLoop(l, by)); };
-        const item = element('div', { className: 'loop-item' }, l.id === project().loop ? openLed(l.name) : led(l.along, l.name, () => { l.along = !l.along; }, () => alone(l)), b);
+        const item = element('div', { className: 'loop-item' }, l.id === project().loop ? openLed(l.name) : led(l.along, l.name, () => { l.along = !l.along; return ''; }, () => alone(l)), b);
         item.dataset.loop = l.id;
         return item;
       })));
+      renderBeats();
       if (project().loop !== listed) showOpen();
       listed = project().loop;
+    }
+
+    // The beats of the Beat tab. One at a time can play along, to find a melody that suits it.
+    function renderBeats() {
+      $('jam-beats').hidden = !loop();
+      app.keepFocus($('beat-list'), () => $('beat-list').replaceChildren(...project().patterns.map((p) => {
+        const on = p.id === project().backing, toggle = () => {
+          project().backing = on ? null : p.id;
+          return on ? t('{name} no longer plays along', { name: p.name }) : P.rowsWithSteps(project(), p).length ? t('{name} plays along with the melody', { name: p.name }) : t('This beat is still empty');
+        };
+        const press = () => { const message = toggle(); commit(); renderList(); report(message); };
+        const b = element('button', { className: 'source pattern', textContent: p.name, title: t('{name}. Click to let it play along, double-click to edit it', { name: p.name }) });
+        b.setAttribute('aria-pressed', on);
+        // The first click redraws the list, so a dblclick event would never reach this button. It has also switched the beat, which the second one takes back.
+        b.onclick = (e) => { press(); if (e.detail === 2 && !app.phone.matches) app.editPattern(p.id); };
+        b.oncontextmenu = (e) => { e.preventDefault(); app.openMenu([[on ? t('Stop playing along') : t('Play along'), press], [t('Edit pattern'), () => app.editPattern(p.id)]], e.clientX, e.clientY); };
+        return element('div', { className: 'loop-item' }, led(on, p.name, toggle, () => alone(null, p.id)), b);
+      })));
     }
 
     // A finger scrolls the list. It moves loops with the menu.

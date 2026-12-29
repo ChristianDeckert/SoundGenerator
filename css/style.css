@@ -294,11 +294,17 @@ canvas { display: block; width: 100%; height: 84px; border-radius: var(--round);
 .loop-item .source { flex: 1; min-width: 0; }
 .melody .palette { width: var(--loops-width); padding-top: 8px; }
 #jam-to-song { width: 100%; margin-top: 8px; }
-/* Only the loops scroll, so the buttons to add more stay in view. */
+#jam-beats h3 { margin: 10px 4px 6px; font-size: var(--label); font-weight: 600; color: var(--soft); }
+#jam-beats .source[aria-pressed="true"], #jam-beats .led[aria-pressed="true"] { --accent: var(--beat); }
+/* Loops and beats scroll on their own, so the buttons to add more stay in view. */
 @media (min-width: 761px) {
   .melody .palette { display: flex; flex-direction: column; }
   .melody .palette > * { flex: none; }
   .melody .palette > #loop-list { flex: 0 1 auto; min-height: 76px; overflow-y: auto; }
+  .melody .palette > #jam-beats:not([hidden]) { flex: 0 1 auto; display: flex; flex-direction: column; min-height: 98px; }
+  #beat-list { min-height: 0; overflow-y: auto; }
+  .melody .palette > .add { height: 28px; margin-top: 1px; }
+  #jam-to-song { height: 28px; margin-top: 4px; }
 }
 #loop-style, #loop-progression, #loop-instrument { max-width: 176px; }
 /* What a loop sounds like: piano keys, a guitar, a violin with its bow, a bass clef or the wave of a synth. Orange ones can be shaped with knobs. */
@@ -447,7 +453,7 @@ dialog.browse[open] { display: flex; flex-direction: column; gap: 10px; height: 
 @media (min-width: 761px) {
   .loop-editor.open { height: clamp(300px, 45vh, 620px); }
   .loop-editor.open > .column { min-height: 0; }
-  @media (max-height: 800px) { main:has(.loop-editor.open) .melody .palette > button { height: 26px; margin-top: 0; } main:has(.loop-editor.open) #note-tools { padding: 3px 12px; } main:has(.loop-editor.open) #note-tools button { height: 26px; } }
+  @media (max-height: 800px) { main:has(.loop-editor.open) .melody .palette > button { height: 26px; margin-top: 0; } main:has(.loop-editor.open) .melody .palette > #loop-list { min-height: 40px; } main:has(.loop-editor.open) .melody .palette > #jam-beats { min-height: 66px; } main:has(.loop-editor.open) #jam-beats h3 { margin: 4px; } main:has(.loop-editor.open) #note-tools { padding: 3px 12px; } main:has(.loop-editor.open) #note-tools button { height: 26px; } }
   /* The letters are on the keys beside the notes. */
   #synth-keys { display: none; }
   .loop-editor.open .modules { flex: 1; min-height: 0; overflow-y: auto; align-content: start; }
@@ -845,7 +851,8 @@ input[type=search] { flex: none; min-width: 0; height: var(--control); padding: 
   #loop-tools .field select, #loop-tools .field input, #loop-tools .field .homing { flex: 1; min-width: 0; width: auto; }
   :is(.rack, .melody) .palette { width: auto; padding: 8px; }
   #jam-to-song { width: auto; margin: 0; }
-  #loop-list { display: flex; }
+  :is(#loop-list, #jam-beats:not([hidden]), #beat-list) { display: flex; align-items: center; gap: 4px; }
+  #jam-beats h3 { margin: 0 4px 0 8px; }
   #note-info { flex: 1 0 100%; }
   #note-tools button { flex: 1; }
   .loop-item { margin: 0; }

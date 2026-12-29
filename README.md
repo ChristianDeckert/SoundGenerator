@@ -74,6 +74,7 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
 | Let other loops play along with the selected one | Click the light next to its name (Melody) |
+| Let a beat play along with the melody | Click it under Beats, below the loops (Melody) |
 | Play the open loop's instrument | A to L, with W E T Y U O P as black keys, or the keys on the left; notes sound as long as you hold them (Melody) |
 | Add reverb or delay to a channel | Turn its knob in the mixer |
 | Add, move, lengthen or delete a note | Click, drag, drag its right edge, right-click. By touch: tap to add or select a note, then drag it or the handle at its end; everywhere else a finger scrolls |

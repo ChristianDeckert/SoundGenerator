@@ -100,7 +100,7 @@ test('loops together last as long as the longest and leave out what is off', () 
   const p = project('Blues guitar', 'Rock bass');
   p.loops[1].bars = 4; p.loops[1].chords = M.fitChords(p.loops[1].chords, 4); P.writeLoop(p.loops[1]);
   p.loop = p.loops[1].id;
-  assert.deepEqual(P.jamOf(p), { loops: [p.loops[1]], ticks: 4 * 384, meter: '4/4' });
+  assert.deepEqual(P.jamOf(p), { loops: [p.loops[1]], beat: null, ticks: 4 * 384, meter: '4/4' });
   p.loops[0].along = true;
   assert.equal(P.jamOf(p).ticks, 12 * 384);
   assert.equal(P.jamPasses(p).length, 1 + 3);

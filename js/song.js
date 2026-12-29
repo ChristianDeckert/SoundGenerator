@@ -372,7 +372,8 @@
     }
 
     function appendJam() {
-      const project = app.project(), bar = P.songBarTicks(project), start = roundUp(P.songTicks(project) / bar) * bar, { loops, ticks } = P.jamOf(project);
+      const project = app.project(), bar = P.songBarTicks(project), start = roundUp(P.songTicks(project) / bar) * bar, { loops, beat, ticks } = P.jamOf(project);
+      if (beat) song().clips.push({ ...make({ kind: 'pattern', id: beat.id }, trackFor('pattern', beat.id, start), start), length: ticks });
       for (const { id } of loops) song().clips.push({ ...make({ kind: 'loop', id }, trackFor('loop', id, start), start), length: ticks });
       commit();
       report(t('Everything that plays was added to the song at bar {bar}', { bar: start / bar + 1 }));

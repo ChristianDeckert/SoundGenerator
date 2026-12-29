@@ -408,7 +408,7 @@
   const EXPORT_SCOPES = {
     pattern: { name: () => `Pattern-${safe(pattern().name)}`, ticks: () => P.patternTicks(pattern()), meter: () => pattern().meter, events: () => P.events(project, pattern()), passes: () => [] },
     loop: { name: () => safe(loopView.current().name), ticks: () => P.loopTicks(loopView.current()), meter: () => meterOf('melody'), events: () => [], passes: () => P.loopPasses(project) },
-    jam: { name: () => (P.jamOf(project).loops.length > 1 ? 'Loops' : safe(loopView.current().name)), ticks: () => P.jamOf(project).ticks, meter: () => P.jamOf(project).meter, events: () => [], passes: () => P.jamPasses(project) },
+    jam: { name: () => (P.jamOf(project).loops.length > 1 || P.jamOf(project).beat ? 'Loops' : safe(loopView.current().name)), ticks: () => P.jamOf(project).ticks, meter: () => P.jamOf(project).meter, events: () => P.jamEvents(project), passes: () => P.jamPasses(project) },
     song: { name: () => 'Song', ticks: () => P.songTicks(project), meter: () => project.song.meter, events: () => P.songEvents(project), passes: () => P.songLoops(project) },
   };
   const exported = () => EXPORT_SCOPES[$('export-scope').value];
