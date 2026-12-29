@@ -2,7 +2,7 @@
 
 **Eat your beats.** A beat and loop generator for your browser.
 
-Create drum beats and piano, guitar, string, bass and synth loops in your browser, then export them as WAV or MIDI for FL Studio and other music software. All instruments are synthesized on your computer, and a library of drum machine samples is included: no account, no uploads.
+Create drum beats and piano, guitar, string, bass, synth and wind loops in your browser, then export them as WAV or MIDI for FL Studio and other music software. All instruments are synthesized on your computer, and a library of drum machine samples is included: no account, no uploads.
 
 ## Getting started
 
@@ -28,10 +28,11 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 - **Your own audio:** import WAV or MP3 files of up to 30 seconds as beat rows
 - **Step grid:** tempo, six time signatures, swing, humanize, velocity per step, several patterns
 - **Starter beats:** 7 basics and 50 approximations of well-known grooves from the 70s, 80s and 90s ([list and accuracy](docs/beats.md)); no affiliation with the artists. Filter them by decade and style or search, and listen before you add one
-- **Melody loops:** 101 ready-made loops for keys, guitar (rock, metal, punk, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient), with 51 instruments and 65 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
+- **Melody loops:** 115 ready-made loops for keys, guitar (rock, metal, punk, bachata, acoustic and more), strings (violins, plucked, tremolo, cello), bass and synth (heavy saws, trance, hardstyle, rave, acid, 8-bit, synthwave, trap, ambient) and wind, with 52 instruments and 75 playing styles. Click a loop to hear it and try its sound with the keys A to K before you add it. Choose key, chords and fullness, press **New idea** for another version, or edit the notes in the piano roll. Start with an **Empty loop** to write everything yourself. New loops take over the key and chords of the open one, so they fit together
 - **Romanesco:** a saw synth to shape yourself. Press **+ Romanesco synth** in Melody, pick a sound, and all its knobs open in the sound panel below the notes. It has 13 ready-made sounds, up to eight detuned voices, sync, noise, a second oscillator, filter, two envelopes, LFO, glide, arpeggiator and phaser. LFO and arpeggiator follow the tempo. Choose Romanesco for any loop to play its notes with it
 - **Kohlrabi:** pianos, electric pianos, organs and pads to mix yourself. Press **+ Kohlrabi keys**, start from one of 14 sounds, and blend the four layers. Hammer, felt, drawbars, touch and movement each have their own knobs
 - **Jalapeño:** an electric or acoustic guitar with everything behind it. Press **+ Jalapeño guitar**, start from one of 35 sounds (clean, rock, metal, solo, acoustic, special), and follow the signal: guitar and playing, noise gate, compressor, wah, drive pedal, six amps, loudspeaker and microphone, equalizer, chorus/flanger/phaser, tremolo, echo and spring reverb. Each pedal has its own switch
+- **Zucchini:** brass, flutes, saxophone, clarinet, bagpipes, accordion and harmonica. Press **+ Zucchini wind**, start from one of 23 sounds, and shape air, breath, tongue, slides, vibrato and grace notes. Each instrument shows only the knobs it has: mutes for brass, registers and musette for the accordion, and drones for the bagpipes, which follow the key of the loop. Notes without a gap are played in one breath
 - **Piano roll:** the whole keyboard from A0 to C8, to scroll with marked octaves, so one melody can use all of them. To move the letter keys to another octave, point at it on the piano keys and click **A – K**, right-click the keys, or press **Page up** or **Page down**
 - **Sound menu:** every melody loop has one place for its sound: favorites, ready-made sounds, the way back, and **Save sound**. Choosing a sound replaces all knobs of the instrument; notes, pan and volume stay
 - **Guitar amp:** every guitar loop has an amp to choose, from clean to high gain and mega crunch, with Gain, Bass, Middle, Treble and Presence
@@ -136,6 +137,7 @@ node tools/build-library.js
 | `js/synth.js`, `js/synthsettings.js` | Romanesco: its sound, and its settings with presets and arpeggiator |
 | `js/keys.js`, `js/keysettings.js` | Kohlrabi: its sound, and its settings with presets |
 | `js/guitar.js`, `js/guitarsettings.js` | Jalapeño: its pedals, amp and speaker, and its settings with presets |
+| `js/wind.js`, `js/windsettings.js` | Zucchini: its sound, and its settings with presets |
 | `js/synthview.js` | The knobs of all three |
 | `js/loopview.js` | Melody workspace with piano roll |
 | `js/song.js`, `js/mixer.js` | Song timeline and mixer |

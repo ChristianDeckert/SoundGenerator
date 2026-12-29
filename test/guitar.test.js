@@ -5,9 +5,10 @@ const G = require('../js/guitarsettings.js');
 const { createSynth } = require('../js/synth.js');
 const { createKeys } = require('../js/keys.js');
 const { createGuitar } = require('../js/guitar.js');
+const { createWind } = require('../js/wind.js');
 const { createInstruments } = require('../js/instruments.js');
 
-const SR = 44100, SPT = 60 / 120 / 96, fresh = () => createInstruments(SR, createSynth, createKeys, createGuitar), instruments = fresh();
+const SR = 44100, SPT = 60 / 120 / 96, fresh = () => createInstruments(SR, createSynth, createKeys, createGuitar, createWind), instruments = fresh();
 const chord = [40, 47, 52].map((p) => ({ t: 0, l: 240, p, v: 104 })), single = [{ t: 0, l: 240, p: 57, v: 104 }];
 const render = (settings, notes = chord, ticks = 288, by = instruments) => by.renderLoop({ instrument: 'jalapeno', tone: { ...M.toneOf('jalapeno'), space: 0, synth: settings }, notes, ticks, spt: SPT, swing: 0, humanize: 0, lfoSeconds: G.swingSeconds(settings, SPT) });
 const energy = (x, from = 0, to = x.length) => { let e = 0; for (let i = Math.round(from); i < to; i++) e += x[i] * x[i]; return e / (to - from); };

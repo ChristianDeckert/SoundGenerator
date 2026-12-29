@@ -770,7 +770,7 @@
     const synthKeys = root.createMiniKeys({ element, place: $('synth-keys'), typed, loop: () => ($('synth-keys').hidden ? null : loop()), press, release });
 
     const makers = Object.keys(M.MAKERS), instruments = (chip) => Object.entries(M.INSTRUMENTS).filter(([id]) => M.chipOf(id) === chip).map(([id, i]) => option(id, t(i.name)));
-    $('loop-instrument').append(group(t('Shape it yourself'), makers.flatMap(instruments)), ...Object.entries(M.FAMILIES).map(([id, name]) => group(t(name), instruments(id))));
+    $('loop-instrument').append(group(t('Shape it yourself'), makers.flatMap(instruments)), ...M.READY_FAMILIES.map((id) => group(t(M.FAMILIES[id]), instruments(id))));
     $('loop-key').append(...M.KEYS.map((name, i) => option(i, name)));
     $('loop-progression').append(option('', t('Own chords')), ...['major', 'minor'].map((mode) => group(majorMinor(mode), Object.entries(M.PROGRESSIONS).filter(([, p]) => p.mode === mode).map(([id, p]) => option(id, t(p.name))))));
     $('loop-bars').append(...[1, 2, 4, 8, 12].map((n) => option(n, n)));

@@ -8,7 +8,7 @@
   // Renders melodic loops in the background and keeps the newest version of each. While a changed loop is
   // still rendering, `ready` returns the previous version, so playback goes on.
   function createLoops({ getProject, onReady, onError }) {
-    const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth}, ${root.createKeys}, ${root.createGuitar});
+    const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth}, ${root.createKeys}, ${root.createGuitar}, ${root.createWind});
       onmessage = ({ data }) => {
         try {
           const { left, right } = instruments.renderLoop(data);
@@ -16,7 +16,7 @@
         } catch (error) { postMessage({ error: error.message }); }
       };`;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    const { SOUNDS } = root.createInstruments(SR, root.createSynth, root.createKeys, root.createGuitar);
+    const { SOUNDS } = root.createInstruments(SR, root.createSynth, root.createKeys, root.createGuitar, root.createWind);
 
     // One worker that asks `next` for a job whenever it is free.
     function createWorker(next) {
@@ -39,11 +39,12 @@
 
     const entries = new Map();
 
-    const swingOf = (loop, spt) => (M.hasSynth(loop.instrument) ? { lfoSeconds: M.MAKERS[loop.instrument].swingSeconds(loop.tone.synth, spt, P.loopTicks(loop) / loop.bars) } : {});
+    // What only instruments with an adjustable sound need to know.
+    const contextOf = (loop, spt) => (M.hasSynth(loop.instrument) ? { lfoSeconds: M.MAKERS[loop.instrument].swingSeconds(loop.tone.synth, spt, P.loopTicks(loop) / loop.bars), root: loop.key } : {});
 
     function settingsOf(loop, project = getProject()) {
       const { instrument, tone } = loop, spt = P.secondsPerTick(project);
-      return { instrument, tone, notes: P.heardNotes(loop), ticks: P.loopTicks(loop), spt, swing: project.swing, humanize: project.humanize, ...swingOf(loop, spt) };
+      return { instrument, tone, notes: P.heardNotes(loop), ticks: P.loopTicks(loop), spt, swing: project.swing, humanize: project.humanize, ...contextOf(loop, spt) };
     }
 
     const pump = createWorker(() => {
@@ -93,12 +94,12 @@
       const seconds = held ? HOLD_SECONDS : PREVIEW_SECONDS, { instrument, tone } = loop;
       // Only instruments with an adjustable sound have something that follows the tempo.
       const spt = M.hasSynth(instrument) ? P.secondsPerTick(getProject()) : 0.5 / P.PPQ, l = Math.round(seconds / spt);
-      const key = JSON.stringify([instrument, tone, pitches, v, Boolean(m), held, spt]);
+      const key = JSON.stringify([instrument, tone, pitches, v, Boolean(m), held, spt, loop.key]);
       let entry = cache.get(key);
       if (entry) cache.delete(key);
       else {
         entry = { buffer: null };
-        entry.job = { settings: { instrument, tone: { ...tone }, notes: M.heardNotes(instrument, tone, pitches.map((p) => ({ t: 0, l, p, v, ...(m && { m }) })), l), ticks: l, spt, swing: 0, humanize: 0, ...swingOf(loop, spt) } };
+        entry.job = { settings: { instrument, tone: { ...tone }, notes: M.heardNotes(instrument, tone, pitches.map((p) => ({ t: 0, l, p, v, ...(m && { m }) })), l), ticks: l, spt, swing: 0, humanize: 0, ...contextOf(loop, spt) } };
         entry.ready = new Promise((resolve, reject) => {
           entry.job.done = (buffer) => { entry.buffer = buffer; resolve(buffer); };
           entry.job.failed = (error) => { cache.delete(key); reject(error); };

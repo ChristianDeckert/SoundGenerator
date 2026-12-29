@@ -1,6 +1,6 @@
 // Piano, guitar, string, bass and synth sounds. Self-contained, because its source text is also run inside a worker.
-// createSynth, createKeys, createGuitar: what plays the instruments whose sound is set in detail.
-function createInstruments(SR, createSynth, createKeys, createGuitar) {
+// createSynth, createKeys, createGuitar, createWind: what plays the instruments whose sound is set in detail.
+function createInstruments(SR, createSynth, createKeys, createGuitar, createWind) {
   'use strict';
 
   const TAU = Math.PI * 2;
@@ -591,7 +591,7 @@ function createInstruments(SR, createSynth, createKeys, createGuitar) {
     polySynth: { play: polySynth, release: 0.11, level: 0.083, sustained: true }, choir: { play: choir, release: 0.35, level: 0.089, sustained: true, late: 0.25 }, darkPad: { play: darkPad, release: 0.5, level: 0.086, sustained: true, late: 0.3 },
     sawBass: { play: sawBass, release: 0.03, level: 0.17, sustained: true, centered: true }, growl: { play: growl, release: 0.03, level: 0.17, sustained: true, centered: true }, subBass: { play: subBass, release: 0.05, level: 0.165, sustained: true },
     warmPad: { play: warmPad, release: 0.4, level: 0.089, sustained: true, late: 0.25 }, synthPluck: { play: synthPluck, release: 0.12, level: 0.105, sustained: true }, synthBell: { play: synthBell, release: 0.3, level: 0.1, sustained: true },
-    romanesco: { synth: true, level: 0.085, centered: true }, kohlrabi: { synth: true, level: 0.085, centered: true }, jalapeno: { synth: true, level: 0.085, centered: true },
+    romanesco: { synth: true, level: 0.085, centered: true }, kohlrabi: { synth: true, level: 0.085, centered: true }, jalapeno: { synth: true, level: 0.085, centered: true }, zucchini: { synth: true, level: 0.085, centered: true },
   };
 
   const cache = new Map();
@@ -773,10 +773,11 @@ function createInstruments(SR, createSynth, createKeys, createGuitar) {
     });
   }
 
-  const makers = { romanesco: createSynth(SR), kohlrabi: createKeys(SR), jalapeno: createGuitar(SR, { string, filter, resonate, oversampled, tube, sag, cabinet, toneStack, random, amps: AMPS }) };
+  const makers = { romanesco: createSynth(SR), kohlrabi: createKeys(SR), jalapeno: createGuitar(SR, { string, filter, resonate, oversampled, tube, sag, cabinet, toneStack, random, amps: AMPS }), zucchini: createWind(SR, { filter, random }) };
 
   // Turns a loop into sound: one pass plus its ring-out. Every repeat plays this again, so the ring-out overlaps the next pass.
-  function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize, lfoSeconds }) {
+  // `root`: its key note (0 = C), which the drones of the bagpipes hum.
+  function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize, lfoSeconds, root = 0 }) {
     const sound = SOUNDS[instrument];
     if (!sound) throw new Error('Unknown instrument: ' + instrument);
     const loose = humanize / 100, tail = (sound.synth ? makers[instrument].tailOf(tone.synth, lfoSeconds) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
@@ -805,7 +806,7 @@ function createInstruments(SR, createSynth, createKeys, createGuitar) {
           if (R) R[at + hold + i] += x;
         }
       });
-      if (sound.synth) return makers[instrument].render(tone.synth, timed, n, lfoSeconds);
+      if (sound.synth) return makers[instrument].render(tone.synth, timed, n, lfoSeconds, root);
       if (amp.run) amp.run(L, tone.drive, take);
       return [L, R ?? L.slice()];
     });

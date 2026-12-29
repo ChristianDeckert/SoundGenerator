@@ -8,6 +8,7 @@ const { createInstruments } = require('../js/instruments.js');
 const { createSynth } = require('../js/synth.js');
 const { createKeys } = require('../js/keys.js');
 const { createGuitar } = require('../js/guitar.js');
+const { createWind } = require('../js/wind.js');
 
 // The few parts of a browser that the recorder and the loop renderer touch.
 const elements = new Map();
@@ -17,7 +18,7 @@ const elementOf = (id) => {
 };
 const workers = [];
 Object.assign(globalThis, {
-  self: globalThis, DrumEngine: { SR }, DrumProject: P, DrumTake: T, DrumText: { t: (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]) }, createInstruments, createSynth, createKeys, createGuitar, DrumMelody: M, DrumSynth: require('../js/synthsettings.js'),
+  self: globalThis, DrumEngine: { SR }, DrumProject: P, DrumTake: T, DrumText: { t: (text, values = {}) => text.replace(/\{(\w+)\}/g, (_, k) => values[k]) }, createInstruments, createSynth, createKeys, createGuitar, createWind, DrumMelody: M, DrumSynth: require('../js/synthsettings.js'),
   document: { getElementById: elementOf, querySelectorAll: () => [], addEventListener() {}, body: elementOf('body'), activeElement: elementOf('body') },
   addEventListener() {},
   Worker: class { constructor() { workers.push(this); } postMessage(job) { this.job = job; } },

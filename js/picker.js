@@ -10,9 +10,10 @@
     romanesco: 'A synth you shape yourself. Click a sound to hear it, then turn its knobs.',
     kohlrabi: 'Pianos, organs and pads you mix yourself. Click a sound to hear it, then turn its knobs.',
     jalapeno: 'A guitar with pedals, amp and speaker. Click a sound to hear it, then build your own.',
+    zucchini: 'Brass, flutes, bagpipes and accordions you shape yourself. Click a sound to hear it, then turn its knobs.',
   };
 
-  const ABOUT = { romanesco: 'Synth with oscillators and filter', kohlrabi: 'Pianos, organs and pads', jalapeno: 'Guitar with pedals and amp' };
+  const ABOUT = { romanesco: 'Synth with oscillators and filter', kohlrabi: 'Pianos, organs and pads', jalapeno: 'Guitar with pedals and amp', zucchini: 'Brass, flutes, pipes, accordion' };
 
   // The list of ready-made loops, together with the loops and sounds the user has kept. A click plays one, the letter keys and the small keyboard try its sound, and the main button adds it.
   // draft(starter) returns { loop, strip, bpm } as it would be added, where strip holds the effects of its channel. There is one list, which moves between the page and the dialog.
@@ -179,7 +180,7 @@
       return b;
     }
     $('loop-makers').append(...Object.keys(M.MAKERS).map((id) => chipButton(id, element('strong', { textContent: t(M.INSTRUMENTS[id].name) }), element('small', { textContent: t(ABOUT[id]) }))));
-    $('loop-families').append(...[...Object.entries(M.FAMILIES).map(([id, name]) => [id, t(name)]), ['mine', `★ ${t('Favorites')}`]].map(([id, name]) => chipButton(id, name)));
+    $('loop-families').append(...[...M.READY_FAMILIES.map((id) => [id, t(M.FAMILIES[id])]), ['mine', `★ ${t('Favorites')}`]].map(([id, name]) => chipButton(id, name)));
     const chips = [...$('loop-makers').children, ...$('loop-families').children];
     for (const s of [...M.EMPTY, ...M.STARTERS]) {
       const b = card(s);
@@ -195,7 +196,7 @@
     const miniKeys = root.createMiniKeys({ element, place: $('mini-keys'), typed, loop: () => chosen?.loop ?? null, press(...key) { hush(); show(); press(...key); }, release });
     function open() { place(dialog); show(); dialog.showModal(); openChip().focus(); }
     $('loop-add').onclick = open;
-    for (const [button, maker] of [['synth-add', 'romanesco'], ['keys-add', 'kohlrabi'], ['guitar-add', 'jalapeno']]) $(button).onclick = () => {
+    for (const [button, maker] of [['synth-add', 'romanesco'], ['keys-add', 'kohlrabi'], ['guitar-add', 'jalapeno'], ['wind-add', 'zucchini']]) $(button).onclick = () => {
       close();
       chip = maker;
       open();

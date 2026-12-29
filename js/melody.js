@@ -3,7 +3,7 @@
 
   const node = typeof module !== 'undefined' && module.exports;
   // The instruments whose sound can be set in detail, with their settings and ready-made sounds.
-  const MAKERS = { romanesco: node ? require('./synthsettings.js') : root.DrumSynth, kohlrabi: node ? require('./keysettings.js') : root.DrumKeys, jalapeno: node ? require('./guitarsettings.js') : root.DrumGuitar };
+  const MAKERS = { romanesco: node ? require('./synthsettings.js') : root.DrumSynth, kohlrabi: node ? require('./keysettings.js') : root.DrumKeys, jalapeno: node ? require('./guitarsettings.js') : root.DrumGuitar, zucchini: node ? require('./windsettings.js') : root.DrumWind };
 
   const STEP = 24, BEAT = 96;
   const KEYS = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
@@ -27,11 +27,11 @@
     acid: { name: 'Acid synth', family: 'synth', gm: 87 }, syncLead: { name: 'Sync lead', family: 'synth', gm: 84 }, chip: { name: '8-bit', family: 'synth', gm: 80 },
     polySynth: { name: 'Eighties synth', family: 'synth', gm: 90 }, choir: { name: 'Choir', family: 'synth', gm: 91 }, darkPad: { name: 'Dark pad', family: 'synth', gm: 95 },
     warmPad: { name: 'Warm pad', family: 'synth', gm: 89 }, synthPluck: { name: 'Pluck', family: 'synth', gm: 84 }, synthBell: { name: 'Bell', family: 'synth', gm: 98 },
-    romanesco: { name: 'Romanesco', family: 'synth', gm: 81 }, kohlrabi: { name: 'Kohlrabi', family: 'keys', gm: 0 }, jalapeno: { name: 'Jalapeño', family: 'guitar', gm: 27 },
+    romanesco: { name: 'Romanesco', family: 'synth', gm: 81 }, kohlrabi: { name: 'Kohlrabi', family: 'keys', gm: 0 }, jalapeno: { name: 'Jalapeño', family: 'guitar', gm: 27 }, zucchini: { name: 'Zucchini', family: 'wind', gm: 56 },
   };
-  const FAMILIES = { keys: 'Keys', guitar: 'Guitar', strings: 'Strings', bass: 'Bass', synth: 'Synth' };
+  const FAMILIES = { keys: 'Keys', guitar: 'Guitar', strings: 'Strings', bass: 'Bass', synth: 'Synth', wind: 'Wind' };
   // `middle`: the center of an empty piano roll. `typed`: the note of the A key.
-  const RANGES = { keys: { middle: 60, typed: 60 }, guitar: { middle: 55, typed: 48 }, strings: { middle: 67, typed: 60 }, bass: { middle: 36, typed: 36 }, synth: { middle: 60, typed: 60 } };
+  const RANGES = { keys: { middle: 60, typed: 60 }, guitar: { middle: 55, typed: 48 }, strings: { middle: 67, typed: 60 }, bass: { middle: 36, typed: 36 }, synth: { middle: 60, typed: 60 }, wind: { middle: 70, typed: 60 } };
 
   const PROGRESSIONS = {
     pop: { name: 'Pop anthem', mode: 'major', chords: ['I', 'V', 'vi', 'IV'] },
@@ -483,6 +483,98 @@
         c.add(s, Math.min(8, 16 - s), p, 66 + rng() * 26);
       }
     } },
+
+    // Wind
+    // Notes without a gap are played in one breath, so phrases end with a rest.
+    longMelody: { family: 'wind', name: 'Long melody', write(c) {
+      const high = c.keys.map((p) => (c.keys[0] < 60 ? p + 12 : p)), tones = [...high, high[0] + 12], part = c.bar % 4, turn = choose(c, 0, 1, 2);
+      const [line, steps] = part === 3 ? [['X...x...X.......', [2, 1, 0]], ['X.......X.......', [1, 0]], ['X..x..x.X.......', [1, 2, 1, 0]]][turn]
+        : part === 1 ? [['X.....x.X.......', [2, 1, 2]], ['..x.x.x.X.......', [0, 1, 2, 3]], ['X...x...X.......', [3, 2, 1]]][turn] : [['X.....x.X...x...', [0, 1, 2, 1]], ['X.......x...x...', [2, 3, 2]], ['X..x..x.X.....x.', [0, 1, 2, 3, 2]]][turn];
+      const played = held(line);
+      played.forEach(([s, l, ch], i) => {
+        if (c.energy < 0.3 && ch === 'x' && s % 4) return;
+        const last = i === played.length - 1, long = last ? Math.min(l, part % 2 ? 7 : l) : l, p = tones[steps[i]];
+        c.add(s, long, p, (ch === 'X' ? 94 : 82) + (part === 2 ? 6 : 0));
+        if (c.energy > 0.6 && long >= 4 && !last) c.replace(s + long - 1, 1, c.scaleTone(p + 2), 80);
+        if (c.energy > 0.85) c.add(s, long, i % 2 ? tones[Math.max(0, steps[i] - 1)] : c.keys[0], 66);
+      });
+    } },
+    fanfare: { family: 'wind', name: 'Fanfare', write(c) {
+      const [a, b, d] = c.keys, calm = c.energy < 0.35, line = c.bar % 4 === 3 ? 'X.......X.......' : calm ? choose(c, 'X.....x.X.......', 'X...x...X.......') : choose(c, 'X.xxX...X.xxX...', 'X..xX.x.X.......', 'X.x.xxx.X...x...');
+      const rise = choose(c, [0, 0, 0, 1, 1, 1, 1, 2], [0, 1, 2, 2, 1, 2], [0, 1, 2, 2, 2, 3, 2]), tones = [a, b, d, a + 12, b + 12];
+      held(line).forEach(([s, l, ch], i) => {
+        const at = rise[i % rise.length], long = l > 2 ? l * 0.85 : l * 0.7;
+        c.add(s, long, tones[at + 1], LOUD[ch]);
+        if (c.energy > 0.3) c.add(s, long, tones[at], LOUD[ch] - 8);
+        if (c.energy > 0.7) c.add(s, long, c.lowRoot + 12, LOUD[ch] - 10);
+      });
+    } },
+    brassHits: { family: 'wind', name: 'Brass stabs', write(c) {
+      const line = c.bar % 4 === 3 && c.energy > 0.35 ? choose(c, 'x.x.x.X.....X...', '..xxX...x.x.X...', 'X..X..X...xxX...') : c.energy < 0.35 ? choose(c, '......X.........', 'X.......X.......', '..........X.X...') : choose(c, 'X..X......X.....', '..x.X.....x.X...', 'X.....x.X.......');
+      for (const [s, l, ch] of held(line)) { const long = ch === 'X' ? Math.min(l, 3) * 0.8 : 0.8; c.chord(s, long, LOUD[ch]); if (c.energy > 0.6) c.add(s, long, c.keys[0] + 12, LOUD[ch]); }
+    } },
+    jazzLine: { family: 'wind', name: 'Swinging line', write(c) {
+      const [, third, fifth, seventh = 9] = c.tones, rng = random(c.seed * 7 + c.bar * 53), base = c.keys.find((p) => (p - c.lowRoot) % 12 === 0) ?? c.keys[0], tones = [0, third, fifth, seventh, 12, 12 + third];
+      const line = c.bar % 4 === 3 ? choose(c, 'X.xx....', 'xxX.....', 'X..xX...') : c.energy < 0.4 ? choose(c, 'X..x.x..', '.x.xX...', 'X.x..x..') : choose(c, 'X.xxxx.x', '.xxxX.xx', 'xxxx.xX.');
+      let at = Math.floor(rng() * 4);
+      hits(line).forEach(([i, ch], k, all) => {
+        // The note before a strong one leans on it from half a step below.
+        if (k) at = Math.max(0, Math.min(5, at + (rng() < 0.55 ? 1 : -1) * (rng() < 0.8 ? 1 : 2)));
+        const near = i % 2 === 1 && c.energy > 0.55 && all[k + 1]?.[0] === i + 1, p = base + tones[at];
+        c.swung(i, near ? p - 1 : p, ch === 'X' ? 106 : i % 2 ? 78 : 90);
+      });
+    } },
+    flowing: { family: 'wind', name: 'Flowing runs', write(c) {
+      const [a, b, d] = c.keys.map((p) => p + 12), rest = c.bar % 4 === 3, order = choose(c, [a, b, d, b, a + 12, d, b, d], [d, b, a, b, d, a + 12, d, b], [a, d, b, d, a + 12, d, b, a]);
+      for (let i = 0; i * 2 < c.steps; i++) {
+        if (rest && i >= 4) break;
+        if (c.energy < 0.35 && i % 2) continue;
+        const p = order[i % 8], size = c.energy < 0.35 ? 4 : 2;
+        if (c.energy > 0.6 && i % 4 === 3) { c.add(i * 2, 1, p, 80); c.add(i * 2 + 1, 1, c.scaleTone(p + 2), 76); } else c.add(i * 2, size, p, i % 4 ? 80 : 94);
+      }
+      if (rest) c.add(8, 7, a, 90);
+    } },
+    reel: { family: 'wind', name: 'Folk dance', write(c) {
+      const [a, b, d] = c.keys.map((p) => p + 12), tones = [a, b, d, a + 12, b + 12], part = c.bar % 4, up = choose(c, [2, 1, 0, 1, 2, 3, 2, 1], [0, 2, 1, 2, 3, 2, 1, 0], [3, 2, 1, 2, 0, 1, 2, 1]);
+      if (part === 3) { [[0, 2, 1], [2, 2, 2], [4, 2, 1], [6, 2, 2], [8, 6, 0]].forEach(([s, l, at]) => c.add(s, l, tones[at], s % 4 ? 84 : 104)); return; }
+      for (let i = 0; i < c.steps / 2; i++) {
+        const p = tones[(up[i % 8] + (part === 2 && i > 3 ? 1 : 0)) % 5];
+        if (c.energy < 0.35 && i % 2) continue;
+        if (c.energy > 0.55 && i % 4 === 1) { c.add(i * 2, 1, p, 82); c.add(i * 2 + 1, 1, c.scaleTone(p + 2), 80); } else c.add(i * 2, c.energy < 0.35 ? 4 : 2, p, i % 4 ? 84 : 106);
+      }
+    } },
+    pipeMarch: { family: 'wind', name: 'Pipe march', write(c) {
+      const [a, b, d] = c.keys, tones = [a, b, d, a + 12], part = c.bar % 4;
+      const line = part === 3 ? 'X..xX...X.......' : c.energy < 0.35 ? 'X...X...X...X...' : choose(c, 'X..xX..xX...X...', 'X..xX...X..xX...', 'X...X..xX..xX...'), steps = part === 3 ? [2, 1, 0, 0] : choose(c, [0, 1, 2, 1, 3, 2], [2, 1, 2, 3, 2, 1], [3, 2, 1, 2, 1, 0]);
+      const all = held(line);
+      all.forEach(([s, l, ch], i) => c.add(s, l, tones[steps[i % steps.length]], ch === 'X' ? (s % 8 ? 100 : 112) : 76));
+      if (c.energy > 0.65 && part !== 3) c.replace(14, 2, c.scaleTone(b + 2), 86);
+    } },
+    oompah: { family: 'wind', name: 'Bass, chords and melody', write(c) {
+      const [a, b, d] = c.keys, top = [a + 12, b + 12, d + 12], part = c.bar % 4;
+      for (const s of [0, 8]) c.low(s, 3, 96, s ? 7 : 0);
+      for (const s of c.energy > 0.7 ? [4, 6, 12, 14] : [4, 12]) c.chord(s, 1.6, 70);
+      if (c.energy < 0.25) return;
+      const line = part === 3 ? 'X...x...X.......' : choose(c, 'X..x..x.X...x...', 'X.x.x.x.X.......', 'X.....x.x.x.X...'), steps = choose(c, [2, 1, 0, 1, 2], [0, 1, 2, 1, 2], [2, 2, 1, 0, 1]);
+      held(line).forEach(([s, l, ch], i) => c.add(s, Math.min(l, 6) * 0.92, top[steps[i % 5]], LOUD[ch] - 2));
+    } },
+    // Two voices in thirds that answer the beat.
+    cumbia: { family: 'wind', name: 'Cumbia riff', write(c) {
+      const [a, b, d] = c.keys, tones = [a, b, d, a + 12, b + 12], line = c.bar % 2 ? choose(c, 'X.x.X...x.x.....', 'x.xxX.....x.....', 'X..x..X.........') : choose(c, '..x.X.x...x.X.x.', '..xxX...x.xxX...', 'X..x..X...x.X...'), steps = choose(c, [1, 2, 3, 2, 1, 2], [2, 2, 3, 1, 1, 2], [3, 2, 1, 2, 3, 2]);
+      held(line).forEach(([s, l, ch], i) => {
+        const at = steps[i % 6], long = Math.min(l, 2) * 0.8;
+        if (c.energy < 0.3 && ch === 'x') return;
+        c.add(s, long, tones[at], LOUD[ch]);
+        c.add(s, long, tones[at - 1], LOUD[ch] - 10);
+      });
+      if (c.energy > 0.6) for (const s of [0, 6, 8, 14]) c.low(s, 1.6, 84, s % 8 ? 7 : 0);
+    } },
+    harmony: { family: 'wind', name: 'Long chords |wind', write(c) {
+      c.chord(0, c.energy > 0.5 ? 11.5 : 15.5, 88);
+      if (c.energy > 0.3) c.low(0, 15.5, 90, 12);
+      if (c.energy > 0.5) c.chord(12, 3.5, 98);
+      if (c.energy > 0.75) c.add(8, 7.5, c.keys[0] + 12, 96);
+    } },
   };
 
   // Ready-made loops. `bpm` is the tempo they feel right at.
@@ -515,11 +607,16 @@
     ['Skate punk', 'jalapeno', 'punk', 'pop', 9, 4, 184, 'punk'], ['Fuzzy riff', 'jalapeno', 'riff', 'darkRock', 4, 4, 100, 'sixties'], ['Midnight solo', 'jalapeno', 'solo', 'minorPop', 9, 8, 96, 'singing'],
     ['Slow blues solo', 'jalapeno', 'solo', 'blues', 9, 12, 76, 'bluesSolo'], ['Disco scratch', 'jalapeno', 'funk', 'groove', 4, 4, 112, 'funk'], ['Echo garden', 'jalapeno', 'guitarArp', 'emotional', 2, 4, 92, 'floating'],
     ['Beach surf', 'jalapeno', 'guitarArp', 'minorPop', 4, 4, 150, 'surf'], ['Twelve-string road', 'jalapeno', 'popStrum', 'pop', 7, 4, 104, 'twelve'], ['Latin night', 'jalapeno', 'mambo', 'bachataClassic', 9, 4, 126, 'latin'],
+    ['Lonely trumpet', 'zucchini', 'longMelody', 'minorBallad', 9, 8, 76, 'ballad'], ['Smoky club', 'zucchini', 'jazzLine', 'jazz', 5, 4, 116, 'coolJazz'], ['Victory parade', 'zucchini', 'fanfare', 'classicRock', 10, 4, 112, 'section'],
+    ['Soul horns', 'zucchini', 'brassHits', 'groove', 9, 4, 108, 'section'], ['Fiesta trumpets', 'zucchini', 'fanfare', 'three', 7, 4, 132, 'twoTrumpets'], ['Morning flute', 'zucchini', 'flowing', 'canon', 2, 8, 84, 'flute'],
+    ['Mountain wind', 'zucchini', 'longMelody', 'minorPop', 4, 8, 88, 'pan'], ['Harbour dance', 'zucchini', 'reel', 'three', 2, 4, 108, 'whistle'], ['Highland march', 'zucchini', 'pipeMarch', 'classicRock', 9, 4, 92, 'highland'],
+    ['Street café', 'zucchini', 'oompah', 'minorBallad', 9, 8, 104, 'musette'], ['Cumbia night', 'zucchini', 'cumbia', 'bachataRomantic', 9, 4, 96, 'fullAccordion'], ['Midnight saxophone', 'zucchini', 'longMelody', 'emotional', 0, 8, 80, 'sax'],
+    ['Dusty road', 'zucchini', 'jazzLine', 'blues', 4, 12, 92, 'bluesHarp'], ['Hero theme', 'zucchini', 'harmony', 'darkRock', 2, 4, 84, 'film'],
   ].map(([name, instrument, style, progression, key, bars, bpm, preset]) => ({ name, instrument, style, progression, key, bars, bpm, ...(preset && { preset }) }));
   const EMPTY = ['piano', 'steel', 'violin', 'finger', 'sawLead', ...Object.keys(MAKERS)].map((instrument) => ({ name: INSTRUMENTS[instrument].name, instrument, style: 'own', progression: 'pop', key: 0, bars: 4 }));
   // Romanesco can be a bass as well.
   const styleFits = (style, instrument) => [null, INSTRUMENTS[instrument].family, ...(instrument === 'romanesco' ? ['bass'] : [])].includes(STYLES[style].family);
-  const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], strings: ['violins', 'longBows'], bass: ['finger', 'pocket'], synth: ['sawLead', 'anthem'] };
+  const FIRST_STYLE = { keys: ['piano', 'ballad'], guitar: ['steel', 'strum'], strings: ['violins', 'longBows'], bass: ['finger', 'pocket'], synth: ['sawLead', 'anthem'], wind: ['zucchini', 'longMelody'] };
 
   const BASE_TONE = { brightness: 0.5, ring: 0.5, drive: 0, chorus: 0, space: 0.2 };
   const TONES = {
@@ -547,6 +644,8 @@
   const typedFrom = ({ instrument, octave }) => RANGES[INSTRUMENTS[instrument].family].typed + octave * 12;
   // Where an instrument stands in the list of loops: those with an adjustable sound have a place of their own.
   const chipOf = (instrument) => (hasSynth(instrument) ? instrument : INSTRUMENTS[instrument].family);
+  // The kinds of instruments that also come ready-made. Wind instruments only exist as a generator.
+  const READY_FAMILIES = Object.keys(FAMILIES).filter((id) => Object.keys(INSTRUMENTS).some((x) => chipOf(x) === id));
   // The notes that are heard: of Romanesco, those its arpeggiator makes of the written ones.
   const heardNotes = (instrument, tone, notes, ticks) => (MAKERS[instrument]?.arpeggiate ? MAKERS[instrument].arpeggiate(notes, tone.synth, ticks) : notes);
 
@@ -615,7 +714,7 @@
       && Array.isArray(l.notes) && l.notes.length <= 5000 && l.notes.every((n) => within(n.t, 0, 1e5) && within(n.l, 1, 1e5) && Number.isInteger(n.p) && within(n.p, 12, 120) && within(n.v, 1, 127) && (n.d === undefined || within(n.d, 0, 200)));
   }
 
-  const api = { KEYS, INSTRUMENTS, FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, sameTone, chipOf, typedFrom, AMPS, ampOf, hasAmp, hasSynth, MAKERS, heardNotes, parse, chordName, generate, fitChords, validLoop, random };
+  const api = { KEYS, INSTRUMENTS, FAMILIES, READY_FAMILIES, RANGES, PROGRESSIONS, CHOICES, STYLES, STARTERS, EMPTY, styleFits, FIRST_STYLE, toneOf, sameTone, chipOf, typedFrom, AMPS, ampOf, hasAmp, hasSynth, MAKERS, heardNotes, parse, chordName, generate, fitChords, validLoop, random };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.DrumMelody = api;
 })(typeof self !== 'undefined' ? self : globalThis);

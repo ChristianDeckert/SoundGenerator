@@ -53,11 +53,12 @@
       return app.mixer.knobs(s, owner, settings.map(([id, x]) => [id, t(x.name), { min: x.min, max: x.max, log: x.log, step: x.step, neutral: home[id], show: SHOW[x.unit] ?? String, hint: t(x.hint) }]));
     }
 
-    function choice(s, owner, id, x) {
+    function choice(s, owner, id, x, changed) {
       const select = element('select', {}, ...Object.entries(x.choices).map(([value, name]) => element('option', { value, textContent: t(name) })));
       select.value = s[id];
+      select.dataset.setting = id;
       select.setAttribute('aria-label', `${owner}, ${t(x.name)}`);
-      select.onchange = () => { s[id] = select.value; commit(); report(`${owner}, ${t(x.name)}: ${select.selectedOptions[0].textContent}`); };
+      select.onchange = () => { s[id] = select.value; commit(); changed(id); report(`${owner}, ${t(x.name)}: ${select.selectedOptions[0].textContent}`); };
       const box = element('label', { className: 'field' }, element('span', { textContent: t(x.name) }), select);
       explain(box, t(x.name), t(x.hint));
       return box;
@@ -82,15 +83,26 @@
 
     const homeOf = (loop) => app.soundBox.baseOf(loop).tone.synth;
 
+    // Some settings belong to certain instruments only, such as the mute of a trumpet.
+    const fitting = (loop) => { const { fits = () => true } = MAKERS[loop.instrument]; return (x) => fits(x, loop.tone.synth); };
+
     function render(loop) {
-      const home = homeOf(loop), pictures = [], s = watched(loop.tone.synth, () => { for (const p of pictures) p.draw(loop.tone.synth); });
-      const boxes = MAKERS[loop.instrument].SECTIONS.map((section) => {
-        const owner = t(section.name), of = (kind) => Object.entries(section.settings).filter(([, x]) => kind(x)), shown = picture(section);
+      const home = homeOf(loop), pictures = [], s = watched(loop.tone.synth, () => { for (const p of pictures) p.draw(loop.tone.synth); }), fits = fitting(loop);
+      // Another type of instrument can have other sections.
+      const chosen = (id) => {
+        if (!MAKERS[loop.instrument].fits) return;
+        // Chosen with the mouse, the menu has already given the focus away, so that the letter keys play.
+        const focused = document.activeElement.dataset.setting === id;
+        render(loop);
+        if (focused) $('synth-modules').querySelector(`[data-setting="${id}"]`).focus({ preventScroll: true });
+      };
+      const boxes = MAKERS[loop.instrument].SECTIONS.filter(fits).map((section) => {
+        const owner = t(section.name), of = (kind) => Object.entries(section.settings).filter(([, x]) => kind(x) && fits(x)), shown = picture(section);
         const choices = of((x) => x.choices), dials = knobs(s, owner, of((x) => x.max !== undefined), home), toggles = of((x) => x.toggle).filter(([id]) => id !== section.power);
         if (shown) { pictures.push(shown); shown.draw(loop.tone.synth); }
         if (section.tone) dials.append(...toneKnobs(loop).children);
         const box = element('section', { className: `module${section.wide ? ' wide' : ''}` }, section.power ? element('div', { className: 'power' }, element('h3', { textContent: owner }), powerSwitch(section, owner, s)) : element('h3', { textContent: owner }), ...(shown ? [shown.svg] : []),
-          ...(choices.length ? [element('div', { className: 'menus' }, ...choices.map(([id, x]) => choice(s, owner, id, x)))] : []),
+          ...(choices.length ? [element('div', { className: 'menus' }, ...choices.map(([id, x]) => choice(s, owner, id, x, chosen)))] : []),
           dials,
           ...(toggles.length ? [element('div', { className: 'toggles' }, ...toggles.map(([id, x]) => toggle(s, owner, id, x)))] : []));
         box.setAttribute('aria-label', owner);
@@ -104,7 +116,7 @@
     function controls(loop) {
       const { MAIN, SETTINGS } = MAKERS[loop.instrument];
       // Some names only make sense under the heading of their section.
-      return knobs(watched(loop.tone.synth, () => {}), t(INSTRUMENTS[loop.instrument].name), MAIN.map((id) => [id, { ...SETTINGS[id], name: SETTINGS[id].alone ?? SETTINGS[id].name }]), homeOf(loop));
+      return knobs(watched(loop.tone.synth, () => {}), t(INSTRUMENTS[loop.instrument].name), MAIN.filter((id) => fitting(loop)(SETTINGS[id])).map((id) => [id, { ...SETTINGS[id], name: SETTINGS[id].alone ?? SETTINGS[id].name }]), homeOf(loop));
     }
 
     return { render, controls };

@@ -7,6 +7,7 @@ const { createInstruments } = require('../js/instruments.js');
 const { createSynth } = require('../js/synth.js');
 const { createKeys } = require('../js/keys.js');
 const { createGuitar } = require('../js/guitar.js');
+const { createWind } = require('../js/wind.js');
 
 const project = (...names) => {
   const p = P.newProject();
@@ -144,7 +145,7 @@ test('MIDI gives every loop a track of its own next to the drums', () => {
   assert.deepEqual(open, [0, 0, 0]);
 });
 
-const instruments = createInstruments(44100, createSynth, createKeys, createGuitar);
+const instruments = createInstruments(44100, createSynth, createKeys, createGuitar, createWind);
 const render = (instrument, notes, more = {}) => instruments.renderLoop({ instrument, tone: { ...M.toneOf(instrument), chorus: 0, space: 0 }, notes, ticks: 192, spt: 60 / 120 / 96, swing: 0, humanize: 0, lfoSeconds: 0.25, ...more });
 
 test('every instrument plays in tune, at a sensible level, and falls silent', () => {
@@ -179,7 +180,8 @@ test('every family has a first style, an empty loop and its note ranges', () => 
   const families = Object.keys(M.FAMILIES);
   assert.deepEqual([...new Set(Object.values(M.INSTRUMENTS).map((i) => i.family))].sort(), [...families].sort());
   for (const table of [M.FIRST_STYLE, M.RANGES]) assert.deepEqual(Object.keys(table), families);
-  assert.deepEqual(M.EMPTY.map((s) => M.chipOf(s.instrument)), [...families, ...Object.keys(M.MAKERS)]);
+  assert.deepEqual(M.EMPTY.map((s) => M.chipOf(s.instrument)), [...M.READY_FAMILIES, ...Object.keys(M.MAKERS)]);
+  assert.deepEqual(families.filter((f) => !M.READY_FAMILIES.includes(f)), ['wind']);
   for (const f of families) {
     const [instrument, style] = M.FIRST_STYLE[f];
     assert.ok(M.INSTRUMENTS[instrument].family === f && M.STYLES[style].family === f && Number.isInteger(M.RANGES[f].middle) && Number.isInteger(M.RANGES[f].typed), f);
@@ -267,7 +269,7 @@ test('bright high synth notes add no wrong tones', () => {
 });
 
 test('the instruments run on their own, as in the worker', () => {
-  const alone = require('node:vm').runInNewContext(`(${createInstruments})(44100, ${createSynth}, ${createKeys}, ${createGuitar})`), notes = [{ t: 0, l: 40, p: 60, v: 90 }], settings = (id) => ({ instrument: id, tone: M.toneOf(id), notes, ticks: 48, spt: 0.005, swing: 0, humanize: 0, lfoSeconds: 0.25 });
+  const alone = require('node:vm').runInNewContext(`(${createInstruments})(44100, ${createSynth}, ${createKeys}, ${createGuitar}, ${createWind})`), notes = [{ t: 0, l: 40, p: 60, v: 90 }], settings = (id) => ({ instrument: id, tone: M.toneOf(id), notes, ticks: 48, spt: 0.005, swing: 0, humanize: 0, lfoSeconds: 0.25 });
   for (const id of Object.keys(M.INSTRUMENTS)) assert.deepEqual([...alone.renderLoop(settings(id)).left.slice(0, 3000)], [...instruments.renderLoop(settings(id)).left.slice(0, 3000)], id);
 });
 

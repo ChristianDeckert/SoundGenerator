@@ -308,6 +308,7 @@ canvas { display: block; width: 100%; height: 84px; border-radius: var(--round);
 [data-icon="guitar"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cmask id='m'%3E%3Crect width='16' height='16' fill='%23fff' stroke='none'/%3E%3Ccircle cx='6.6' cy='9.4' r='1.25' fill='%23000' stroke='none'/%3E%3Cpath d='M2.7 11.3 4.7 13.3' stroke-width='1'/%3E%3C/mask%3E%3Cg mask='url(%23m)'%3E%3Ccircle cx='4.7' cy='11.3' r='4' fill='%23000' stroke='none'/%3E%3Ccircle cx='7.7' cy='8.3' r='2.9' fill='%23000' stroke='none'/%3E%3C/g%3E%3Cpath d='M8.8 7.2 13 3' stroke-width='1.5'/%3E%3Cpath d='M12.6 1.5 14.5 3.4' stroke-width='2.3' stroke-linecap='butt'/%3E%3C/svg%3E"); }
 [data-icon="strings"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.5 1.2v5' stroke-width='1.8'/%3E%3Cpath d='M4 1.5h3'/%3E%3Cpath d='M5.5 5.5c2 0 3 1 3 2.2 0 .9-.9 1.1-.9 1.8s1.3 1 1.3 2.7c0 1.7-1.5 2.7-3.4 2.7s-3.4-1-3.4-2.7c0-1.7 1.3-2 1.3-2.7s-.9-.9-.9-1.8c0-1.2 1-2.2 3-2.2z' fill='%23000' stroke='none'/%3E%3Cpath d='M13 1.5v13M11.3 2.5v11' stroke-width='1.1'/%3E%3C/svg%3E"); }
 [data-icon="bass"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 5.8c0-2.3 1.8-3.8 4-3.8 2.5 0 4.2 1.7 4.2 4.3 0 3.7-3 6.3-7.7 8.2'/%3E%3Ccircle cx='4.6' cy='6' r='1.7' fill='%23000' stroke='none'/%3E%3Cpath d='M14 4.3v.01M14 8.2v.01' stroke-width='2.2'/%3E%3C/svg%3E"); }
+[data-icon="wind"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.2 5v2.4M1.2 6.2h8.3'/%3E%3Cpath d='M9 6.2c2.6 0 4.2-1 5.8-3v6.4c-1.6-2-3.2-3-5.8-3z' fill='%23000'/%3E%3Cpath d='M10 6.8v3.4c0 1.3-.9 2.2-2.2 2.2H5.6c-1.3 0-2.2-.9-2.2-2.2V6.8M5.7 3.6v5.6M7.8 3.6v5.6'/%3E%3C/svg%3E"); }
 [data-icon="synth"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1 11.5 5.7 4v8L10.4 4v8L15 4.8'/%3E%3C/svg%3E"); }
 #loops-intro { margin: 0; color: var(--soft); }
 /* Hidden, it would not be read out when its text comes back. */
@@ -322,18 +323,18 @@ canvas { display: block; width: 100%; height: 84px; border-radius: var(--round);
 .examples { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: var(--round-l); background: var(--well); }
 .makers + .examples { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
 /* The generators: big orange tiles, so they stand apart from the plain row of instruments below. */
-.makers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.makers { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
 .makers button { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0 14px; height: auto; min-width: 0; padding: 14px 16px; border-radius: var(--round-l); text-align: left; background: linear-gradient(color-mix(in srgb, var(--accent) 16%, var(--raised)), color-mix(in srgb, var(--accent) 7%, var(--raised))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 38%, transparent); }
 .makers button:hover { background: color-mix(in srgb, var(--accent) 24%, var(--raised)); }
 .makers button::before { grid-row: span 2; width: 34px; height: 34px; margin: 0; }
 .makers strong { font-size: var(--large); }
-.makers small { color: var(--soft); font-size: var(--label); }
+.makers small { color: var(--soft); font-size: var(--label); white-space: normal; }
 .makers button[aria-pressed="true"], .makers button[aria-pressed="true"]:hover { background: var(--accent); color: var(--on-accent); }
 #loop-makers button[aria-pressed="true"]::before { background: currentColor; }
 .makers button[aria-pressed="true"] small { color: inherit; }
 @media (max-width: 760px) {
-  .makers { gap: 6px; }
-  .makers button { grid-template-columns: 1fr; justify-items: center; gap: 4px; padding: 10px 4px; }
+  .makers { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .makers button { gap: 10px; padding: 10px 12px; }
   .makers button::before { grid-row: auto; width: 26px; height: 26px; }
   .makers strong { font-size: var(--body); }
   .makers small { display: none; }
