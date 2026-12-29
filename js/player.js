@@ -493,11 +493,28 @@
       if (!loop.notes.some((n) => n.t === note.tick && n.p === note.id)) startVoice(loop, buffer, at).stop(at + seconds);
     }
 
-    function startVoice(loop, buffer, when, onended = () => {}) {
-      const at = Math.max(when, audio.currentTime), source = new AudioBufferSourceNode(audio, { buffer }), gain = new GainNode(audio), release = loops.releaseOf(loop);
-      source.connect(gain).connect(channel(loop).gain);
-      begin(source, at);
-      let until = Infinity;
+    // `rest`: a promise of the whole note, when `buffer` is only its start. Both are the same until the start fades out, so the change cannot be heard.
+    function startVoice(loop, buffer, when, onended = () => {}, rest = null) {
+      const at = Math.max(when, audio.currentTime), gain = new GainNode(audio), release = loops.releaseOf(loop);
+      gain.connect(channel(loop).gain);
+      let until = Infinity, source = null, part = null, waiting = Boolean(rest);
+      const silent = () => until + release * 8;
+      function sound(next, from) {
+        const old = source, before = part;
+        source = new AudioBufferSourceNode(audio, { buffer: next });
+        part = new GainNode(audio);
+        source.connect(part).connect(gain);
+        if (old) {
+          part.gain.setValueAtTime(0, from); part.gain.linearRampToValueAtTime(1, from + EDGE);
+          before.gain.setValueAtTime(1, from); before.gain.linearRampToValueAtTime(0, from + EDGE);
+          old.onended = null;
+          old.stop(from + EDGE);
+        }
+        source.onended = () => { if (!waiting) finish(); };
+        begin(source, from, from - at);
+        if (until < Infinity) source.stop(silent());
+      }
+      const finish = () => { live.delete(voice); onended(); };
       const voice = {
         stop(time) {
           const end = Math.max(time, at);
@@ -507,11 +524,16 @@
           gain.gain.cancelScheduledValues(0);
           gain.gain.setValueAtTime(1, at);
           gain.gain.setTargetAtTime(0, end, release);
-          source.stop(end + release * 8);
+          source.stop(silent());
         },
       };
+      sound(buffer, at);
       live.add(voice);
-      source.onended = () => { live.delete(voice); onended(); };
+      rest?.then((whole) => {
+        waiting = false;
+        const from = Math.max(at, audio.currentTime + 0.01);
+        if (from < Math.min(silent(), at + whole.duration)) sound(whole, from); else finish();
+      }).catch((error) => { waiting = false; finish(); onError(error); });
       return voice;
     }
 
@@ -538,7 +560,7 @@
       (async () => {
         await start();
         sync();
-        const buffer = sound.buffer ?? await sound.ready, at = audio.currentTime, voice = startVoice(loop, buffer, at);
+        const buffer = sound.buffer ?? sound.start.buffer ?? await sound.start.ready, at = audio.currentTime, voice = startVoice(loop, buffer, at, undefined, buffer === sound.buffer ? null : sound.ready);
         live.delete(key);
         if (key.seconds !== undefined) voice.stop(at + key.seconds); else key.stop = () => voice.stop(audio.currentTime);
       })().catch((error) => { live.delete(key); onError(error); });
@@ -579,7 +601,10 @@
     async function audition(row, velocity) {
       await start();
       sync();
-      const { layer, gain } = layerOf(velocity), variation = nextTake(row);
+      const { layer, gain } = layerOf(velocity), wanted = nextTake(row);
+      // A take that is ready sounds at once. The one whose turn it is follows next time.
+      const ready = Array.from({ length: VARIATIONS }, (_, i) => (wanted + i) % VARIATIONS).find((v) => sounds.ready(spec(row, layer, v))), variation = ready ?? wanted;
+      if (variation !== wanted) sounds.get(spec(row, layer, wanted)).catch(onError);
       const buffer = await sounds.get(spec(row, layer, variation), true);
       if (P.audible(getProject(), row)) trigger(row, buffer, gain, audio.currentTime);
       else {
@@ -597,10 +622,10 @@
       return sound;
     }
 
-    // Every take of every drum at the preview level, so the first press does not have to wait.
-    function prepareRows(velocity) {
+    // Some takes of every drum at the preview level, so the first press does not have to wait.
+    function prepareRows(velocity, takes = VARIATIONS) {
       const { layer } = layerOf(velocity);
-      for (const row of getProject().rows) if (hasAudio(row)) for (let v = 0; v < VARIATIONS; v++) sounds.get(spec(row, layer, v)).catch(onError);
+      for (const row of getProject().rows) if (hasAudio(row)) for (let v = 0; v < takes; v++) sounds.get(spec(row, layer, v)).catch(onError);
     }
 
     async function hits(scope, nameOf) {

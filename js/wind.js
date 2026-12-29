@@ -215,7 +215,8 @@ function createWind(SR, shared) {
     return channels;
   }
 
-  return { render, tailOf };
+  // planned: how a note begins depends on how long it will last.
+  return { render, tailOf, planned: true };
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { createWind };

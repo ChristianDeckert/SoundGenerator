@@ -33,7 +33,7 @@ const settle = () => new Promise((done) => { setImmediate(done); });
 function setup() {
   const project = P.newProject(), loop = P.newLoop(project, M.STARTERS[0]), said = [], calls = [];
   project.loops.push(loop); project.loop = loop.id;
-  const loops = createLoops({ getProject: () => project, onReady() {}, onError(error) { throw error; } }), worker = workers.at(-2);
+  const loops = createLoops({ getProject: () => project, onReady() {}, onError(error) { throw error; } }), worker = workers.at(-3);
   let saved = JSON.stringify(project);
   const player = {
     playing: true, mode: 'jam', warm: (scope) => { calls.push(scope); return loops.get(loop); }, record: () => calls.push(['record', loops.ready(loop)]),

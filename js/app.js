@@ -88,6 +88,7 @@
   function prepare() {
     player.sync();
     player.warm('pattern').catch(fail);
+    player.prepareRows(beatView.velocity(), 1);
     if (project.loops.length) player.warm('jam').catch(fail);
     if (project.song.clips.length) player.warm('song').catch(fail);
     loops.tidy();

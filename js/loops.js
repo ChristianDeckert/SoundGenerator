@@ -3,7 +3,7 @@
 
   const { SR } = root.DrumEngine;
   const P = root.DrumProject, M = root.DrumMelody;
-  const NOTE_CACHE = 64, HOLD_SECONDS = 4, PREVIEW_SECONDS = 0.625;
+  const NOTE_CACHE = 64, HOLD_SECONDS = 4, START_SECONDS = 0.6, PREVIEW_SECONDS = 0.625;
 
   // Renders melodic loops in the background and keeps the newest version of each. While a changed loop is
   // still rendering, `ready` returns the previous version, so playback goes on.
@@ -81,15 +81,36 @@
 
     // ---- Single notes ----
 
-    // They have their own worker, so a key sounds at once while a long loop is still rendering.
-    const cache = new Map();
-    let urgent = [], spare = [];
-    const pumpNotes = createWorker(() => urgent.shift() ?? spare.shift() ?? null);
+    // They have their own workers, so a key sounds at once while a long loop is still rendering. What is urgent goes before what is only prepared.
+    function createQueue() {
+      let urgent = [], spare = [];
+      const pump = createWorker(() => { const job = urgent.shift() ?? spare.shift() ?? null; if (job) job.begun = true; return job; });
+      return {
+        want(job, soon) {
+          if (job.begun || urgent.includes(job)) return;
+          spare = spare.filter((j) => j !== job);
+          (soon ? urgent : spare).push(job);
+          pump();
+        },
+        drop() { const dropped = spare; spare = []; return dropped; },
+        waits: (job) => spare.includes(job),
+      };
+    }
+    // Starts of notes are short, so that worker is never busy for long.
+    const cache = new Map(), starts = createQueue(), whole = createQueue();
 
     // The pitches that sound for one key: several when the playing style has a chord `shape`.
     const pitchesOf = (p, shape = [0]) => shape.map((x) => p + x).filter((pitch) => pitch === p || pitch <= 108);
 
-    // Returns { buffer, ready }. `held` notes are long enough to be faded when the key is released.
+    function createPart(queue, key, settings) {
+      const part = { buffer: null };
+      part.ready = new Promise((resolve, reject) => {
+        part.job = { key, queue, settings, begun: false, done(buffer) { part.buffer = buffer; resolve(buffer); }, failed(error) { cache.delete(key); reject(error); } };
+      });
+      return part;
+    }
+
+    // Returns { buffer, ready }. `held` notes are long enough to be faded when the key is released. They also have a `start` that is ready much sooner.
     function note(loop, { pitches, v = 96, m }, held = false, soon = true) {
       const seconds = held ? HOLD_SECONDS : PREVIEW_SECONDS, { instrument, tone } = loop;
       // Only instruments with an adjustable sound have something that follows the tempo.
@@ -98,26 +119,25 @@
       let entry = cache.get(key);
       if (entry) cache.delete(key);
       else {
-        entry = { buffer: null };
-        entry.job = { settings: { instrument, tone: { ...tone }, notes: M.heardNotes(instrument, tone, pitches.map((p) => ({ t: 0, l, p, v, ...(m && { m }) })), l), ticks: l, spt, swing: 0, humanize: 0, ...contextOf(loop, spt) } };
-        entry.ready = new Promise((resolve, reject) => {
-          entry.job.done = (buffer) => { entry.buffer = buffer; resolve(buffer); };
-          entry.job.failed = (error) => { cache.delete(key); reject(error); };
-        });
-        spare.push(entry.job);
+        const settings = { instrument, tone: { ...tone }, notes: M.heardNotes(instrument, tone, pitches.map((p) => ({ t: 0, l, p, v, ...(m && { m }) })), l), ticks: l, spt, swing: 0, humanize: 0, ...contextOf(loop, spt) };
+        entry = createPart(held ? whole : starts, key, settings);
+        if (held) {
+          entry.start = createPart(starts, key, { ...settings, limit: START_SECONDS });
+          // Whoever needs the start handles its failure.
+          entry.start.ready.catch(() => {});
+        }
       }
       cache.set(key, entry);
       if (cache.size > NOTE_CACHE) cache.delete(cache.keys().next().value);
-      if (soon && spare.includes(entry.job)) { spare = spare.filter((j) => j !== entry.job); urgent.push(entry.job); }
-      pumpNotes();
+      for (const { job } of entry.start ? [entry.start, entry] : [entry]) job.queue.want(job, soon);
       return entry;
     }
 
     // Renders the notes of the typing keys ahead of time. Those of an earlier call that did not start yet are dropped.
     function prepare(loop, chords, v) {
-      for (const [key, entry] of cache) if (spare.includes(entry.job)) cache.delete(key);
-      spare = [];
+      const dropped = [...starts.drop(), ...whole.drop()];
       for (const pitches of chords) note(loop, { pitches, v }, true, false).ready.catch(onError);
+      for (const job of dropped) if (!job.queue.waits(job) && !job.begun) cache.delete(job.key);
     }
 
     return { get, note, prepare, pitchesOf, tidy, ready: (loop) => entries.get(loop.id)?.buffer ?? null, releaseOf: (loop) => (M.hasSynth(loop.instrument) ? loop.tone.synth.release / 4000 : SOUNDS[loop.instrument].release) };

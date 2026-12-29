@@ -322,7 +322,8 @@ function createInstruments(SR, createSynth, createKeys, createGuitar, createWind
     const { n, bright, ring, rng } = note, level = settle(0.6 + 0.4 * ring, 1.5), saws = voices(note, [[-12, 1, 0.3], [-4, 0.5, 0.9], [5, 0.9, 0.5], [13, 0.3, 1]], { bend: vibrato(11) });
     const out = saws.map((x) => {
       const sum = filter(x.slice(), 'low', 420);
-      for (let i = 0; i < n; i++) x[i] += (rng() * 2 - 1) * 0.12;
+      const breath = random(Math.floor(rng() * 2 ** 31));
+      for (let i = 0; i < n; i++) x[i] += (breath() * 2 - 1) * 0.12;
       for (const [center, amp, q] of VOWEL) {
         const band = filter(filter(x.slice(), 'high', center * 0.92, q * 0.35), 'low', center * 1.08, q * 0.35), gain = amp * (center / 730) ** ((bright - 0.5) * 2);
         for (let i = 0; i < n; i++) sum[i] += band[i] * gain;
@@ -777,10 +778,11 @@ function createInstruments(SR, createSynth, createKeys, createGuitar, createWind
 
   // Turns a loop into sound: one pass plus its ring-out. Every repeat plays this again, so the ring-out overlaps the next pass.
   // `root`: its key note (0 = C), which the drones of the bagpipes hum.
-  function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize, lfoSeconds, root = 0 }) {
+  // `limit`: stops after this many seconds. Up to its last 0.05 seconds the result has to be the same as without a limit, because players switch from one to the other within a note.
+  function renderLoop({ instrument, tone, notes, ticks, spt, swing, humanize, lfoSeconds, root = 0, limit = Infinity }) {
     const sound = SOUNDS[instrument];
     if (!sound) throw new Error('Unknown instrument: ' + instrument);
-    const loose = humanize / 100, tail = (sound.synth ? makers[instrument].tailOf(tone.synth, lfoSeconds) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil((ticks * spt + tail) * SR);
+    const loose = humanize / 100, tail = (sound.synth ? makers[instrument].tailOf(tone.synth, lfoSeconds) : sound.release * 6) + 0.1 + tone.space * 2.2, n = Math.ceil(Math.min(limit, ticks * spt + tail) * SR);
     const amp = tone.amp ? AMPS[tone.amp] : { run: sound.amp };
     if (!amp) throw new Error('Unknown amplifier: ' + tone.amp);
     const takes = amp.double ? 2 : 1, turns = sound.turns ?? 2, stereo = !amp.run;
@@ -789,9 +791,9 @@ function createInstruments(SR, createSynth, createKeys, createGuitar, createWind
       notes.forEach((note, index) => {
         const late = note.t % 48 === 24 ? (swing / 100) * 8 : 0, jitter = (rng() - 0.5) * (0.014 * loose + 0.012 * take), force = 1 + (rng() - 0.5) * 0.3 * loose;
         const at = Math.max(0, Math.round(((note.t + late) * spt + jitter + (note.d ?? 0) / 1000) * SR)), v = clamp((note.v / 127) * force, 0.02, 1);
-        const held = Math.max(0.03, (note.l - late) * spt), layer = clamp(Math.round(v * 5), 1, 5);
+        const long = Math.max(0.03, (note.l - late) * spt), held = makers[instrument]?.planned ? long : Math.min(limit, long), layer = clamp(Math.round(v * 5), 1, 5);
         if (sound.synth) { timed.push({ at: at / SR, hold: held, from: note.t, to: note.t + note.l, p: note.p, v: layer / 5, gain: sound.level * v ** 1.3, mute: Boolean(note.m) }); return; }
-        const { channels, gain } = noteSound(instrument, note.p, layer, Boolean(note.m), take * turns + (index % turns), tone, held + sound.release * 6);
+        const { channels, gain } = noteSound(instrument, note.p, layer, Boolean(note.m), take * turns + (index % turns), tone, Math.min(limit, held + sound.release * 6));
         const level = gain * sound.level * (amp.run ? 1 : sound.direct ?? 1) * v ** 1.3, hold = Math.round(held * SR), fall = Math.exp(-1 / (sound.release * SR)), length = Math.min(n - at, channels[0].length, hold + Math.round(sound.release * 6 * SR));
         let g = level;
         for (let i = 0; i < length; i++) {

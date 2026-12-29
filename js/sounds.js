@@ -18,9 +18,10 @@
         } catch (error) { postMessage({ error: error.message }); }
       };`;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-    const queue = [], cache = new Map();
-    const workers = Array.from({ length: Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, () => {
-      const slot = { worker: new Worker(url), job: null };
+    const urgent = [], queue = [], cache = new Map();
+    // The first one only does what someone waits for. A cymbal keeps a worker busy so long that a key would sound late.
+    const workers = Array.from({ length: 1 + Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1)) }, (_, index) => {
+      const slot = { worker: new Worker(url), job: null, reserved: index === 0 };
       const finish = (settle) => { const job = slot.job; slot.job = null; settle(job); pump(); };
       slot.worker.onmessage = ({ data }) => finish((job) => {
         if (data.error) return job.reject(new Error(data.error));
@@ -35,28 +36,34 @@
 
     function pump() {
       for (const slot of workers) {
-        if (slot.job || !queue.length) continue;
-        slot.job = queue.shift();
+        if (slot.job) continue;
+        slot.job = urgent.shift() ?? (slot.reserved ? null : queue.shift()) ?? null;
+        if (!slot.job) continue;
         slot.worker.postMessage({ spec: slot.job.spec });
       }
     }
 
-    function render(spec, urgent = false) {
+    function render(spec, soon = false) {
       return new Promise((resolve, reject) => {
-        queue[urgent ? 'unshift' : 'push']({ spec, resolve, reject });
+        (soon ? urgent : queue).push({ spec, resolve, reject });
         pump();
       });
     }
 
+    function hurry(spec) {
+      const at = queue.findIndex((job) => job.spec === spec);
+      if (at >= 0) { urgent.push(...queue.splice(at, 1)); pump(); }
+    }
+
     const keyOf = (s) => [s.instrument, s.sample, s.style, s.velocity, s.variation, ...Object.keys(NEUTRAL).map((k) => s.tweak[k])].join('/');
 
-    function get(spec, urgent) {
+    function get(spec, soon) {
       const key = keyOf(spec);
       let entry = cache.get(key);
-      if (entry) cache.delete(key);
+      if (entry) { cache.delete(key); if (soon) hurry(entry.spec); }
       else {
-        entry = { buffer: null };
-        entry.promise = render(spec, urgent).then(
+        entry = { buffer: null, spec };
+        entry.promise = render(spec, soon).then(
           (buffer) => (entry.buffer = buffer),
           (error) => { cache.delete(key); throw error; });
       }
