@@ -26,14 +26,15 @@ Object.assign(globalThis, {
 });
 globalThis.window = globalThis;
 globalThis.encodeWav24 = ({ mono }) => mono.slice();
+require('../js/perflog.js');
 require('../js/loops.js');
 require('../js/recorder.js');
 
 const settle = () => new Promise((done) => { setImmediate(done); });
 function setup() {
-  const project = P.newProject(), loop = P.newLoop(project, M.STARTERS[0]), said = [], calls = [];
+  const project = P.newProject(), loop = P.newLoop(project, M.STARTERS[0]), said = [], calls = [], before = workers.length;
   project.loops.push(loop); project.loop = loop.id;
-  const loops = createLoops({ getProject: () => project, onReady() {}, onError(error) { throw error; } }), worker = workers.at(-3);
+  const loops = createLoops({ getProject: () => project, onReady() {}, onError(error) { throw error; } }), worker = workers[before];
   let saved = JSON.stringify(project);
   const player = {
     playing: true, mode: 'jam', warm: (scope) => { calls.push(scope); return loops.get(loop); }, record: () => calls.push(['record', loops.ready(loop)]),
@@ -41,7 +42,7 @@ function setup() {
   };
   const app = {
     tab: () => 'melody', scope: () => 'jam', project: () => project, loop: () => loop, phone: { matches: false }, preferences: { countIn: true, snap: true }, player, mic: { supported: () => true, release() {} },
-    report: (text) => said.push(text), hold() {}, showPlaying() {}, showHistory() {}, closeMenu() {}, repaint() {}, fail(error) { throw error; }, guarded: (f) => f, loopView: { prepareKeys() {} },
+    report: (text) => said.push(text), hold() {}, hideLoading() {}, showPlaying() {}, showHistory() {}, closeMenu() {}, repaint() {}, fail(error) { throw error; }, guarded: (f) => f, loopView: { prepareKeys() {} },
     commit() { const next = JSON.stringify(project), changed = next !== saved; saved = next; return changed; },
   };
   const render = (length) => worker.onmessage({ data: { left: new Float32Array(length), right: new Float32Array(length) } });

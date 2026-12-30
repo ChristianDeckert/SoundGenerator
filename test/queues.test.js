@@ -11,6 +11,7 @@ Object.assign(globalThis, {
   Worker: class { constructor() { workers.push(this); this.jobs = []; this.done = 0; } postMessage(job) { this.jobs.push(job); } finish() { if (this.done === this.jobs.length) return; this.done++; this.onmessage({ data: { left: new Float32Array(4), right: new Float32Array(4) } }); } },
   AudioBuffer: class { copyToChannel() {} },
 });
+require('../js/perflog.js');
 require('../js/loops.js');
 require('../js/sounds.js');
 
@@ -33,7 +34,7 @@ test('a pressed drum overtakes everything that is only prepared, even when it al
 test('a pressed key gets the start of its note first, and preparing again drops only what is no longer wanted', async () => {
   workers.length = 0;
   const project = P.newProject(), loop = P.newLoop(project, M.STARTERS[0]);
-  const loops = createLoops({ getProject: () => project, onReady() {}, onError(error) { throw error; } }), [, starts, whole] = workers;
+  const loops = createLoops({ getProject: () => project, onReady() {}, onError(error) { throw error; } }), [starts, whole] = workers.slice(-2);
   const pitch = (job) => job.settings?.notes[0].p ?? job.notes[0].p;
   loops.prepare(loop, [[60], [61], [62], [63]], 110);
   const key = loops.note(loop, { pitches: [63], v: 110 }, true);

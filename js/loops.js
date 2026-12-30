@@ -10,9 +10,10 @@
   function createLoops({ getProject, onReady, onError }) {
     const source = `const instruments = (${root.createInstruments})(${SR}, ${root.createSynth}, ${root.createKeys}, ${root.createGuitar}, ${root.createWind});
       onmessage = ({ data }) => {
+        const began = performance.now();
         try {
           const { left, right } = instruments.renderLoop(data);
-          postMessage({ left, right }, [left.buffer, right.buffer]);
+          postMessage({ left, right, ms: performance.now() - began }, [left.buffer, right.buffer]);
         } catch (error) { postMessage({ error: error.message }); }
       };`;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -26,6 +27,7 @@
       const finish = (act) => { const done = job; job = null; act(done); pump(); };
       worker.onmessage = ({ data }) => finish((done) => {
         if (data.error) return done.failed(new Error(data.error));
+        root.DrumLog.add(done.what, `${done.settings.instrument}, ${done.settings.notes.length} notes: ${root.DrumLog.ms(data.ms)}`);
         const buffer = new AudioBuffer({ length: data.left.length, numberOfChannels: 2, sampleRate: SR });
         buffer.copyToChannel(data.left, 0);
         buffer.copyToChannel(data.right, 1);
@@ -47,19 +49,24 @@
       return { instrument, tone, notes: P.heardNotes(loop), ticks: P.loopTicks(loop), spt, swing: project.swing, humanize: project.humanize, ...contextOf(loop, spt) };
     }
 
-    const pump = createWorker(() => {
-      const waiting = [...entries.values()].find((e) => e.next);
+    // Loops that someone waits for, in the order they are needed. All others follow.
+    let preferred = [];
+    function nextLoop() {
+      const open = (e) => e?.next && !e.running, waiting = preferred.map((id) => entries.get(id)).find(open) ?? [...entries.values()].find(open);
       if (!waiting) return null;
       const { settings, key } = waiting.next;
       waiting.next = null;
       waiting.running = key;
-      return { settings, done(buffer) { waiting.key = key; waiting.buffer = buffer; settle(waiting, (w) => w.resolve(buffer)); onReady(); }, failed(error) { waiting.running = null; settle(waiting, (w) => w.reject(error)); } };
-    });
+      return { what: 'loop', settings, done(buffer) { waiting.key = key; waiting.buffer = buffer; settle(waiting, (w) => w.resolve(buffer)); onReady(waiting.id); }, failed(error) { settle(waiting, (w) => w.reject(error)); } };
+    }
+    // Half of the cores, because drums, single notes and the page need some as well.
+    const pumps = Array.from({ length: Math.min(3, Math.max(1, Math.floor((navigator.hardwareConcurrency || 2) / 2))) }, () => createWorker(nextLoop)), pump = () => { for (const start of pumps) start(); };
+    function prefer(ids) { preferred = ids; }
 
     // A caller that asked for an outdated version waits for the newest one.
     function settle(entry, act) {
-      if (entry.next) return;
       entry.running = null;
+      if (entry.next) return;
       entry.waiters.splice(0).forEach(act);
     }
 
@@ -67,7 +74,7 @@
     function get(loop, project) {
       const settings = settingsOf(loop, project), key = JSON.stringify(settings);
       let entry = entries.get(loop.id);
-      if (!entry) entries.set(loop.id, (entry = { key: null, buffer: null, next: null, running: null, waiters: [] }));
+      if (!entry) entries.set(loop.id, (entry = { id: loop.id, key: null, buffer: null, next: null, running: null, waiters: [] }));
       if (entry.key === key && !entry.running) { entry.next = null; return Promise.resolve(entry.buffer); }
       if (entry.running === key) entry.next = null;
       else entry.next = { key, settings };
@@ -82,9 +89,10 @@
     // ---- Single notes ----
 
     // They have their own workers, so a key sounds at once while a long loop is still rendering. What is urgent goes before what is only prepared.
+    let holds = 0;
     function createQueue() {
       let urgent = [], spare = [];
-      const pump = createWorker(() => { const job = urgent.shift() ?? spare.shift() ?? null; if (job) job.begun = true; return job; });
+      const pump = createWorker(() => { const job = urgent.shift() ?? (holds ? null : spare.shift()) ?? null; if (job) job.begun = true; return job; });
       return {
         want(job, soon) {
           if (job.begun || urgent.includes(job)) return;
@@ -94,8 +102,11 @@
         },
         drop() { const dropped = spare; spare = []; return dropped; },
         waits: (job) => spare.includes(job),
+        pump,
       };
     }
+    // While someone waits for a song, nothing is only prepared.
+    function hold(on) { holds += on ? 1 : -1; if (!holds) { starts.pump(); whole.pump(); } }
     // Starts of notes are short, so that worker is never busy for long.
     const cache = new Map(), starts = createQueue(), whole = createQueue();
 
@@ -105,7 +116,7 @@
     function createPart(queue, key, settings) {
       const part = { buffer: null };
       part.ready = new Promise((resolve, reject) => {
-        part.job = { key, queue, settings, begun: false, done(buffer) { part.buffer = buffer; resolve(buffer); }, failed(error) { cache.delete(key); reject(error); } };
+        part.job = { what: settings.limit ? 'start' : 'note', key, queue, settings, begun: false, done(buffer) { part.buffer = buffer; resolve(buffer); }, failed(error) { cache.delete(key); reject(error); } };
       });
       return part;
     }
@@ -140,7 +151,7 @@
       for (const job of dropped) if (!job.queue.waits(job) && !job.begun) cache.delete(job.key);
     }
 
-    return { get, note, prepare, pitchesOf, tidy, ready: (loop) => entries.get(loop.id)?.buffer ?? null, releaseOf: (loop) => (M.hasSynth(loop.instrument) ? loop.tone.synth.release / 4000 : SOUNDS[loop.instrument].release) };
+    return { get, prefer, hold, note, prepare, pitchesOf, tidy, ready: (loop) => entries.get(loop.id)?.buffer ?? null, releaseOf: (loop) => (M.hasSynth(loop.instrument) ? loop.tone.synth.release / 4000 : SOUNDS[loop.instrument].release) };
   }
 
   root.createLoops = createLoops;

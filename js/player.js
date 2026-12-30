@@ -10,6 +10,8 @@
   const SONG_SLICE = 24;
   const EDGE = 0.005;
   const HISTORY = 3;
+  // Seconds from the start that have to be ready in any case, and how much slower than so far the rest may turn out.
+  const READY_AHEAD = 4, RESERVE = 1.5;
 
   const PROCESSOR = `const effects = (${root.createEffects})(sampleRate);
     registerProcessor('drum-strip', class extends AudioWorkletProcessor {
@@ -40,7 +42,7 @@
       }
     });`;
 
-  function createPlayer({ sounds, samples, loops, getProject: ownProject, getPattern: ownPattern, hasAudio, onError, onMissing, onEnd, onBegin, onBroken, onInterrupted }) {
+  function createPlayer({ sounds, samples, loops, getProject: ownProject, getPattern: ownPattern, hasAudio, onError, onMissing, onEnd, onBegin, onBroken, onInterrupted, onLoading }) {
     let audio = null, starting = null, master = null, input = null, shared = null, sends = null, sendsOpen = true, timer = null, mode = null, tick = 0, nextTime = 0;
     let steps = [], revision = 0, plan = null, resync = false;
     // passed: ticks of all finished rounds of the pattern. origin: when and where playback began. extra: options of `play`. overdub: the take being recorded.
@@ -209,6 +211,61 @@
       return Promise.all([...jobs[0], melodic, ...(scope === 'song' ? blocks.all(getProject()).map((b) => b.entry.done) : [])]);
     }
 
+    // Every sound of a scope, with the seconds until it is heard for the first time when playback starts at `from`.
+    function needsOf(scope, from, straight) {
+      const project = getProject(), spt = P.secondsPerTick(project), range = scope === 'song' && project.song.loop.on && !straight ? project.song.loop : null, first = range && from >= range.end ? range.start : from;
+      const due = (start, end) => {
+        if (end > first && !(range && start >= range.end)) return Math.max(0, start - first) * spt;
+        return range && end > range.start && start < range.end ? (range.end - first + Math.max(0, start - range.start)) * spt : null;
+      };
+      const found = new Map(), need = (key, at, make) => { if (at !== null && !(found.get(key)?.at <= at)) found.set(key, { at, ...make }); };
+      for (const { row, tick: at, velocity } of eventsOf(scope)) if (hasAudio(row)) { const { layer } = layerOf(velocity); need(`${row.id}/${layer}`, due(at, at + 1), { kind: 'drums', get: () => sounds.get(spec(row, layer, 0), true) }); }
+      const wantLoop = (loop, at) => need(loop.id, at, { kind: 'loops', loop: loop.id, get: () => loops.get(loop) });
+      for (const { loop, start, length } of passesOf(scope)) wantLoop(loop, due(start, start + (length ?? P.loopTicks(loop))));
+      if (scope === 'song') for (const { clip, entry } of blocks.all(project)) {
+        const at = due(clip.start, clip.start + P.clipTicks(project, clip));
+        if (at !== null && clip.loop) wantLoop(P.loopOf(project, clip), at);
+        need(entry.key, at, { kind: 'blocks', get() { for (const s of entry.specs) sounds.get(s, true).catch(() => {}); return entry.done; } });
+      }
+      return [...found.values()].sort((a, b) => a.at - b.at);
+    }
+
+    // Resolves when the start is ready and the rest will be in time at the pace so far. `whole`: waits for everything.
+    async function load(scope, from, { whole, straight, wanted }) {
+      const began = performance.now(), list = needsOf(scope, from, straight), pace = {};
+      loops.prefer(list.filter((n) => n.loop).map((n) => n.loop));
+      loops.hold(true);
+      try {
+        await new Promise((resolve, reject) => {
+          let playing = false;
+          const enough = () => {
+            const left = list.filter((n) => !n.done);
+            if (!left.length) return true;
+            if (whole || left[0].at < READY_AHEAD) return false;
+            return ['drums', 'loops', 'blocks'].every((kind) => left.filter((n) => n.kind === kind).every((n, i) => pace[kind] && (i + 1) * pace[kind] * RESERVE < n.at));
+          };
+          const check = () => {
+            if (playing) return;
+            if (wanted()) onLoading({ done: list.filter((n) => n.done).length, total: list.length });
+            if (!wanted() || enough()) { playing = true; resolve(); }
+          };
+          for (const n of list) n.get().then(() => { n.done = true; }, (error) => { if (playing) onError(error); else reject(error); });
+          // What is ready already says nothing about the pace.
+          setTimeout(() => {
+            const old = list.filter((n) => n.done);
+            check();
+            for (const n of list) if (!n.done) n.get().then(() => {
+              pace[n.kind] = (performance.now() - began) / 1000 / list.filter((x) => x.done && x.kind === n.kind && !old.includes(x)).length;
+              check();
+            }, () => {});
+          });
+        });
+      } finally { loops.hold(false); }
+      const count = (kind) => `${kind} ${list.filter((n) => n.kind === kind && n.done).length}/${list.filter((n) => n.kind === kind).length}`;
+      root.DrumLog.add('ready', `${scope}${wanted() ? '' : ' (stopped)'} after ${root.DrumLog.ms(performance.now() - began)}: ${count('drums')}, ${count('loops')}, ${count('blocks')}`);
+      warm(scope).catch(onError);
+    }
+
     function nextTake(row) {
       const take = ((takes.get(row.id) ?? -1) + 1) % VARIATIONS;
       takes.set(row.id, take);
@@ -260,7 +317,7 @@
       for (let i = 0; i < VARIATIONS && !buffer; i++) buffer = sounds.ready(spec(row, layer, (take + i) % VARIATIONS));
       // While a changed sound is still rendering, the row keeps its previous one instead of dropping out.
       if (buffer) lastHeard.set(row.id, buffer);
-      else if (!(buffer = lastHeard.get(row.id))) return onMissing(row);
+      else if (!(buffer = lastHeard.get(row.id))) { root.DrumLog.add('late', row.instrument); return onMissing(row); }
       trigger(row, buffer, level, time + late, event.envelope, Math.max(0, event.into * spt + late));
     }
 
@@ -320,7 +377,8 @@
     // Starts an audio clip or one pass of a loop. `late` is how many seconds of it are already over.
     function startItem(item, late, when) {
       const { loop, clip, track } = item, buffer = loop ? loops.ready(loop) : samples.buffer(clip.audio);
-      if (buffer) startPiece(item, buffer, loop ? channel(loop) : trackChannel(track), late, when); else if (!loop) onMissing(null, clip);
+      if (buffer) startPiece(item, buffer, loop ? channel(loop) : trackChannel(track), late, when);
+      else { if (loop) root.DrumLog.add('late', loop.instrument); onMissing(null, clip, loop); }
     }
 
     function startBlock(item, late, when) {
@@ -437,11 +495,15 @@
     // straight: play on past sections and the end. wanted: asked once everything is loaded, because the user may have stopped by then.
     // Returns when the first tick sounds, or null when no longer wanted.
     async function play(scope, from = 0, { countIn = null, lead = 0.08, wanted = () => true, ...options } = {}) {
+      const asked = performance.now();
+      root.DrumLog.add('play', scope);
       await start();
+      root.DrumLog.add('device', `sound output open after ${root.DrumLog.ms(performance.now() - asked)}`);
       if (!wanted()) return null;
       extra = options;
       sync();
-      await warm(scope);
+      // What joins late would be missing in the round that is being recorded.
+      await load(scope, from, { whole: Boolean(countIn || options.straight), straight: options.straight, wanted });
       if (!wanted()) return null;
       stop();
       extra = options;
@@ -582,7 +644,12 @@
     }
 
     // A loop that finishes rendering during a recording waits for its next round, or the notes being played would be cut off.
-    function refreshLoops() { if (timer && mode !== 'pattern' && !overdub) resync = true; }
+    // `made`: the id of a loop or a rendered block. If it is not playing now, everything else can go on undisturbed.
+    function refreshLoops(made) {
+      if (!timer || mode === 'pattern' || overdub) return;
+      const spt = P.secondsPerTick(getProject()), sounding = (x) => (x.entry ?? x.loop?.id) === made && x.start + (x.length === null ? P.loopTicks(x.loop) - x.from / spt : x.length / spt) > tick;
+      if (!made || !plan || plan.running(tick).some(sounding)) resync = true;
+    }
 
     function seek(to) {
       if (mode !== 'song') return;
@@ -668,6 +735,7 @@
 
     return {
       prepare, play, stop, seek, warm, sync, audition, auditionNote, press, invite, preview, tryOut, noteOf, prepareRows, prepareNotes: loops.prepare, pitchesOf: loops.pitchesOf, record, catchUp, countdown, outputDelay, refreshLoops, position,
+      facts: () => (audio ? [`Sound output: ${audio.sampleRate} Hz, ${audio.state}, delay ${root.DrumLog.ms(outputDelay() * 1000)}`] : ['Sound output: not open']),
       context: async () => { await start(); return audio; }, now: () => audio.currentTime, masterDelay: () => FX.createStrip({ limiter: true }).latency / SR,
       tickAtEvent: (stamp) => (timer ? tickAt(heardAt(stamp)) : null),
       hits, spec, level: (key) => (timer || audio?.state === 'running' ? levels.get(key) ?? 0 : 0), get playing() { return timer !== null; }, get mode() { return mode; },

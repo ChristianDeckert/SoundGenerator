@@ -12,9 +12,10 @@
       const samples = new Map();
       onmessage = ({ data: { spec, sample } }) => {
         if (sample) { samples.set(sample.id, sample); return; }
+        const began = performance.now();
         try {
           const { left, right } = spec.sample ? engine.renderSample(samples.get(spec.sample), spec.style, spec) : engine.render(spec.instrument, spec.style, spec);
-          postMessage({ left, right }, [left.buffer, right.buffer]);
+          postMessage({ left, right, ms: performance.now() - began }, [left.buffer, right.buffer]);
         } catch (error) { postMessage({ error: error.message }); }
       };`;
     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
@@ -25,6 +26,7 @@
       const finish = (settle) => { const job = slot.job; slot.job = null; settle(job); pump(); };
       slot.worker.onmessage = ({ data }) => finish((job) => {
         if (data.error) return job.reject(new Error(data.error));
+        root.DrumLog.add('drum', `${job.spec.sample ? 'sample' : job.spec.instrument}: ${root.DrumLog.ms(data.ms)}, waited ${root.DrumLog.ms(job.begun - job.asked)}${job.soon ? ', urgent' : ''}`);
         const buffer = new AudioBuffer({ length: data.left.length, numberOfChannels: 2, sampleRate: SR });
         buffer.copyToChannel(data.left, 0);
         buffer.copyToChannel(data.right, 1);
@@ -39,20 +41,25 @@
         if (slot.job) continue;
         slot.job = urgent.shift() ?? (slot.reserved ? null : queue.shift()) ?? null;
         if (!slot.job) continue;
+        slot.job.begun = performance.now();
         slot.worker.postMessage({ spec: slot.job.spec });
       }
     }
 
     function render(spec, soon = false) {
       return new Promise((resolve, reject) => {
-        (soon ? urgent : queue).push({ spec, resolve, reject });
+        (soon ? urgent : queue).push({ spec, resolve, reject, soon, asked: performance.now() });
         pump();
       });
     }
 
     function hurry(spec) {
       const at = queue.findIndex((job) => job.spec === spec);
-      if (at >= 0) { urgent.push(...queue.splice(at, 1)); pump(); }
+      if (at < 0) return;
+      const [job] = queue.splice(at, 1);
+      job.soon = true;
+      urgent.push(job);
+      pump();
     }
 
     const keyOf = (s) => [s.instrument, s.sample, s.style, s.velocity, s.variation, ...Object.keys(NEUTRAL).map((k) => s.tweak[k])].join('/');

@@ -105,6 +105,23 @@ kbd { margin-left: var(--s1); font: 500 var(--small) var(--font); opacity: .7; }
 #play[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 #play:hover, #play[aria-pressed="true"]:hover { background: color-mix(in srgb, var(--accent) 82%, white); }
 #play[aria-pressed="true"] .icon-play, #play[aria-pressed="false"] .icon-stop { display: none; }
+#play:not([aria-busy]) .icon-load, #play[aria-busy] :is(.icon-play, .icon-stop) { display: none; }
+.icon-load { transform-origin: 9px 9px; }
+.icon-load, .spinner { animation: turn 1s linear infinite; }
+@keyframes turn { to { rotate: 1turn; } }
+#loading { position: fixed; left: 50%; top: 45%; translate: -50% -50%; z-index: 30; display: flex; align-items: center; gap: 16px; width: min(420px, calc(100vw - 32px)); padding: 20px; border-radius: var(--round-l); background: var(--raised); box-shadow: 0 0 0 1px var(--hairline), 0 18px 50px #000a; }
+#loading[hidden] { display: none; }
+#loading > div { flex: 1; min-width: 0; display: grid; gap: 8px; }
+#loading-stop { background: var(--hover); }
+#loading strong { font-size: var(--heading); }
+#loading small { color: var(--soft); font-variant-numeric: tabular-nums; }
+#loading progress { appearance: none; width: 100%; height: 8px; border: 0; border-radius: 4px; overflow: hidden; background: var(--well); }
+#loading progress::-webkit-progress-bar { background: var(--well); }
+#loading progress::-webkit-progress-value { background: var(--accent); }
+#loading progress::-moz-progress-bar { background: var(--accent); }
+.spinner { flex: none; width: 32px; height: 32px; border-radius: 50%; border: 4px solid var(--well); border-top-color: var(--accent); }
+#log-dialog { width: min(680px, calc(100vw - 24px)); }
+#log-text { width: 100%; margin-top: 12px; padding: 12px; border: 0; border-radius: var(--round); color: var(--text); background: var(--well); font: var(--small)/1.5 ui-monospace, monospace; white-space: pre; resize: vertical; user-select: text; -webkit-user-select: text; }
 .record-pair { display: flex; gap: 1px; }
 #export { display: flex; align-items: center; gap: 6px; background: color-mix(in srgb, var(--accent) 12%, var(--raised)); color: var(--accent); }
 #export:hover { background: color-mix(in srgb, var(--accent) 28%, var(--raised)); }

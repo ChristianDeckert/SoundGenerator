@@ -1,8 +1,7 @@
-(function (root) {
+// Runs in the page and, built from its own source, in a worker. So it must not use anything from outside.
+function createBlockEffects(SR) {
   'use strict';
 
-  const node = typeof module !== 'undefined' && module.exports;
-  const { SR } = node ? require('./engine.js') : root.DrumEngine;
   const EDGE = Math.round(0.003 * SR), END = Math.round(0.005 * SR);
 
   const map = (x, at) => Float32Array.from({ length: x.length }, (_, i) => at(i, x.length));
@@ -123,7 +122,8 @@
     return y;
   }
 
-  const api = { BLOCK_EFFECTS, applyEffects, toggleEffect, settingOf, validSettings, sharedSweep, speedOf, isReversed };
-  if (node) module.exports = api;
-  else root.DrumBlockEffects = api;
-})(typeof self !== 'undefined' ? self : globalThis);
+  return { BLOCK_EFFECTS, applyEffects, toggleEffect, settingOf, validSettings, sharedSweep, speedOf, isReversed };
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = createBlockEffects(require('./engine.js').SR);
+else self.DrumBlockEffects = createBlockEffects(self.DrumEngine.SR);

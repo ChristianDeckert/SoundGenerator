@@ -74,6 +74,8 @@ So far it has been tested in Chrome only. In some browsers, such as Firefox, rec
 | Select several rows | Shift-click the slim selector |
 | Copy, paste or clear the selected rows | Cmd/Ctrl + C, Cmd/Ctrl + V, Delete |
 | Let other loops play along with the selected one | Click the light next to its name (Melody) |
+| Stop loading before a song plays | Space, the play button or Cancel |
+| Find out why something loads slowly | Shortcuts, Loading times: copy or save the text |
 | Let a beat play along with the melody | Click it under Beats, below the loops (Melody) |
 | Play the open loop's instrument | A to L, with W E T Y U O P as black keys, or the keys on the left; notes sound as long as you hold them (Melody) |
 | Add reverb or delay to a channel | Turn its knob in the mixer |

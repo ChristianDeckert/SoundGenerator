@@ -54,7 +54,7 @@
 
   const sounds = self.DrumSounds.createSounds();
   const samples = self.createDrumSamples(sounds);
-  const loops = self.createLoops({ getProject: () => project, onReady: () => player.refreshLoops(), onError: (error) => fail(error) });
+  const loops = self.createLoops({ getProject: () => project, onReady: (id) => player.refreshLoops(id), onError: (error) => fail(error) });
   const hasAudio = (row) => !P.isSample(row) || samples.has(row.sample);
   const missing = (row, clip, loop) => report(loop ? t('Still preparing {name}; it joins in a moment', { name: loop.name }) : !row ? t('An audio file on the timeline is missing')
       : P.isSample(row) && !samples.has(row.sample) ? t('The audio file of {name} is missing. Use Options, Replace sound', { name: row.name })
@@ -68,6 +68,7 @@
       if (recorder.active) { console.error(error); recorder.finish(problemOf(error), true); return; }
       player.stop(); showPlaying(); fail(error);
     },
+    onLoading: (state) => showLoading(state),
     onInterrupted: () => { if (recorder.active) recorder.finish(t('The sound was interrupted, so recording stopped'), true); },
   });
 
@@ -210,7 +211,7 @@
     loopView.releaseAll(performance.now());
     loopView.closePicker();
     const moves = next !== tab && (player.playing || starting);
-    if (moves) { starting = null; player.stop(); report(''); }
+    if (moves) { starting = null; hideLoading(); player.stop(); report(''); }
     if (next !== tab) window.scrollTo(0, 0);
     tab = next;
     scope = SCOPES[tab];
@@ -283,10 +284,33 @@
     $('play').setAttribute('aria-pressed', busy);
   }
 
+  // Short waits show nothing, because a window that flashes up only disturbs.
+  let loadingSince = null;
+  function showLoading({ done, total }) {
+    if (done === total) return hideLoading();
+    loadingSince ??= performance.now();
+    const percent = Math.round((done / total) * 100);
+    $('play').setAttribute('aria-busy', true);
+    $('play-label').textContent = t('Loading {n}%', { n: percent });
+    $('loading-bar').value = done; $('loading-bar').max = total;
+    $('loading-title').textContent = { pattern: t('Preparing the beat'), jam: t('Preparing the melody'), song: t('Preparing the song') }[scope];
+    $('loading-text').textContent = t('{done} of {total} sounds are ready', { done, total });
+    if ($('loading').hidden) setTimeout(() => { $('loading').hidden = loadingSince === null; }, 250);
+  }
+  function hideLoading() {
+    if (loadingSince === null) return;
+    loadingSince = null;
+    $('loading').hidden = true;
+    $('play').removeAttribute('aria-busy');
+    showPlaying();
+  }
+  const stopLoading = guarded(async () => { if (recorder.active) await recorder.finish(); else stopPlaying(); hideLoading(); });
+
   // The start that is still being prepared. A newer one, or null, calls it off.
   let starting = null;
   function stopPlaying() {
     if (starting) { starting = null; report(''); }
+    hideLoading();
     player.stop();
     showPlaying();
   }
@@ -297,16 +321,18 @@
     try { await player.play(scope, scope === 'song' && songView.cursor < P.songTicks(project) ? songView.cursor : 0, { wanted }); } catch (error) {
       if (!wanted()) { console.warn(error); return; }
       starting = null;
+      hideLoading();
       throw error;
     }
     if (!wanted()) return false;
     starting = null;
+    hideLoading();
     report('');
     showPlaying();
     return true;
   });
   const togglePlay = guarded(async () => {
-    if (starting) return;
+    if (starting) return stopPlaying();
     if (recorder.active) return recorder.finish();
     if (player.playing) player.stop();
     else {
@@ -556,7 +582,7 @@
     get songView() { return songView; }, get loopView() { return loopView; }, get mic() { return mic; }, get recorder() { return recorder; },
     get openLibrary() { return openLibrary; }, get recordings() { return recordings; }, get favorites() { return favorites; },
     wavOfChannels: (channels) => wavOfChannels(channels), editAudio: (options) => openEditor(options),
-    preferences, savePreferences, hold, phone, hasAudio, missing, pattern, toggleRecord, showPlaying, stopPlaying, keepFocus, showHistory,
+    preferences, savePreferences, hold, phone, hasAudio, missing, pattern, toggleRecord, showPlaying, hideLoading, stopPlaying, keepFocus, showHistory,
     tab: () => tab, scope: () => scope, loop: () => loopView.current(), velocity: () => beatView.velocity(),
     paint: (row, tick) => beatView.paint(row, tick),
     repaint() { if (tab === 'melody') loopView.render(); else if (tab === 'beat') beatView.repaint(); },
@@ -584,6 +610,11 @@
   $('pattern-clear').onclick = $('loop-clear').onclick = clearAll;
   $('mixer-toggle').onclick = toggleMixer;
   $('help').onclick = showHelp;
+  $('loading-stop').onclick = stopLoading;
+  const logText = () => self.DrumLog.text(player.facts());
+  $('log-open').onclick = () => { $('help-dialog').close(); $('log-text').value = logText(); $('log-dialog').showModal(); };
+  $('log-copy').onclick = guarded(async () => { await navigator.clipboard.writeText($('log-text').value); $('log-copy').textContent = t('Copied'); setTimeout(() => { $('log-copy').textContent = t('Copy'); }, 2000); });
+  $('log-save').onclick = () => saveFile([$('log-text').value], 'broccoloops-loading-times.txt', 'text/plain');
   $('metronome').onclick = () => { project.metronome = !project.metronome; commit(); showSettings(); };
   $('undo').onclick = undo;
   $('redo').onclick = redo;

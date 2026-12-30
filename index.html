@@ -26,7 +26,7 @@
   </div>
   <div class="transport">
     <button id="play" aria-pressed="false" title="Start or stop (Space)">
-      <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path class="icon-play" d="M4 2.5v13a.8.8 0 0 0 1.2.7l10.3-6.5a.8.8 0 0 0 0-1.4L5.2 1.8A.8.8 0 0 0 4 2.5z"/><rect class="icon-stop" x="3" y="3" width="12" height="12" rx="2"/></svg>
+      <svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><circle class="icon-load" cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="26 15"/><path class="icon-play" d="M4 2.5v13a.8.8 0 0 0 1.2.7l10.3-6.5a.8.8 0 0 0 0-1.4L5.2 1.8A.8.8 0 0 0 4 2.5z"/><rect class="icon-stop" x="3" y="3" width="12" height="12" rx="2"/></svg>
       <span id="play-label">Play beat</span>
     </button>
     <div class="record-pair">
@@ -168,6 +168,7 @@
   <a href="https://github.com/ChristianDeckert/SoundGenerator/blob/main/LICENSE.md" title="Free for noncommercial use">© 2026 Christian Deckert</a>
 </footer>
 <div id="menu" role="menu" hidden></div>
+<div id="loading" role="group" aria-labelledby="loading-title" hidden><i class="spinner" aria-hidden="true"></i><div><strong id="loading-title"></strong><progress id="loading-bar" aria-labelledby="loading-title"></progress><small id="loading-text"></small></div><button id="loading-stop">Cancel</button></div>
 <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
   <h2 id="confirm-title"></h2>
   <p id="confirm-text"></p>
@@ -181,7 +182,14 @@
 <dialog id="help-dialog" aria-labelledby="help-title">
   <header class="dialog-head"><h2 id="help-title">Shortcuts</h2><button class="shut quiet icon" title="Close" aria-label="Close">×</button></header>
   <div id="shortcuts"></div>
+  <p class="help-more"><button id="log-open" title="Shows how long sounds took to load. Helps to find out why something is slow">Loading times</button></p>
   <p class="legal"><span>© 2026 Christian Deckert</span> <a href="https://github.com/ChristianDeckert/SoundGenerator/blob/main/LICENSE.md">Free for noncommercial use</a> <a href="https://github.com/ChristianDeckert/SoundGenerator">Source on GitHub</a></p>
+</dialog>
+<dialog id="log-dialog" aria-labelledby="log-title">
+  <header class="dialog-head"><h2 id="log-title">Loading times</h2><button class="shut quiet icon" title="Close" aria-label="Close">×</button></header>
+  <p id="log-note">If something is slow, copy this text and send it to the developer. It holds your browser, your number of processor cores and how long sounds took. Nothing is sent by itself.</p>
+  <textarea id="log-text" readonly rows="14" aria-labelledby="log-title" spellcheck="false"></textarea>
+  <div class="dialog-end"><button id="log-save">Save as file</button><button id="log-copy" class="primary">Copy</button></div>
 </dialog>
 <dialog id="editor-dialog" aria-labelledby="editor-title">
   <header class="dialog-head"><h2 id="editor-title">Edit audio</h2><button class="shut quiet icon" title="Close" aria-label="Close">×</button></header>
@@ -303,6 +311,8 @@
 <script src="js/demo.js"></script>
 <script src="js/exports.js"></script>
 <script src="js/take.js"></script>
+<script src="js/perflog.js"></script>
+<script>DrumLog.watch();</script>
 <script src="js/sounds.js"></script>
 <script src="js/instruments.js"></script>
 <script src="js/synth.js"></script>

@@ -91,6 +91,7 @@
           return begun();
         }
         if ((await player.play(app.scope(), 0, { countIn: preferences.countIn ? (loop ?? app.pattern()).meter : null, wanted })) === null) return;
+        app.hideLoading();
         player.record(take);
         counting();
       } catch (error) {
@@ -143,6 +144,7 @@
       const early = LEAD + Math.max(0, -preferences.shift / 1000);
       const marker = await player.play(scope, start, { countIn: preferences.countIn ? meter : null, lead: preferences.countIn ? undefined : early, wanted, straight: true });
       if (marker === null) return;
+      app.hideLoading();
       tape.trim(Math.floor((marker - (preferences.countIn ? bar : 0) - early) * SR));
       voice = { tape, session, start, marker, spt };
       // Without a count-in there is still a short lead, and stopping before the marker means there is no take yet.
@@ -186,6 +188,7 @@
     function reset() {
       if (voice) app.songView.showTake(null);
       run = null; take = null; voice = null; singing = false;
+      app.hideLoading();
       mic.release();
       app.hold('');
       enter('idle');
